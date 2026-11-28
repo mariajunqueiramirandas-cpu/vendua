@@ -27,6 +27,7 @@ export function platformNotify(sql: Sql): MerchantNotify {
         text,
         purpose: opts?.purpose ?? 'notice',
         ...(opts?.dedupeKey ? { dedupeKey: opts.dedupeKey } : {}),
+        ...(opts?.ttlMs ? { ttlMs: opts.ttlMs } : {}),
       });
       if (sent.queued && sent.id && opts?.waitMs) {
         const outcome = await waitForSent(sql, sent.id, opts.waitMs);

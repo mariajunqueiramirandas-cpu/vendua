@@ -1116,6 +1116,8 @@ const PREF_KEYS: Record<string, 'boolean' | 'number' | 'string' | 'list'> = {
   pushPayments: 'boolean',
   pushWaiting: 'boolean',
   whatsappAlerts: 'boolean',
+  // every new order on the person's WhatsApp: opt-in, absent = off
+  whatsappOrders: 'boolean',
   emailInvoices: 'boolean',
   // Duá pelo WhatsApp: opt-in, absent = off
   duaWhatsapp: 'boolean',

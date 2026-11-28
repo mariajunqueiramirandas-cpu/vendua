@@ -72,6 +72,8 @@ export interface WhatsAppNotifyOpts {
   dedupeKey?: string;
   /** wait this long for the gateway to send it; anything but sent throws */
   waitMs?: number;
+  /** how long it is still worth sending (default: the purpose's) */
+  ttlMs?: number;
 }
 
 /** Messages to store people (not shoppers) from the platform's own number and address. */
