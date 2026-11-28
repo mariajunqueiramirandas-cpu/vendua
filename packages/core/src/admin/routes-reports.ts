@@ -346,22 +346,25 @@ export function mountReports(d: AdminDeps) {
           where o.payment ->> 'method' = 'tab'
         ),
         parts as (
-          select o.id, x.method, x.cents::bigint as cents
+          select o.id, x.method, x.cents::bigint as cents, null::text as label
           from o cross join jsonb_to_recordset(
             case jsonb_typeof(o.payment -> 'pdv') when 'array' then o.payment -> 'pdv' else '[]' end
           ) as x(method text, cents int)
           where o.payment ->> 'method' = 'mixed' and (o.payment -> 'pdv' -> 0) is not null
           union all
           select id, method, base + case when row_number() over (partition by id order by paid desc, method) = 1
-                                         then cents - sum(base) over (partition by id) else 0 end
+                                         then cents - sum(base) over (partition by id) else 0 end,
+                 null::text
           from tab_parts
           union all
-          select o.id, o.payment ->> 'method', o.cents from o
+          select o.id, o.payment ->> 'method', o.cents, o.payment ->> 'label' from o
           where not (o.payment ->> 'method' = 'mixed' and (o.payment -> 'pdv' -> 0) is not null)
             and not exists (select 1 from tab_parts tp where tp.id = o.id)
         )
-        select method, count(distinct id)::int as orders, sum(cents)::int as "revenueCents"
-        from parts group by 1 order by orders desc, method
+        -- label: a store's own method (0158) by the name its orders kept
+        select method, max(label) as label, count(distinct id)::int as orders,
+               sum(cents)::int as "revenueCents"
+        from parts group by method order by orders desc, method
       `;
       const coupons = await tx`
         select o.coupon_code as code, count(*)::int as orders, sum(o.discount_cents)::int as "discountCents",
@@ -501,7 +504,7 @@ export function mountReports(d: AdminDeps) {
       >`
         select o.number, to_char(o.placed_at at time zone ${tz}, 'YYYY-MM-DD HH24:MI') as placed, o.state,
                o.customer ->> 'name' as name, o.customer_phone as phone, o.delivery ->> 'mode' as mode,
-               o.delivery ->> 'zoneName' as zone, o.payment ->> 'method' as method, o.payment ->> 'status' as pstatus,
+               o.delivery ->> 'zoneName' as zone, coalesce(o.payment ->> 'label', o.payment ->> 'method') as method, o.payment ->> 'status' as pstatus,
                coalesce((select string_agg(i.qty || 'x ' || i.name, ', ' order by i.sort) from order_items i where i.order_id = o.id), '') as items,
                o.subtotal_cents as subtotal, o.delivery_fee_cents as fee, o.discount_cents as discount,
                o.payment_adjustment_cents as adjustment, o.total_cents as total, o.coupon_code as coupon

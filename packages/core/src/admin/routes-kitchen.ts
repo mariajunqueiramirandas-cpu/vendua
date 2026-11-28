@@ -58,6 +58,8 @@ export interface KitchenTicket {
   rush: boolean;
   paid: boolean;
   payMethod: string;
+  /** a store's own method (0158): its name on the order; null for a built-in one */
+  payLabel: string | null;
   version: number;
   items: KitchenItem[];
 }
@@ -126,7 +128,8 @@ async function ticketsTx(
            o.notes, o.scheduled_for::text as "scheduledFor", o.placed_at as "placedAt",
            coalesce(k.rush, false) as rush,
            coalesce(o.payment ->> 'status' in ('paid', 'partially_refunded'), false) as paid,
-           coalesce(o.payment ->> 'method', '') as "payMethod", o.rev
+           coalesce(o.payment ->> 'method', '') as "payMethod", o.payment ->> 'label' as "payLabel",
+           o.rev
     from orders o
     left join kitchen_tickets k on k.tenant_id = o.tenant_id and k.order_id = o.id
     where o.tenant_id = ${tenantId}

@@ -1,7 +1,7 @@
 import { ToolError, type Json, type ToolContext } from '@vendua/agent-runtime';
 import { loadCartView, type CartView } from '../../../modules/cart.ts';
 import { createCartTx } from '../../../modules/cart-ops.ts';
-import type { PaymentMethod } from '../../../modules/payment-adjustments.ts';
+import type { MethodId } from '../../../modules/payment-adjustments.ts';
 import { HttpError } from '../../../platform/http.ts';
 import type { Sql } from '../../../platform/db.ts';
 import { brl, lineText, PAYMENT_LABEL } from '../../../vendedor/cards.ts';
@@ -184,10 +184,8 @@ export async function saveCheckout(
   return next;
 }
 
-export const paymentLabel = (m: PaymentMethod) => PAYMENT_LABEL[m];
-
 /** The store's payment rules (cash_max, pix_only_above) against a total Core computed. */
-export function checkPaymentGuards(ctx: Ctx, method: PaymentMethod, totalCents: number): void {
+export function checkPaymentGuards(ctx: Ctx, method: MethodId, totalCents: number): void {
   for (const g of pack(ctx).guards) {
     if (g.kind === 'cash_max' && method === 'cash' && totalCents > g.cents) {
       ctx.figure('regra.dinheiro_max', { value: g.cents, text: brl(g.cents), kind: 'money' });

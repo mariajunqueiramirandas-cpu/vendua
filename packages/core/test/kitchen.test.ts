@@ -285,6 +285,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('admin: kitchen display (db)', (
       rush: false,
       paid: true,
       payMethod: 'pix',
+      payLabel: null,
       version: 1,
       items: [
         {

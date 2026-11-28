@@ -13,7 +13,7 @@ import { adminRead, at, bps, mins, money, todayIn, who, type Ctx, type Who } fro
 
 const DOW = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 
-const METHOD: Record<string, string> = {
+const METHOD_WORD: Record<string, string> = {
   pix: 'Pix',
   card: 'cartão online',
   cash: 'dinheiro',
@@ -79,6 +79,8 @@ interface StoreView {
     freeOverCents: number | null;
   };
   preorder: { paymentMethods: string[]; maxDays: number; whileClosed: boolean };
+  /** 0158 */
+  customPaymentMethods?: { id: string; label: string }[];
   zones: {
     id: string;
     name: string;
@@ -128,7 +130,7 @@ const loja: Topic = async (ctx, w) => {
     special.length ? 'Dias especiais: {{loja.dias_especiais}}' : 'Nenhum dia especial marcado.',
     `Tempo de preparo: ${mins(ctx, 'loja.preparo', o.prepTimeMinutes)} · meta para aceitar: ${mins(ctx, 'loja.aceite', o.acceptTargetMinutes)} · muitos pedidos agora: ${o.demand === 'high' ? `ligado${o.demandUntil ? ` até ${at(ctx, 'loja.demanda_ate', day(o.demandUntil), w.tz)}` : ''}` : 'desligado'}`,
     `Recado de pausa: ${v.status.pauseMessage ? `"${clip(v.status.pauseMessage)}"` : 'o padrão'} · recado de fechada: ${v.status.closedMessage ? `"${clip(v.status.closedMessage)}"` : 'o padrão'}`,
-    `Encomendas: até ${v.preorder.maxDays} dias à frente · com a loja fechada: ${yes(v.preorder.whileClosed)} · formas aceitas: ${v.preorder.paymentMethods.map((m) => METHOD[m] ?? m).join(', ')}`,
+    `Encomendas: até ${v.preorder.maxDays} dias à frente · com a loja fechada: ${yes(v.preorder.whileClosed)} · formas aceitas: ${v.preorder.paymentMethods.map((m) => v.customPaymentMethods?.find((c) => c.id === m)?.label ?? METHOD_WORD[m] ?? m).join(', ')}`,
     ...(v.status.billingHold
       ? ['A loja está esperando o primeiro pagamento do plano para abrir (Conta e plano).']
       : []),
@@ -176,12 +178,14 @@ const entrega: Topic = async (ctx, w) => {
 
 interface PaymentsView {
   methods: string[];
+  /** 0158: the store's own methods */
+  custom?: { id: string; label: string; instructions: string | null }[];
   adjustments: Record<string, { percentBps?: number; fixedCents?: number }>;
   pix: { keyType: string; beneficiary: string } | null;
   mercadoPago: { available: boolean; status: string; liveMode: boolean | null };
   last30TotalCents: number;
   last30Orders: number;
-  last30ByMethod: { method: string; cents: number; orders: number }[];
+  last30ByMethod: { method: string; label?: string | null; cents: number; orders: number }[];
   awaitingPix: { number: number; totalCents: number; placedAt: string }[];
   review: { orderNumber: number; reason: string; amountCents: number }[];
   month: {
@@ -205,6 +209,12 @@ const MP: Record<string, string> = {
 
 const pagamentos: Topic = async (ctx, w) => {
   const v = await adminRead<PaymentsView>(ctx, w, 'payments');
+  // the store's own methods by their names, a deleted one by the name its orders kept
+  const own = new Map<string, string>([
+    ...v.last30ByMethod.flatMap((x) => (x.label ? [[x.method, x.label] as [string, string]] : [])),
+    ...(v.custom ?? []).map((c) => [c.id, c.label] as [string, string]),
+  ]);
+  const METHOD = (x: string) => own.get(x) ?? METHOD_WORD[x] ?? x;
   const adj = Object.entries(v.adjustments ?? {})
     .filter(([, a]) => a.percentBps || a.fixedCents)
     .map(([m, a], i) => {
@@ -212,17 +222,17 @@ const pagamentos: Topic = async (ctx, w) => {
         a.percentBps ? bps(ctx, `pag.ajuste${i}.pct`, a.percentBps, true) : '',
         a.fixedCents ? money(ctx, `pag.ajuste${i}.fixo`, a.fixedCents) : '',
       ].filter(Boolean);
-      return `${METHOD[m] ?? m} ${parts.join(' + ')}`;
+      return `${METHOD(m)} ${parts.join(' + ')}`;
     });
   const m = v.month;
   const out = [
-    `Formas ligadas: ${v.methods.map((x) => METHOD[x] ?? x).join(', ') || 'nenhuma'}.`,
+    `Formas ligadas: ${v.methods.map(METHOD).join(', ') || 'nenhuma'}.`,
     ...(adj.length
       ? [`Acréscimo ou desconto por forma (negativo = desconto): ${adj.join('; ')}.`]
       : []),
     `Chave Pix: ${v.pix ? `cadastrada (tipo ${v.pix.keyType}${v.pix.beneficiary ? `, em nome de ${v.pix.beneficiary}` : ''})` : 'não cadastrada'}.`,
     `Mercado Pago: ${MP[v.mercadoPago.status] ?? v.mercadoPago.status}${v.mercadoPago.liveMode === false ? ' (modo teste)' : ''}${v.mercadoPago.status === 'connected' ? ' · Pix se confirma sozinho e aceita cartão pelo site' : ' · o Pix é conferido pela loja no app do banco'}.`,
-    `Últimos 30 dias: ${money(ctx, 'pag.30d', v.last30TotalCents)} em ${v.last30Orders} pedidos${v.last30ByMethod.length ? ` (${v.last30ByMethod.map((x, i) => `${METHOD[x.method] ?? x.method} ${money(ctx, `pag.30d.${i}`, x.cents)} em ${x.orders}`).join('; ')})` : ''}.`,
+    `Últimos 30 dias: ${money(ctx, 'pag.30d', v.last30TotalCents)} em ${v.last30Orders} pedidos${v.last30ByMethod.length ? ` (${v.last30ByMethod.map((x, i) => `${METHOD(x.method)} ${money(ctx, `pag.30d.${i}`, x.cents)} em ${x.orders}`).join('; ')})` : ''}.`,
     `Pelo Mercado Pago no mês ${m.month}: ${m.count} pagamentos · bruto ${money(ctx, 'pag.mes.bruto', m.grossCents)} · taxa do Mercado Pago ${money(ctx, 'pag.mes.taxa_mp', m.providerFeeCents)} · taxa Venduá ${money(ctx, 'pag.mes.taxa_vendua', m.applicationFeeCents)} · líquido ${money(ctx, 'pag.mes.liquido', m.netCents)}${m.refundedCents ? ` · estornado ${money(ctx, 'pag.mes.estornado', m.refundedCents)}` : ''}.`,
   ];
   if (v.awaitingPix.length)
