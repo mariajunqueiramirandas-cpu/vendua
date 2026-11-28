@@ -29,7 +29,7 @@ import {
   type AdminDeps,
 } from './context.ts';
 import { onlineOffer } from '../modules/payments/store-payments.ts';
-import { assertNoEncomendaConflict } from '../modules/payment-adjustments.ts';
+import { assertNoEncomendaConflict, readCustomMethods } from '../modules/payment-adjustments.ts';
 import { DEPOSIT_POLICY_MAX } from '../modules/sinal.ts';
 import { bodyOf, handlers } from './handlers.ts';
 import { emitAdminTx } from './live.ts';
@@ -39,7 +39,7 @@ import { storeOrigin } from '../platform/store-origin.ts';
 import { normalizeCep, parsePolygon, type LatLng } from '../modules/geo.ts';
 import { PLACE_QUERY_MAX, PLACE_QUERY_MIN, storeNearby } from '../modules/geocode.ts';
 
-/** encomendas: the offline methods a preorder may be limited to */
+/** encomendas: the offline methods a preorder may be limited to, and the store's own (0158) */
 const METHODS = ['pix', 'card_on_delivery', 'cash', 'meal_voucher'] as const;
 
 const storeLog = log.child({ mod: 'admin-store' });
@@ -200,6 +200,11 @@ export async function storeView(
       capacity: s.encomenda_capacity ?? null,
       reminder: s.encomenda_reminder ?? true,
     },
+    /** 0158: the store's own payment methods, for the lists that name them (Encomendas) */
+    customPaymentMethods: readCustomMethods(s.custom_payment_methods).map(({ id, label }) => ({
+      id,
+      label,
+    })),
     /** Festa calculada F2 (0128): the sinal a party (and an encomenda from minCents) pays by Pix;
      *  bps 0 = off. `policy` is the store's own words, shown as the store's. */
     sinal: {
@@ -649,10 +654,12 @@ export function mountStore(d: AdminDeps) {
       if (pre) {
         if (pre.paymentMethods !== undefined) {
           const pm = pre.paymentMethods;
+          const own = readCustomMethods(s.custom_payment_methods).map((o) => o.id as string);
           if (
             !Array.isArray(pm) ||
             pm.length === 0 ||
-            !pm.every((x) => (METHODS as readonly unknown[]).includes(x))
+            pm.length > METHODS.length + own.length ||
+            !pm.every((x) => (METHODS as readonly unknown[]).includes(x) || own.includes(x))
           )
             throw new HttpError(422, 'BAD_REQUEST', 'pick at least one payment method', {
               field: 'paymentMethods',

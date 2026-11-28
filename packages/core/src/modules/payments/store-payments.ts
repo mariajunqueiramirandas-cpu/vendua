@@ -6,9 +6,13 @@ import { log } from '../../platform/log.ts';
 import { storeOrigin } from '../../platform/store-origin.ts';
 import { ORDER_CHANNEL, loadOrderView, recordOrderStep, type OrderView } from '../orders.ts';
 import {
+  customMethod,
   methodsForMode,
+  offeredMethods,
+  readCustomMethods,
+  readPaymentAdjustments,
+  type CustomPaymentMethod,
   type PaymentAdjustment,
-  type PaymentAdjustments,
 } from '../payment-adjustments.ts';
 import { pixPayload, type PixKeyType } from '../pix.ts';
 import { enqueueOrderMessageTx, enqueueSinalPaidTx } from '../../store-whatsapp/messages.ts';
@@ -150,10 +154,10 @@ export interface PayDeps {
 export function storePaymentsPublic(
   conn: ConnectionRow | null,
   provider: PaymentProvider,
-  methods: string[],
-  adjustments: PaymentAdjustments = {},
-  /** store_settings.payment_methods_off (0133) */
-  methodsOff: unknown = {},
+  settings: Pick<
+    StoreSettingsRow,
+    'payment_methods' | 'payment_methods_off' | 'payment_adjustments' | 'custom_payment_methods'
+  > | null,
 ): {
   onlinePayments: { pix: boolean; card: boolean };
   paymentMethods: string[];
@@ -161,9 +165,13 @@ export function storePaymentsPublic(
   paymentMethodsByMode: { delivery: string[]; pickup: string[] };
   /** offered methods with a discount/surcharge only — labels; Core computes the cents */
   paymentAdjustments: Record<string, PaymentAdjustment>;
+  /** Kernel 1.32 (0158): the store's own methods it takes, by id — their names and a line */
+  customPaymentMethods: CustomPaymentMethod[];
 } {
   const online = isOnline(conn, provider);
+  const methods = offeredMethods(settings);
   const paymentMethods = online ? methods : methods.filter((m) => m !== 'card_online');
+  const adjustments = readPaymentAdjustments(settings?.payment_adjustments);
   return {
     onlinePayments: {
       pix: online && methods.includes('pix'),
@@ -171,19 +179,16 @@ export function storePaymentsPublic(
     },
     paymentMethods,
     paymentMethodsByMode: {
-      delivery: methodsForMode(
-        { payment_methods: methods, payment_methods_off: methodsOff },
-        'delivery',
-        online,
-      ),
-      pickup: methodsForMode(
-        { payment_methods: methods, payment_methods_off: methodsOff },
-        'pickup',
-        online,
-      ),
+      delivery: methodsForMode(settings, 'delivery', online),
+      pickup: methodsForMode(settings, 'pickup', online),
     },
     paymentAdjustments: Object.fromEntries(
-      Object.entries(adjustments).filter(([m]) => paymentMethods.includes(m)),
+      Object.entries(adjustments).filter(
+        (e): e is [string, PaymentAdjustment] => !!e[1] && paymentMethods.includes(e[0]),
+      ),
+    ),
+    customPaymentMethods: readCustomMethods(settings?.custom_payment_methods).filter((m) =>
+      paymentMethods.includes(m.id),
     ),
   };
 }
@@ -205,7 +210,7 @@ const brl = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 export function offlinePayment(
   settings: Pick<
     StoreSettingsRow,
-    'pix_key' | 'pix_key_type' | 'pix_beneficiary' | 'pix_city' | 'city'
+    'pix_key' | 'pix_key_type' | 'pix_beneficiary' | 'pix_city' | 'city' | 'custom_payment_methods'
   > | null,
   method: string,
   totalCents: number,
@@ -220,6 +225,7 @@ export function offlinePayment(
           city: settings.pix_city ?? settings.city ?? '',
         }
       : null;
+  const own = customMethod(settings, method);
   return {
     // the contract's name for "no payment provider" (10-qa-pipeline C05) — kept so storefronts
     // and conformance read offline orders exactly as before Phase 3; `online` is what code branches on
@@ -234,7 +240,9 @@ export function offlinePayment(
           : 'Pagamento PIX combinado na entrega/retirada.'
         : method === 'meal_voucher'
           ? 'Pagamento com vale-refeição na entrega ou retirada.'
-          : 'Pagamento na entrega ou retirada.',
+          : own
+            ? (own.instructions ?? `Pagamento com ${own.label} na entrega ou retirada.`)
+            : 'Pagamento na entrega ou retirada.',
     pix: profile
       ? {
           key: profile.key,

@@ -16,19 +16,30 @@ import type { PaymentProvider } from '../modules/payments/provider.ts';
 import { paymentReviews } from '../modules/payments/store-payments.ts';
 import { recordStaffEventTx } from '../modules/staff-events.ts';
 import {
-  DEFAULT_PAYMENT_METHODS,
+  CUSTOM_INSTRUCTIONS_MAX,
+  CUSTOM_LABEL_MAX,
   HANDOVER_MODES,
+  MAX_CUSTOM_METHODS,
   MAX_FIXED_CENTS,
   MAX_PERCENT_BPS,
   PAYMENT_METHODS,
   assertNoEncomendaConflict,
+  isCustomMethodId,
   isPaymentMethod,
+  modeWithoutBuiltIn,
+  newCustomMethodId,
+  offeredMethods,
+  readCustomMethods,
   readMethodsOff,
   readPaymentAdjustments,
+  type CustomPaymentMethod,
+  type HandoverMode,
+  type MethodId,
   type MethodsOff,
   type PaymentAdjustment,
   type PaymentAdjustments,
 } from '../modules/payment-adjustments.ts';
+import type { StoreSettingsRow } from '../modules/store.ts';
 import { audit } from './audit.ts';
 import { isObj, need, oneOf, optText, text, type AdminCtx, type AdminDeps } from './context.ts';
 import { handlers } from './handlers.ts';
@@ -148,15 +159,21 @@ function currentMonth(tz: string, now = new Date()) {
     .slice(0, 7);
 }
 
+/** A method this store can name: a built-in one, or one of its own (0158). */
+const knownTo = (s: Pick<StoreSettingsRow, 'custom_payment_methods'>) => {
+  const own = new Set<string>(readCustomMethods(s.custom_payment_methods).map((m) => m.id));
+  return (m: unknown): boolean => isPaymentMethod(m) || (typeof m === 'string' && own.has(m));
+};
+
 /** `adjustments` replaces the whole map; a method mapped to null or {} has none. */
-function parseAdjustments(raw: unknown): PaymentAdjustments {
+function parseAdjustments(raw: unknown, known: (m: unknown) => boolean): PaymentAdjustments {
   if (raw === null) return {};
   const bad = (message: string, field = 'adjustments') =>
     new HttpError(422, 'INVALID_ADJUSTMENT', message, { field });
   if (!isObj(raw)) throw bad('adjustments must be an object');
   const out: PaymentAdjustments = {};
   for (const [method, v] of Object.entries(raw)) {
-    if (!isPaymentMethod(method)) throw bad(`unknown payment method ${method.slice(0, 40)}`);
+    if (!known(method)) throw bad(`unknown payment method ${method.slice(0, 40)}`);
     if (v === null) continue;
     if (!isObj(v)) throw bad('an adjustment must be an object', `adjustments.${method}`);
     const adj: PaymentAdjustment = {};
@@ -169,19 +186,22 @@ function parseAdjustments(raw: unknown): PaymentAdjustments {
         throw bad(`${k} must be an integer between -${max} and ${max}`, field);
       if (n !== 0) adj[k as keyof PaymentAdjustment] = n as number;
     }
-    if (Object.keys(adj).length) out[method] = adj;
+    if (Object.keys(adj).length) out[method as keyof PaymentAdjustments] = adj;
   }
   return out;
 }
 
 export async function paymentsView(tx: Sql, tenantId: string, provider: PaymentProvider) {
   const s = await loadSettings(tx, tenantId);
-  const by = await tx<{ method: string; status: string; orders: number; cents: number }[]>`
-    select payment ->> 'method' as method, payment ->> 'status' as status, count(*)::int as orders,
+  const by = await tx<
+    { method: string; label: string | null; status: string; orders: number; cents: number }[]
+  >`
+    select payment ->> 'method' as method, max(payment ->> 'label') as label,
+           payment ->> 'status' as status, count(*)::int as orders,
            coalesce(sum(total_cents), 0)::int as cents
     from orders where tenant_id = ${tenantId} and state not in ('cancelled', 'refunded')
       and placed_at > now() - interval '30 days'
-    group by 1, 2
+    group by payment ->> 'method', payment ->> 'status'
   `;
   // online Pix is confirmed by Mercado Pago — only offline Pix waits for "recebi"
   const rows = await tx<
@@ -222,9 +242,21 @@ export async function paymentsView(tx: Sql, tenantId: string, provider: PaymentP
           }),
         }
       : null;
-  const byMethod = new Map<string, { method: string; cents: number; orders: number }>();
+  const custom = readCustomMethods(s.custom_payment_methods);
+  // the store's own method by its name now; one it deleted by the name its orders kept
+  const labelOf = (r: { method: string; label: string | null }) =>
+    custom.find((m) => m.id === r.method)?.label ?? r.label ?? null;
+  const byMethod = new Map<
+    string,
+    { method: string; label: string | null; cents: number; orders: number }
+  >();
   for (const r of by) {
-    const m = byMethod.get(r.method) ?? { method: r.method, cents: 0, orders: 0 };
+    const m = byMethod.get(r.method) ?? {
+      method: r.method,
+      label: labelOf(r),
+      cents: 0,
+      orders: 0,
+    };
     m.cents += r.cents;
     m.orders += r.orders;
     byMethod.set(r.method, m);
@@ -232,7 +264,14 @@ export async function paymentsView(tx: Sql, tenantId: string, provider: PaymentP
   const tz = await storeTz(tx, tenantId);
   const month = currentMonth(tz);
   return {
-    methods: s.payment_methods ?? [...DEFAULT_PAYMENT_METHODS],
+    methods: offeredMethods(s),
+    // 0158: the store's own methods (on or off: on = in `methods`), and what POST takes
+    custom,
+    customBounds: {
+      max: MAX_CUSTOM_METHODS,
+      labelMax: CUSTOM_LABEL_MAX,
+      instructionsMax: CUSTOM_INSTRUCTIONS_MAX,
+    },
     // 0133: methods the store takes, but not for delivery / not for pickup
     methodsOff: { delivery: [], pickup: [], ...readMethodsOff(s.payment_methods_off) },
     // which modes are on (Loja → Entrega e retirada): a split only matters with both
@@ -248,7 +287,7 @@ export async function paymentsView(tx: Sql, tenantId: string, provider: PaymentP
     adjustmentBounds: { maxPercentBps: MAX_PERCENT_BPS, maxFixedCents: MAX_FIXED_CENTS },
     pix,
     mercadoPago: connectionView(await loadConnection(tx, tenantId), provider),
-    last30: by,
+    last30: by.map((r) => ({ ...r, label: labelOf(r) })),
     last30TotalCents: by.reduce((a, r) => a + r.cents, 0),
     last30Orders: by.reduce((a, r) => a + r.orders, 0),
     last30ByMethod: [...byMethod.values()].sort(
@@ -261,7 +300,7 @@ export async function paymentsView(tx: Sql, tenantId: string, provider: PaymentP
   };
 }
 
-function parseMethodsOff(raw: unknown): MethodsOff {
+function parseMethodsOff(raw: unknown, known: (m: unknown) => boolean, max: number): MethodsOff {
   if (!isObj(raw))
     throw new HttpError(422, 'BAD_REQUEST', 'methodsOff must be an object', {
       field: 'methodsOff',
@@ -270,17 +309,67 @@ function parseMethodsOff(raw: unknown): MethodsOff {
   for (const mode of HANDOVER_MODES) {
     const list = raw[mode];
     if (list === undefined || list === null) continue;
-    if (
-      !Array.isArray(list) ||
-      list.length > METHODS.length ||
-      !list.every((m) => isPaymentMethod(m))
-    )
+    if (!Array.isArray(list) || list.length > max || !list.every((m) => known(m)))
       throw new HttpError(422, 'BAD_REQUEST', `methodsOff.${mode} must list payment methods`, {
         field: 'methodsOff',
       });
-    if (list.length) out[mode] = [...new Set(list)];
+    if (list.length) out[mode] = [...new Set(list)] as MethodId[];
   }
   return out;
+}
+
+// names the store already has built in: a method of its own called "Pix" would read as the real one
+const BUILT_IN_NAMES = new Set([
+  'pix',
+  'dinheiro',
+  'cartao',
+  'cartao na entrega',
+  'cartao de credito',
+  'cartao de debito',
+  'credito',
+  'debito',
+  'vale-refeicao',
+  'vale refeicao',
+  'vale-alimentacao',
+  'vale alimentacao',
+]);
+const fold = (t: string) =>
+  t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
+
+/** The name and line a POST or PATCH /payments/custom sets; `current` keeps what's left out. */
+function customInput(
+  body: Record<string, unknown>,
+  current: CustomPaymentMethod | null,
+  others: CustomPaymentMethod[],
+): Pick<CustomPaymentMethod, 'label' | 'instructions'> {
+  const label =
+    body.label === undefined && current
+      ? current.label
+      : oneLine(text(body.label, 'label', CUSTOM_LABEL_MAX, 2));
+  const exists = (message: string) =>
+    new HttpError(409, 'PAYMENT_METHOD_EXISTS', message, { field: 'label' });
+  if (BUILT_IN_NAMES.has(fold(label))) throw exists('the store has this method built in');
+  if (others.some((o) => fold(o.label) === fold(label)))
+    throw exists('the store already has a payment method with this name');
+  const line =
+    body.instructions === undefined
+      ? (current?.instructions ?? null)
+      : optText(body.instructions, 'instructions', CUSTOM_INSTRUCTIONS_MAX);
+  return { label, instructions: line ? oneLine(line) : null };
+}
+
+/** The row, locked: /payments/custom reads, changes and writes whole lists. */
+async function lockedSettings(tx: Sql, tenantId: string) {
+  await tx`select 1 from store_settings where tenant_id = ${tenantId} for update`;
+  return loadSettings(tx, tenantId);
+}
+
+function customParam(c: AdminCtx, own: CustomPaymentMethod[]): CustomPaymentMethod {
+  const id = c.req.param('id');
+  const m = isCustomMethodId(id) ? own.find((o) => o.id === id) : undefined;
+  if (!m) throw new HttpError(404, 'PAYMENT_METHOD_NOT_FOUND', 'payment method not found');
+  return m;
 }
 
 export function mountPayments(d: AdminDeps) {
@@ -300,21 +389,18 @@ export function mountPayments(d: AdminDeps) {
       const body = await bodyJson(c);
       const s = await loadSettings(tx, t.id);
       const changed: string[] = [];
-      let methods: string[] = s.payment_methods ?? [...DEFAULT_PAYMENT_METHODS];
+      const known = knownTo(s);
+      const most = METHODS.length + readCustomMethods(s.custom_payment_methods).length;
+      let methods: string[] = offeredMethods(s);
       let off = readMethodsOff(s.payment_methods_off);
       if (body.methodsOff !== undefined) {
-        off = parseMethodsOff(body.methodsOff);
+        off = parseMethodsOff(body.methodsOff, known, most);
         await tx`update store_settings set payment_methods_off = ${tx.json(off as never)} where tenant_id = ${t.id}`;
         changed.push('formas de pagamento por entrega e retirada');
       }
       if (body.methods !== undefined) {
         const pm = body.methods;
-        if (
-          !Array.isArray(pm) ||
-          pm.length === 0 ||
-          pm.length > METHODS.length ||
-          !pm.every((x) => (METHODS as readonly unknown[]).includes(x))
-        )
+        if (!Array.isArray(pm) || pm.length === 0 || pm.length > most || !pm.every((x) => known(x)))
           throw new HttpError(422, 'BAD_REQUEST', 'keep at least one payment method', {
             field: 'methods',
           });
@@ -335,13 +421,19 @@ export function mountPayments(d: AdminDeps) {
         await tx`update store_settings set payment_methods = ${tx.json(methods)} where tenant_id = ${t.id}`;
         changed.push('formas de pagamento');
       }
-      // delivery and pickup each keep at least one way to pay
-      for (const mode of HANDOVER_MODES)
-        if (!methods.some((m) => !(off[mode] as string[] | undefined)?.includes(m)))
-          throw new HttpError(422, 'BAD_REQUEST', `keep at least one payment method for ${mode}`, {
-            field: 'methodsOff',
-            mode,
-          });
+      // delivery and pickup each keep at least one way to pay, and one of them built in (0158)
+      const bare = modeWithoutBuiltIn(methods, off);
+      if (bare) {
+        const ownOnly = methods.some((m) => !(off[bare] as string[] | undefined)?.includes(m));
+        throw new HttpError(
+          422,
+          'BAD_REQUEST',
+          ownOnly
+            ? `keep a built-in payment method for ${bare}: the store's own can't be the only ones`
+            : `keep at least one payment method for ${bare}`,
+          { field: 'methodsOff', mode: bare, ...(ownOnly ? { builtIn: true } : {}) },
+        );
+      }
       // and each still takes a way to pay for an encomenda (and its sinal)
       if (body.methods !== undefined || body.methodsOff !== undefined)
         assertNoEncomendaConflict(
@@ -349,7 +441,7 @@ export function mountPayments(d: AdminDeps) {
           body.methodsOff !== undefined ? 'methodsOff' : 'methods',
         );
       if (body.adjustments !== undefined) {
-        const adjustments = parseAdjustments(body.adjustments);
+        const adjustments = parseAdjustments(body.adjustments, known);
         await tx`update store_settings set payment_adjustments = ${tx.json(adjustments as never)} where tenant_id = ${t.id}`;
         changed.push('descontos e acréscimos por forma de pagamento');
       }
@@ -384,6 +476,126 @@ export function mountPayments(d: AdminDeps) {
         action: 'payments.update',
         entity: 'payments',
         summary: `alterou ${changed.join(' e ')}`,
+      });
+      await emitAdminTx(tx, t.id, 'store');
+      return { status: 200, body: await paymentsView(tx, t.id, provider) };
+    }),
+  );
+
+  // 0158: the store's own methods. A new one is on at once; turning one off is PATCH /payments.
+  admin.post(
+    '/payments/custom',
+    write('owner', async (tx, t, m, c) => {
+      const body = await bodyJson(c);
+      const s = await lockedSettings(tx, t.id);
+      const own = readCustomMethods(s.custom_payment_methods);
+      if (own.length >= MAX_CUSTOM_METHODS)
+        throw new HttpError(
+          409,
+          'TOO_MANY_PAYMENT_METHODS',
+          `a store has at most ${MAX_CUSTOM_METHODS} of its own payment methods`,
+          { max: MAX_CUSTOM_METHODS },
+        );
+      const method: CustomPaymentMethod = {
+        id: newCustomMethodId(),
+        ...customInput(body, null, own),
+      };
+      await tx`
+        update store_settings
+        set custom_payment_methods = ${tx.json([...own, method] as never)},
+            payment_methods = ${tx.json([...offeredMethods(s), method.id])}
+        where tenant_id = ${t.id}
+      `;
+      await audit(tx, t.id, m, {
+        action: 'payments.custom.create',
+        entity: 'payments',
+        summary: `criou a forma de pagamento ${method.label}`,
+      });
+      await emitAdminTx(tx, t.id, 'store');
+      return { status: 201, body: { ...(await paymentsView(tx, t.id, provider)), id: method.id } };
+    }),
+  );
+
+  admin.patch(
+    '/payments/custom/:id',
+    write('owner', async (tx, t, m, c) => {
+      const s = await lockedSettings(tx, t.id);
+      const own = readCustomMethods(s.custom_payment_methods);
+      const current = customParam(c, own);
+      const body = await bodyJson(c);
+      if (body.label === undefined && body.instructions === undefined)
+        throw new HttpError(422, 'BAD_REQUEST', 'nothing to change');
+      const next = {
+        ...current,
+        ...customInput(
+          body,
+          current,
+          own.filter((o) => o.id !== current.id),
+        ),
+      };
+      await tx`
+        update store_settings
+        set custom_payment_methods = ${tx.json(own.map((o) => (o.id === next.id ? next : o)) as never)}
+        where tenant_id = ${t.id}
+      `;
+      await audit(tx, t.id, m, {
+        action: 'payments.custom.update',
+        entity: 'payments',
+        summary:
+          next.label === current.label
+            ? `alterou a forma de pagamento ${next.label}`
+            : `renomeou a forma de pagamento ${current.label} para ${next.label}`,
+      });
+      await emitAdminTx(tx, t.id, 'store');
+      return { status: 200, body: await paymentsView(tx, t.id, provider) };
+    }),
+  );
+
+  // gone from every list; orders already paid with it keep its name (payment.label)
+  admin.delete(
+    '/payments/custom/:id',
+    write('owner', async (tx, t, m, c) => {
+      const s = await lockedSettings(tx, t.id);
+      const own = readCustomMethods(s.custom_payment_methods);
+      const gone = customParam(c, own);
+      const drop = <T>(list: T[]) => list.filter((x) => x !== gone.id);
+      const methods = drop(offeredMethods(s));
+      const off: MethodsOff = {};
+      for (const [mode, list] of Object.entries(readMethodsOff(s.payment_methods_off)))
+        if (drop(list).length) off[mode as HandoverMode] = drop(list);
+      const { [gone.id]: _, ...adjustments } = readPaymentAdjustments(s.payment_adjustments);
+      const preorder = drop(s.preorder_payment_methods ?? ['pix']);
+      if (!preorder.length)
+        throw new HttpError(
+          409,
+          'PAYMENT_METHOD_IN_USE',
+          'encomendas take only this method: pick another for them first',
+          { field: 'preorder', methods: [gone.id] },
+        );
+      // the rest stays payable: built-in methods untouched, encomendas still payable everywhere
+      assertNoEncomendaConflict(
+        {
+          ...s,
+          payment_methods: methods,
+          payment_methods_off: off,
+          preorder_payment_methods: preorder,
+          custom_payment_methods: own.filter((o) => o.id !== gone.id),
+        },
+        'methods',
+      );
+      await tx`
+        update store_settings
+        set custom_payment_methods = ${tx.json(own.filter((o) => o.id !== gone.id) as never)},
+            payment_methods = ${tx.json(methods)},
+            payment_methods_off = ${tx.json(off as never)},
+            payment_adjustments = ${tx.json(adjustments as never)},
+            preorder_payment_methods = ${tx.json(preorder)}
+        where tenant_id = ${t.id}
+      `;
+      await audit(tx, t.id, m, {
+        action: 'payments.custom.delete',
+        entity: 'payments',
+        summary: `apagou a forma de pagamento ${gone.label}`,
       });
       await emitAdminTx(tx, t.id, 'store');
       return { status: 200, body: await paymentsView(tx, t.id, provider) };
