@@ -48,7 +48,8 @@ const INVITE_LINK_TTL_MIN = 48 * 60;
 async function team(tx: Sql, tenantId: string) {
   return tx`
     select id, name, phone, email, pending_email as "pendingEmail", role, status, created_at as "createdAt", last_seen_at as "lastSeenAt",
-           invite_sent_at as "inviteSentAt", invite_channels as "inviteChannels", invite_error as "inviteError"
+           invite_sent_at as "inviteSentAt", invite_channels as "inviteChannels", invite_error as "inviteError",
+           coalesce((prefs ->> 'whatsappOrders')::boolean, false) as "whatsappOrders"
     from merchant_users where tenant_id = ${tenantId}
     order by status = 'revoked', case role when 'owner' then 0 when 'manager' then 1 else 2 end, name
   `;
@@ -365,25 +366,50 @@ export function mountTeam(d: AdminDeps) {
         const body = await bodyJson(c);
         await lockOwners(tx, t.id);
         const cur = (
-          await tx<{ name: string; role: keyof typeof ROLE_LABEL }[]>`
-          select name, role from merchant_users where tenant_id = ${t.id} and id = ${id} and status = 'active'
+          await tx<{ name: string; role: keyof typeof ROLE_LABEL; whatsappOrders: boolean }[]>`
+          select name, role, coalesce((prefs ->> 'whatsappOrders')::boolean, false) as "whatsappOrders"
+          from merchant_users where tenant_id = ${t.id} and id = ${id} and status = 'active'
         `
         )[0];
         if (!cur) throw new HttpError(404, 'MEMBER_NOT_FOUND', 'member not found');
+        if (body.whatsappOrders !== undefined && typeof body.whatsappOrders !== 'boolean')
+          throw new HttpError(422, 'BAD_REQUEST', 'whatsappOrders must be a boolean', {
+            field: 'whatsappOrders',
+          });
+        const wa = body.whatsappOrders as boolean | undefined;
         const role = body.role === undefined ? cur.role : oneOf(body.role, 'role', ROLES);
         const name = body.name === undefined ? cur.name : text(body.name, 'name', 80, 2);
         if (cur.role === 'owner' && role !== 'owner' && (await owners(tx, t.id, id)) === 0)
           throw new HttpError(409, 'LAST_OWNER', 'the store needs at least one owner');
-        await tx`update merchant_users set role = ${role}, name = ${name} where id = ${id}`;
-        await audit(tx, t.id, m, {
-          action: 'team.update',
-          entity: 'member',
-          entityId: id,
-          summary:
-            role !== cur.role
-              ? `mudou ${name} de ${ROLE_LABEL[cur.role]} para ${ROLE_LABEL[role]}`
-              : `renomeou ${cur.name} para ${name}`,
-        });
+        if (wa === undefined || role !== cur.role || name !== cur.name) {
+          await tx`update merchant_users set role = ${role}, name = ${name} where id = ${id}`;
+          await audit(tx, t.id, m, {
+            action: 'team.update',
+            entity: 'member',
+            entityId: id,
+            summary:
+              role !== cur.role
+                ? `mudou ${name} de ${ROLE_LABEL[cur.role]} para ${ROLE_LABEL[role]}`
+                : `renomeou ${cur.name} para ${name}`,
+          });
+        }
+        // the person's own pref (Perfil › Avisos): the owner can set it for anyone on the team
+        if (wa !== undefined && wa !== cur.whatsappOrders) {
+          await tx`
+            update merchant_users set prefs = coalesce(prefs, '{}'::jsonb) || ${tx.json({ whatsappOrders: wa })}
+            where id = ${id}
+          `;
+          await audit(tx, t.id, m, {
+            action: 'team.alerts',
+            entity: 'member',
+            entityId: id,
+            summary: wa
+              ? `ligou os pedidos no WhatsApp de ${name}`
+              : `desligou os pedidos no WhatsApp de ${name}`,
+            before: { whatsappOrders: cur.whatsappOrders },
+            after: { whatsappOrders: wa },
+          });
+        }
         await emitAdminTx(tx, t.id, 'team');
         return { status: 200, body: { members: await team(tx, t.id) } };
       }),

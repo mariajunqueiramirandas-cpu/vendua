@@ -113,14 +113,24 @@ export async function recordPushAttempt(
   `;
 }
 
-/** New order / online payment → web push to the store's devices. One replica wins each
- *  event (push_deliveries), so a scaled Core never double-rings a phone. */
-export async function startPushNotifier(sql: Sql, hub: AdminHub): Promise<() => void> {
+/** New order / online payment → web push to the store's devices, and a new order to the
+ *  WhatsApp of whoever asked for it. One replica wins each event (push_deliveries), so a scaled
+ *  Core never double-rings a phone. */
+export async function startPushNotifier(
+  sql: Sql,
+  hub: AdminHub,
+  opts: AlertOpts = {},
+): Promise<() => void> {
   // the only sign of a missing or broken key otherwise is a greyed-out toggle in every admin
   const { problem } = vapidConfig();
   if (problem) workLog.warn({ problem }, `web push is off: ${problem}`);
   return hub.onAny((tenantId, e) => {
-    if (!e.id || !anyPushConfigured()) return;
+    if (!e.id) return;
+    if (e.topic === 'order.placed' && opts.notify)
+      void whatsappOrder(sql, tenantId, e.id, opts).catch((err) =>
+        workLog.warn({ err }, 'team whatsapp alert failed'),
+      );
+    if (!anyPushConfigured()) return;
     if (e.topic === 'order.placed')
       void pushOrder(sql, tenantId, e.id).catch((err) =>
         workLog.warn({ err }, 'order push failed'),
@@ -540,6 +550,154 @@ export async function pushPayment(sql: Sql, tenantId: string, orderId: string) {
   );
 }
 
+/** a sale alert this late is old news: the board already shows the order */
+const TEAM_WA_TTL_MS = 30 * 60_000;
+/** per store: one store's runaway mustn't flood the number that sends every store's sign-in codes */
+const TEAM_WA_PER_HOUR = 300;
+/** the sweep sends what the live event missed (a restart between commit and notify) this far back */
+const TEAM_WA_CATCH_UP = '10 minutes';
+const TEAM_MODE: Record<string, string> = {
+  delivery: 'entrega',
+  pickup: 'retirada',
+  dine_in: 'mesa',
+};
+
+export function teamOrderText(
+  o: {
+    store: string;
+    number: number;
+    total: number;
+    mode: string | null;
+    items: number;
+    scheduled: string | null;
+  },
+  opts: { link: string | null; first: boolean },
+): string {
+  const day = o.scheduled ? /^\d{4}-(\d{2})-(\d{2})/.exec(o.scheduled) : null;
+  const bits = [
+    brl(o.total),
+    TEAM_MODE[o.mode ?? ''] ?? null,
+    o.items ? `${o.items} ${o.items === 1 ? 'item' : 'itens'}` : null,
+    day ? `para ${day[2]}/${day[1]}` : null,
+  ].filter(Boolean);
+  const link = opts.link ? `Veja em ${opts.link}` : 'Abra o painel da Venduá para ver.';
+  const footer = opts.first
+    ? '\n\n_Este aviso está ligado para você na equipe da loja. Para parar, desligue em Perfil › Avisos no painel._'
+    : '';
+  return `Venduá · ${o.store}: pedido #${o.number} chegou. ${bits.join(' · ')}.\n${link}${footer}`;
+}
+
+/** "Pedido novo no WhatsApp": every order the store receives also goes, from Venduá's number,
+ *  to each person who has it on (in Perfil, or the owner in Equipe). One replica wins each order
+ *  (push_deliveries); the outbox dedupes per person. The shopper stays out of the message. */
+export async function whatsappOrder(sql: Sql, tenantId: string, orderId: string, opts: AlertOpts) {
+  const notify = opts.notify;
+  if (!notify) return;
+  const job = await withTenant(sql, tenantId, async (tx) => {
+    const won = await tx`
+      insert into push_deliveries (tenant_id, key) values (${tenantId}, ${`order.team:${orderId}`})
+      on conflict do nothing returning key
+    `;
+    if (!won[0]) return null;
+    // a PDV sale was made by the team itself: nothing arrived
+    const order = (
+      await tx<
+        {
+          store: string;
+          number: number;
+          total: number;
+          mode: string | null;
+          items: number;
+          scheduled: string | null;
+        }[]
+      >`
+        select t.name as store, o.number, o.total_cents as total, o.delivery ->> 'mode' as mode,
+               o.scheduled_for::text as scheduled,
+               (select coalesce(sum(i.qty), 0)::int from order_items i
+                 where i.tenant_id = o.tenant_id and i.order_id = o.id) as items
+        from orders o join tenants t on t.id = o.tenant_id
+        where o.tenant_id = ${tenantId} and o.id = ${orderId} and o.source <> 'pdv'
+      `
+    )[0];
+    if (!order) return null;
+    const people = await tx<{ id: string; phone: string; first: boolean }[]>`
+      select u.id, u.phone, not exists (
+               select 1 from push_attempts a
+               where a.tenant_id = u.tenant_id and a.user_id = u.id
+                 and a.event = 'order.team' and a.result = 'ok') as first
+      from merchant_users u
+      where u.tenant_id = ${tenantId} and u.status = 'active'
+        and coalesce((u.prefs ->> 'whatsappOrders')::boolean, false)
+      order by u.created_at limit 20
+    `;
+    if (!people.length) return null;
+    const sent = (
+      await tx<{ n: number }[]>`
+        select count(*)::int as n from push_attempts
+        where tenant_id = ${tenantId} and event = 'order.team' and at > now() - interval '1 hour'
+      `
+    )[0]!.n;
+    return { order, people, full: sent + people.length > TEAM_WA_PER_HOUR };
+  });
+  if (!job) return;
+  const { order, people, full } = job;
+  const link = opts.adminOrigin ? `${opts.adminOrigin}/admin/pedidos/${orderId}` : null;
+  const results: { userId: string | null; r: PushResult }[] = [];
+  if (full) results.push({ userId: null, r: { result: 'error', detail: 'hourly limit' } });
+  else
+    for (const p of people) {
+      try {
+        await notify.whatsapp(p.phone, teamOrderText(order, { link, first: p.first }), {
+          dedupeKey: `order.team:${orderId}:${p.id}`,
+          ttlMs: TEAM_WA_TTL_MS,
+        });
+        results.push({ userId: p.id, r: { result: 'ok', detail: null } });
+      } catch (err) {
+        results.push({
+          userId: p.id,
+          r: { result: 'error', detail: String((err as Error).message ?? err).slice(0, 200) },
+        });
+      }
+    }
+  await withTenant(sql, tenantId, async (tx) => {
+    for (const { userId, r } of results)
+      await recordPushAttempt(tx, tenantId, {
+        subscriptionId: null,
+        userId,
+        event: 'order.team',
+        ref: orderId,
+        channel: 'whatsapp',
+        ...r,
+      });
+    await emitAdminTx(tx, tenantId, 'alerts');
+  });
+}
+
+/** The minute sweep's half of `whatsappOrder`: recent orders the live event never claimed. */
+async function whatsappOrderCatchUp(sql: Sql, tenantId: string, opts: AlertOpts) {
+  if (!opts.notify) return;
+  const due = await withTenant(
+    sql,
+    tenantId,
+    (tx) => tx<{ id: string }[]>`
+      select o.id from orders o
+      where o.tenant_id = ${tenantId} and o.source <> 'pdv'
+        and o.placed_at > now() - ${TEAM_WA_CATCH_UP}::interval
+        and exists (
+          select 1 from merchant_users u
+          where u.tenant_id = o.tenant_id and u.status = 'active'
+            and coalesce((u.prefs ->> 'whatsappOrders')::boolean, false)
+        )
+        and not exists (
+          select 1 from push_deliveries d
+          where d.tenant_id = o.tenant_id and d.key = 'order.team:' || o.id::text
+        )
+      order by o.placed_at limit 20
+    `,
+  );
+  for (const o of due) await whatsappOrder(sql, tenantId, o.id, opts);
+}
+
 /** An order still waiting past the accept target whose push reached no device → WhatsApp
  *  to the owners and managers, once per order. */
 async function whatsappFallback(sql: Sql, tenantId: string, opts: AlertOpts) {
@@ -571,17 +729,30 @@ async function whatsappFallback(sql: Sql, tenantId: string, opts: AlertOpts) {
       where tenant_id = ${tenantId} and status = 'active' and role in ('owner', 'manager')
         and coalesce((prefs ->> 'whatsappAlerts')::boolean, true)
     `;
-    const out: { order: (typeof due)[number]; people: typeof people }[] = [];
+    // whoever already got the order itself on WhatsApp heard of it there
+    const told = await tx<{ ref: string; user_id: string }[]>`
+      select ref, user_id from push_attempts
+      where tenant_id = ${tenantId} and event = 'order.team' and result = 'ok'
+        and ref = any(${due.map((o) => o.id)}::text[])
+    `;
+    const out: {
+      order: (typeof due)[number];
+      people: { id: string; phone: string }[];
+      heard: boolean;
+    }[] = [];
     for (const o of due) {
       const won = await tx`
         insert into push_deliveries (tenant_id, key) values (${tenantId}, ${`order.whatsapp:${o.id}`})
         on conflict do nothing returning key
       `;
-      if (won[0]) out.push({ order: o, people });
+      const rest = people.filter(
+        (p) => !told.some((t) => t.ref === String(o.id) && t.user_id === p.id),
+      );
+      if (won[0]) out.push({ order: o, people: rest, heard: rest.length < people.length });
     }
     return out;
   });
-  for (const { order, people } of jobs) {
+  for (const { order, people, heard } of jobs) {
     const link = opts.adminOrigin
       ? `Aceite em ${opts.adminOrigin}/admin/pedidos/${order.id}`
       : 'Abra o painel da Venduá para aceitar.';
@@ -608,7 +779,7 @@ async function whatsappFallback(sql: Sql, tenantId: string, opts: AlertOpts) {
           channel: 'whatsapp',
           ...r,
         });
-      if (!results.length)
+      if (!results.length && !heard)
         await recordPushAttempt(tx, tenantId, {
           subscriptionId: null,
           userId: null,
@@ -636,6 +807,9 @@ export async function sweepAdmin(sql: Sql, opts: AlertOpts = {}) {
     } catch (err) {
       workLog.warn({ err, tenantId: t.id }, 'admin sweep failed for tenant');
     }
+    await whatsappOrderCatchUp(sql, t.id, opts).catch((err) =>
+      workLog.warn({ err, tenantId: t.id }, 'team whatsapp catch-up failed'),
+    );
     await whatsappFallback(sql, t.id, opts).catch((err) =>
       workLog.warn({ err, tenantId: t.id }, 'whatsapp alert fallback failed'),
     );

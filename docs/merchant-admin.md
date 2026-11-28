@@ -294,20 +294,21 @@ Lands with Phase 3's Mercado Pago work.
 The 2026-09-30 audit listed what the plan promised and the code didn't do.
 All of it is built now:
 
-| Gap                         | What shipped                                                          |
-| --------------------------- | --------------------------------------------------------------------- |
-| Missed-alert visibility     | `push_attempts`; Perfil › Seus avisos; Início `alerts_failing`        |
-| Notifications beyond order  | push on received payments; WhatsApp fallback for an unseen new order  |
-| Login fallback              | email magic link (SMS dropped by decision)                            |
-| Invite delivery             | WhatsApp + email invite, delivery shown, resend                       |
-| Media on the server         | server decode, orientation, metadata stripped, WebP variants (`?w=`)  |
-| Scheduled availability      | `availability_schedule` (days + hours, unavailable or hidden)         |
-| Pickup details              | pickup address + instructions                                         |
-| Ajuda                       | per-screen help and `?`, platform incidents, the status banner        |
-| Conta                       | real domain status, PRO+ domains, notification preferences            |
-| Relatórios                  | zone quotes and conversion, out-of-zone demand                        |
-| Mercado Pago, refunds, fees | Pagamentos + orders, per [13](architecture/13-payments.md)            |
-| Invoices and plan           | Conta, per [ADR 0021](adr/0021-self-serve-signup-and-plan-billing.md) |
+| Gap                         | What shipped                                                                                                                                                                                                   |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Missed-alert visibility     | `push_attempts`; Perfil › Seus avisos; Início `alerts_failing`                                                                                                                                                 |
+| Notifications beyond order  | push on received payments; WhatsApp fallback for an unseen new order                                                                                                                                           |
+| Orders on staff WhatsApp    | opt-in per person (`whatsappOrders`, Perfil › Avisos or the owner in Equipe): each new non-PDV order from Venduá's number, no shopper data, 30 min TTL, 300/h per store; the fallback skips who already got it |
+| Login fallback              | email magic link (SMS dropped by decision)                                                                                                                                                                     |
+| Invite delivery             | WhatsApp + email invite, delivery shown, resend                                                                                                                                                                |
+| Media on the server         | server decode, orientation, metadata stripped, WebP variants (`?w=`)                                                                                                                                           |
+| Scheduled availability      | `availability_schedule` (days + hours, unavailable or hidden)                                                                                                                                                  |
+| Pickup details              | pickup address + instructions                                                                                                                                                                                  |
+| Ajuda                       | per-screen help and `?`, platform incidents, the status banner                                                                                                                                                 |
+| Conta                       | real domain status, PRO+ domains, notification preferences                                                                                                                                                     |
+| Relatórios                  | zone quotes and conversion, out-of-zone demand                                                                                                                                                                 |
+| Mercado Pago, refunds, fees | Pagamentos + orders, per [13](architecture/13-payments.md)                                                                                                                                                     |
+| Invoices and plan           | Conta, per [ADR 0021](adr/0021-self-serve-signup-and-plan-billing.md)                                                                                                                                          |
 
 Still open on purpose: object storage and signed uploads (with the Edge, Phase
 4); rollups for Relatórios (when a store's volume needs them); a shopper WhatsApp

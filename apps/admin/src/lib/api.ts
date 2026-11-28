@@ -256,6 +256,8 @@ export interface Session {
       pushWaiting?: boolean;
       /** WhatsApp when an order waits past the accept target and no alert reached a device */
       whatsappAlerts?: boolean;
+      /** every new order on my WhatsApp, from Venduá's number (opt-in, absent = off) */
+      whatsappOrders?: boolean;
       emailInvoices?: boolean;
       /** Duá pelo WhatsApp: opt-in, absent = off */
       duaWhatsapp?: boolean;
@@ -1180,6 +1182,8 @@ export interface Member {
   inviteSentAt: string | null;
   inviteChannels: string[];
   inviteError: string | null;
+  /** every new order also reaches this person's WhatsApp (their pref; the owner can set it) */
+  whatsappOrders?: boolean;
 }
 
 export type InviteResult = {
@@ -3432,7 +3436,7 @@ export const api = {
     send<{ members: Member[]; invite: InviteResult; signInUrl: string }>('POST', '/team', m),
   resendInvite: (id: string) =>
     send<{ members: Member[]; invite: InviteResult }>('POST', `/team/${id}/invite`),
-  updateMember: (id: string, m: { role?: Role; name?: string }) =>
+  updateMember: (id: string, m: { role?: Role; name?: string; whatsappOrders?: boolean }) =>
     send<{ members: Member[] }>('PATCH', `/team/${id}`, m),
   removeMember: (id: string) => send<{ members: Member[] }>('DELETE', `/team/${id}`),
   activity: (before?: number, kind?: string) => {

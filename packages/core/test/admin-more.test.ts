@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import postgres from 'postgres';
 import { createApp } from '../src/app.ts';
 import type { MerchantNotify } from '../src/admin/context.ts';
-import { pushOrder, pushPayment, sweepAdmin } from '../src/admin/workers.ts';
+import { pushOrder, pushPayment, sweepAdmin, whatsappOrder } from '../src/admin/workers.ts';
 import {
   availabilityLabel,
   parseAvailabilitySchedule,
@@ -556,6 +556,82 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('merchant admin, Track A (db)', 
     `;
     // owner's two devices (one ok, one failing); the quiet manager is left out
     expect(rows).toHaveLength(2);
+  });
+
+  test('orders on WhatsApp: the owner turns it on per person, once per order, no shopper', async () => {
+    // earlier tests' orders are out of the sweep's catch-up window
+    await sql`update orders set placed_at = placed_at - interval '1 hour' where tenant_id = ${tenantId}`;
+    const team = (await owner('GET', '/team')).body.members;
+    const bruno = team.find((x: any) => x.phone === managerPhone);
+    expect(bruno.whatsappOrders).toBe(false);
+    const bad = await owner('PATCH', `/team/${bruno.id}`, { whatsappOrders: 'yes' });
+    expect(bad.status).toBe(422);
+    const on = await owner('PATCH', `/team/${bruno.id}`, { whatsappOrders: true });
+    expect(on.status).toBe(200);
+    expect(on.body.members.find((x: any) => x.id === bruno.id)).toMatchObject({
+      whatsappOrders: true,
+      role: 'manager',
+      name: 'Bruno Gerente',
+    });
+    const log = await sql`
+      select summary from audit_log where tenant_id = ${tenantId} and action = 'team.alerts' and entity_id = ${bruno.id}`;
+    expect(log.map((r) => r.summary)).toEqual(['ligou os pedidos no WhatsApp de Bruno Gerente']);
+    // the same switch is Bruno's own pref
+    const pref = await sql`
+      select prefs ->> 'whatsappOrders' as on from merchant_users where id = ${bruno.id}`;
+    expect(pref[0]!.on).toBe('true');
+
+    const first = await checkout();
+    const before = whatsapps.length;
+    await whatsappOrder(appSql, tenantId, first.order.id, {
+      notify,
+      adminOrigin: 'https://admin.ta.test',
+    });
+    await whatsappOrder(appSql, tenantId, first.order.id, {
+      notify,
+      adminOrigin: 'https://admin.ta.test',
+    });
+    // the sweep's catch-up finds it claimed
+    await sweepAdmin(appSql, { notify, adminOrigin: 'https://admin.ta.test' });
+    const got = whatsapps
+      .slice(before)
+      .filter((w) => w.text.includes(`#${first.order.number} chegou`));
+    expect(got.map((w) => w.phone)).toEqual([managerPhone]);
+    expect(got[0]!.text).toContain(`Loja ${slug}`);
+    expect(got[0]!.text).toContain('retirada');
+    expect(got[0]!.text).toContain(`https://admin.ta.test/admin/pedidos/${first.order.id}`);
+    expect(got[0]!.text).toContain('Perfil › Avisos');
+    expect(got[0]!.text).not.toContain('Rita');
+
+    // a missed live event: the sweep sends it, and only the first message says how to stop
+    const second = await checkout();
+    const mid = whatsapps.length;
+    await sweepAdmin(appSql, { notify, adminOrigin: null });
+    const caught = whatsapps
+      .slice(mid)
+      .filter((w) => w.text.includes(`#${second.order.number} chegou`));
+    expect(caught.map((w) => w.phone)).toEqual([managerPhone]);
+    expect(caught[0]!.text).not.toContain('Perfil › Avisos');
+    const recent = (await owner('GET', '/alerts')).body.recent.filter(
+      (r: any) => r.event === 'order.team',
+    );
+    expect(recent.map((r: any) => r.ref).sort()).toEqual([first.order.id, second.order.id].sort());
+
+    // still waiting with no push: the fallback skips Bruno, who already has it on WhatsApp
+    await sql`update orders set placed_at = now() - interval '9 minutes' where id = ${first.order.id}`;
+    const late = whatsapps.length;
+    await sweepAdmin(appSql, { notify, adminOrigin: null });
+    const nudges = whatsapps
+      .slice(late)
+      .filter((w) => w.text.includes(`#${first.order.number} da`));
+    expect(nudges.map((w) => w.phone)).toEqual([ownerPhone]);
+
+    const off = await owner('PATCH', `/team/${bruno.id}`, { whatsappOrders: false });
+    expect(off.body.members.find((x: any) => x.id === bruno.id).whatsappOrders).toBe(false);
+    const third = await checkout();
+    const quiet = whatsapps.length;
+    await whatsappOrder(appSql, tenantId, third.order.id, { notify, adminOrigin: null });
+    expect(whatsapps.length).toBe(quiet);
   });
 
   test('media: EXIF/GPS stripped, upright, capped, variants and ?w=', async () => {

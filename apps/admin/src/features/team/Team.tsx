@@ -120,6 +120,7 @@ export default function Team() {
             </Button>
           ) : null}
         </Section>
+        {owner && data ? <OrdersOnWhatsapp members={data.members} me={me} /> : null}
         {owner && session.duaWhatsapp && data ? (
           <DuaWhatsappManagers on={data.duaWhatsappManagers !== false} />
         ) : null}
@@ -128,6 +129,65 @@ export default function Team() {
       <InviteResultSheet result={result} onClose={() => setResult(null)} />
       <EditSheet member={editing} onClose={() => setEditing(null)} />
     </PageBody>
+  );
+}
+
+/** Who gets every new order on WhatsApp: each person's own pref, which the owner sets here too. */
+function OrdersOnWhatsapp({ members, me }: { members: Member[]; me: string }) {
+  const qc = useQueryClient();
+  const set = useMutation({
+    mutationFn: (v: { id: string; on: boolean }) =>
+      api.updateMember(v.id, { whatsappOrders: v.on }),
+    onMutate: (v) =>
+      optimistic<TeamData>(qc, qk.team, (d) => ({
+        ...d,
+        members: d.members.map((m) => (m.id === v.id ? { ...m, whatsappOrders: v.on } : m)),
+      })),
+    onSuccess: (r, v) => {
+      setMembers(qc, r.members);
+      void qc.invalidateQueries({ queryKey: qk.activity });
+      if (v.id === me) void qc.invalidateQueries({ queryKey: qk.session });
+    },
+    onError: (e, _v, ctx) => {
+      ctx?.restore();
+      toast.error(messageOf(e));
+    },
+  });
+  const active = members.filter((m) => m.status === 'active');
+  const on = active.filter((m) => m.whatsappOrders).length;
+  return (
+    <Section
+      title="Pedidos no WhatsApp"
+      hint={
+        on
+          ? `Cada pedido novo chega no WhatsApp de ${plural(on, 'pessoa', 'pessoas')}, pelo número da Venduá.`
+          : 'Escolha quem recebe cada pedido novo no próprio WhatsApp, pelo número da Venduá.'
+      }
+    >
+      <Card as="section" aria-label="quem recebe os pedidos no WhatsApp" className="px-5 py-1">
+        <ul className="divide-y divide-line">
+          {active.map((m) => (
+            <li key={m.id}>
+              <Toggle
+                checked={m.whatsappOrders === true}
+                onChange={(v) => set.mutate({ id: m.id, on: v })}
+                label={
+                  <span>
+                    {m.name}
+                    {m.id === me ? <span className="t-caption ml-2 text-muted">(você)</span> : null}
+                  </span>
+                }
+                description={`${ROLE_LABEL[m.role]} · ${phone(m.phone)}`}
+              />
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <p className="t-caption mt-2 px-1 text-muted">
+        A mensagem traz o número do pedido, o valor e o link para abrir no painel, sem os dados do
+        cliente. Cada pessoa também pode desligar no próprio Perfil.
+      </p>
+    </Section>
   );
 }
 
