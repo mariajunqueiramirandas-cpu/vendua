@@ -74,6 +74,10 @@ export function CnameRecords({ d, edgeIpv4 }: { d: Domain; edgeIpv4: string | nu
           <span className="tnum font-mono text-ink">{edgeIpv4}</span>.
         </p>
       ) : null}
+      <p className="t-body text-muted">
+        Usa a Cloudflare? Deixe o proxy desligado (nuvem cinza, “DNS only”) nestes registros e no
+        www.
+      </p>
       <p className="t-caption text-muted">
         Depois de salvar, pode levar algumas horas até a internet toda enxergar.
       </p>
