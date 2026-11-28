@@ -27,7 +27,7 @@ import { HoldButton } from '../../ui/HoldButton.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
 import { modeOf } from '../../ui/orderMode.ts';
 import { nextStep, STATE_META, StateChip } from '../../ui/StateChip.tsx';
-import { PAY_LABEL, PaymentChip } from '../../ui/PaymentChip.tsx';
+import { payLabel, PaymentChip } from '../../ui/PaymentChip.tsx';
 import {
   CANCEL_REASONS,
   orderWhatsappUrl,
@@ -184,7 +184,7 @@ export function OrderDetail({
             >
               <dt>
                 {order.paymentAdjustmentCents < 0 ? 'Desconto' : 'Acréscimo'} (
-                {PAY_LABEL[order.payment.method] ?? 'pagamento'})
+                {payLabel(order.payment)})
               </dt>
               <dd className="tnum">
                 {order.paymentAdjustmentCents < 0 ? '−' : '+'}

@@ -55,6 +55,19 @@ export const PAY_LABEL: Record<OrderPayMethod, string> = {
   tab: 'Comanda',
 };
 
+/** An order's method in words: a store's own by the name the order kept. */
+export function payLabel(p: { method: string; label?: string | null | undefined }): string {
+  return p.label ?? PAY_LABEL[p.method as OrderPayMethod] ?? p.method;
+}
+
+/** A method a store's list names: its own by the name it has now. */
+export function methodName(
+  m: string,
+  own: readonly { id: string; label: string }[] | undefined,
+): string {
+  return own?.find((o) => o.id === m)?.label ?? PAY_LABEL[m as OrderPayMethod] ?? m;
+}
+
 type Pay = {
   method: OrderPayMethod | string;
   status: string;

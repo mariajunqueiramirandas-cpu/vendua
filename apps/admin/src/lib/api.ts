@@ -184,12 +184,23 @@ export type OrderState =
   | 'refunded';
 export type StoreStatus = 'open' | 'closed' | 'paused';
 export type PayMethod = 'pix' | 'card_online' | 'card_on_delivery' | 'cash' | 'meal_voucher';
+/** a store's own method (0158): a city's social currency, a local voucher */
+export type OwnMethodId = `custom_${string}`;
+/** any method a store's lists name: a built-in one or one of its own */
+export type MethodId = PayMethod | OwnMethodId;
+export interface OwnPayMethod {
+  id: OwnMethodId;
+  label: string;
+  /** the line the shopper reads at checkout and on the order; null = none */
+  instructions: string | null;
+}
+export const isOwnMethod = (m: string): m is OwnMethodId => m.startsWith('custom_');
 /** signed: negative = discount, positive = surcharge; Core applies it to subtotal − coupon */
 export interface PaymentAdjustment {
   percentBps?: number;
   fixedCents?: number;
 }
-export type PaymentAdjustments = Partial<Record<PayMethod, PaymentAdjustment>>;
+export type PaymentAdjustments = Partial<Record<MethodId, PaymentAdjustment>>;
 export type PaymentStatus =
   | 'pending'
   | 'paid'
@@ -204,7 +215,7 @@ export type OrderMode = 'pickup' | 'delivery' | 'dine_in';
 /** what the counter takes (ADR 0035): its own five, not the storefront's */
 export type PdvMethod = 'cash' | 'pix' | 'credit' | 'debit' | 'voucher';
 /** an order's method: the storefront's, a counter one, several ('mixed') or its comanda ('tab') */
-export type OrderPayMethod = PayMethod | PdvMethod | 'mixed' | 'tab';
+export type OrderPayMethod = PayMethod | PdvMethod | 'mixed' | 'tab' | OwnMethodId;
 export type MpStatus = 'not_connected' | 'connected' | 'expiring' | 'disconnected' | 'restricted';
 
 export type PlanFeature =
@@ -307,6 +318,8 @@ export interface Order {
     /** 'sandbox' (offline methods) · 'mercadopago' | 'fake' (online) — branch on `online` */
     provider: string;
     method: OrderPayMethod;
+    /** a store's own method: its name when the order was placed */
+    label?: string;
     status: PaymentStatus;
     /** provider 'pdv' with method 'mixed': what each method took */
     pdv?: { method: PdvMethod; cents: number }[];
@@ -406,6 +419,8 @@ export interface OrderRow {
   mode: OrderMode;
   neighborhood: string | null;
   paymentMethod: OrderPayMethod;
+  /** a store's own method: its name on the order */
+  paymentLabel?: string | null;
   paymentStatus: string;
   itemCount: number;
   scheduledFor: string | null;
@@ -449,6 +464,8 @@ export interface KitchenTicket {
   rush: boolean;
   paid: boolean;
   payMethod: OrderPayMethod;
+  /** a store's own method: its name on the order */
+  payLabel?: string | null;
   version: number;
   items: KitchenItem[];
 }
@@ -772,8 +789,10 @@ export interface StoreView {
     maxKm: number;
     freeOverCents: number | null;
   };
+  /** the store's own payment methods, for the lists that name them (Encomendas) */
+  customPaymentMethods?: { id: OwnMethodId; label: string }[];
   preorder: {
-    paymentMethods: PayMethod[];
+    paymentMethods: MethodId[];
     maxDays: number;
     /** while closed, a cart made only of encomendas still goes through */
     whileClosed: boolean;
@@ -1161,7 +1180,12 @@ export interface Reports {
   }[];
   /** places people asked for that no zone covers (top 10) */
   outOfZone: { neighborhood: string; quotes: number }[];
-  payments: { method: PayMethod; orders: number; revenueCents: number }[];
+  payments: {
+    method: OrderPayMethod;
+    label?: string | null;
+    orders: number;
+    revenueCents: number;
+  }[];
   coupons: { code: string; orders: number; discountCents: number; revenueCents: number }[];
   repeat: { customers: number; returning: number };
 }
@@ -1568,13 +1592,16 @@ export type StatusPostState = 'ready' | 'shared' | 'skipped';
 export type HandoverMode = 'delivery' | 'pickup';
 
 export interface Payments {
-  methods: PayMethod[];
+  methods: MethodId[];
   /** methods the store takes, but not for that mode */
-  methodsOff: Record<HandoverMode, PayMethod[]>;
+  methodsOff: Record<HandoverMode, MethodId[]>;
+  /** the store's own methods, on or off (on = in `methods`) */
+  custom: OwnPayMethod[];
+  customBounds: { max: number; labelMax: number; instructionsMax: number };
   /** which modes are on (Loja › Entrega e retirada) */
   modes: Record<HandoverMode, boolean>;
   /** each mode must keep one of these (Loja › Encomendas), and Pix while a sinal is on */
-  encomendas: { methods: PayMethod[]; sinal: boolean };
+  encomendas: { methods: MethodId[]; sinal: boolean };
   adjustments: PaymentAdjustments;
   pix: { key: string; keyType: string; beneficiary: string; city: string; sample: string } | null;
   mercadoPago: {
@@ -1589,11 +1616,17 @@ export interface Payments {
   };
   /** what PATCH accepts, either sign */
   adjustmentBounds: { maxPercentBps: number; maxFixedCents: number };
-  last30: { method: PayMethod; status: string; orders: number; cents: number }[];
+  last30: {
+    method: MethodId;
+    label: string | null;
+    status: string;
+    orders: number;
+    cents: number;
+  }[];
   last30TotalCents: number;
   last30Orders: number;
   /** per method, most money first */
-  last30ByMethod: { method: PayMethod; cents: number; orders: number }[];
+  last30ByMethod: { method: MethodId; label: string | null; cents: number; orders: number }[];
   awaitingPix: {
     id: string;
     number: number;
@@ -3313,13 +3346,20 @@ export const api = {
 
   payments: () => get<Payments>('/payments'),
   updatePayments: (p: {
-    methods?: PayMethod[];
+    methods?: MethodId[];
     /** replaces both lists */
-    methodsOff?: Record<HandoverMode, PayMethod[]>;
+    methodsOff?: Record<HandoverMode, MethodId[]>;
     pix?: Record<string, unknown> | null;
     /** replaces the whole map */
     adjustments?: PaymentAdjustments | null;
   }) => send<Payments>('PATCH', '/payments', p),
+  /** a store's own method: on at once */
+  addOwnMethod: (p: { label: string; instructions: string | null }) =>
+    send<Payments & { id: OwnMethodId }>('POST', '/payments/custom', p),
+  updateOwnMethod: (id: OwnMethodId, p: { label?: string; instructions?: string | null }) =>
+    send<Payments>('PATCH', `/payments/custom/${encodeURIComponent(id)}`, p),
+  deleteOwnMethod: (id: OwnMethodId) =>
+    send<Payments>('DELETE', `/payments/custom/${encodeURIComponent(id)}`),
   /** back: 'onboarding' — Mercado Pago returns to /bem-vindo instead of Pagamentos */
   mpConnect: (back?: 'onboarding') =>
     send<{ url: string }>('POST', '/payments/mercadopago/connect', back ? { back } : undefined),

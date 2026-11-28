@@ -25,6 +25,7 @@ import {
   api,
   ApiError,
   type Payments,
+  type MethodId,
   type PayMethod,
   type StoreTokens,
   type StoreView,
@@ -1038,7 +1039,7 @@ export function PagamentoScreen({
 }: Pick<ScreenProps, 's' | 'next' | 'back' | 'me'> & { pay: Payments }) {
   const qc = useQueryClient();
   const [busy, run] = useBusy();
-  const [methods, setMethods] = useState<PayMethod[]>(pay.methods);
+  const [methods, setMethods] = useState<MethodId[]>(pay.methods);
   // the owner's verified number is the commonest Pix key; their name is the beneficiary
   const [type, setType] = useState<string>('phone');
   const [key, setKey] = useState(me.phone ? me.phone.replace(/^55/, '') : '');

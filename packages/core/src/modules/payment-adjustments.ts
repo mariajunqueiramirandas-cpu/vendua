@@ -219,15 +219,23 @@ export function assertNoEncomendaConflict(
   field: string,
 ): void {
   const c = encomendaConflict(settings);
-  if (c)
-    throw new HttpError(
-      422,
-      'ENCOMENDA_PAYMENT_CONFLICT',
-      c.need === 'sinal'
-        ? `${c.mode} must take pix while the store asks a sinal`
-        : `${c.mode} must take one of the encomendas' payment methods`,
-      { field, ...c },
-    );
+  if (!c) return;
+  // the store's own methods by name: the admin says which one, not its id
+  const own = readCustomMethods(settings.custom_payment_methods).filter((m) =>
+    c.methods.includes(m.id),
+  );
+  throw new HttpError(
+    422,
+    'ENCOMENDA_PAYMENT_CONFLICT',
+    c.need === 'sinal'
+      ? `${c.mode} must take pix while the store asks a sinal`
+      : `${c.mode} must take one of the encomendas' payment methods`,
+    {
+      field,
+      ...c,
+      ...(own.length ? { labels: Object.fromEntries(own.map((m) => [m.id, m.label])) } : {}),
+    },
+  );
 }
 
 /** The rule for `method`, only while the store accepts it. */

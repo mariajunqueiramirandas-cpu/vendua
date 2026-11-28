@@ -2,7 +2,7 @@ import { Faders, MagnifyingGlass, X } from '@phosphor-icons/react';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, type PayMethod } from '../../lib/api.ts';
+import { api, isOwnMethod, type MethodId, type PayMethod } from '../../lib/api.ts';
 import { isoDate } from '../../lib/format.ts';
 import { useStoreQuery } from '../store/StatusPill.tsx';
 import { Button } from '../../ui/Button.tsx';
@@ -59,7 +59,10 @@ function useFilters() {
     q: sp.get('q') ?? '',
     period: oneOf(sp.get('periodo'), PERIODS) ?? '7d',
     state: (oneOf(sp.get('situacao'), STATES) ?? '') as St,
-    method: (oneOf(sp.get('pagamento'), METHODS) ?? '') as PayMethod | '',
+    // a store's own method (0158) by its id, even one it deleted: its orders keep it
+    method: (isOwnMethod(sp.get('pagamento') ?? '')
+      ? sp.get('pagamento')
+      : (oneOf(sp.get('pagamento'), METHODS) ?? '')) as MethodId | '',
     mode: (oneOf(sp.get('entrega'), MODES) ?? '') as Mode,
     unpaid: sp.get('naopagos') === '1',
   };
@@ -82,7 +85,9 @@ export default function History() {
   const [f, setF] = useFilters();
   const [q, setQ] = useState(f.q);
   const [sheet, setSheet] = useState(false);
-  const tz = useStoreQuery().data?.hours.timezone;
+  const store = useStoreQuery().data;
+  const tz = store?.hours.timezone;
+  const own = store?.customPaymentMethods ?? [];
   useEffect(() => {
     const t = setTimeout(() => q.trim() !== f.q && setF({ q: q.trim() }), 250);
     return () => clearTimeout(t);
@@ -129,7 +134,15 @@ export default function History() {
         ]
       : []),
     ...(f.method
-      ? [{ key: 'method', label: METHOD_SHORT[f.method], clear: () => setF({ method: '' }) }]
+      ? [
+          {
+            key: 'method',
+            label: isOwnMethod(f.method)
+              ? (own.find((o) => o.id === f.method)?.label ?? 'forma própria')
+              : METHOD_SHORT[f.method],
+            clear: () => setF({ method: '' }),
+          },
+        ]
       : []),
     ...(f.mode
       ? [
@@ -278,7 +291,10 @@ export default function History() {
                   label="forma de pagamento"
                   value={f.method}
                   onChange={(v) => setF({ method: v === f.method ? '' : v })}
-                  options={METHODS.map((m) => ({ value: m, label: METHOD_SHORT[m] }))}
+                  options={[
+                    ...METHODS.map((m) => ({ value: m as MethodId, label: METHOD_SHORT[m] })),
+                    ...own.map((o) => ({ value: o.id as MethodId, label: o.label })),
+                  ]}
                 />
                 <Chips
                   label="pagamento pendente"

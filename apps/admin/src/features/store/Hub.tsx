@@ -25,6 +25,7 @@ import {
   type Account,
   type Member,
   type Payments,
+  type PayMethod,
   type Printers,
   type StoreView,
   type Whatsapp,
@@ -121,7 +122,12 @@ function paymentsLine(p: Payments | undefined): Line {
     return { text: 'O Mercado Pago desconectou', warn: true };
   if (p.mercadoPago.status === 'restricted')
     return { text: 'O Mercado Pago limitou a conta', warn: true };
-  const names = p.methods.map((m) => METHOD_LABEL[m].toLocaleLowerCase('pt-BR'));
+  // a store's own method keeps its name as written ("Mumbuca")
+  const names = p.methods.map(
+    (m) =>
+      p.custom?.find((o) => o.id === m)?.label ??
+      METHOD_LABEL[m as PayMethod].toLocaleLowerCase('pt-BR'),
+  );
   return { text: cap(list(names)).replace(/\bpix\b/g, 'Pix') };
 }
 

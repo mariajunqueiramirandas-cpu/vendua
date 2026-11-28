@@ -7,7 +7,7 @@ import {
   HandCoins,
 } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import type { PayMethod, StoreView } from '../../lib/api.ts';
+import type { MethodId, PayMethod, StoreView } from '../../lib/api.ts';
 import { money } from '../../lib/format.ts';
 import { can, useSession } from '../../lib/session.ts';
 import { Card, Section } from '../../ui/Card.tsx';
@@ -71,7 +71,14 @@ export function Encomendas({
                 multi
                 label="formas de pagamento das encomendas"
                 value={pre.paymentMethods}
-                options={PRE_METHODS.map((m) => ({ value: m, label: METHOD_LABEL[m] }))}
+                options={[
+                  ...PRE_METHODS.map((m) => ({ value: m as MethodId, label: METHOD_LABEL[m] })),
+                  // the store's own (a social currency): by its name
+                  ...(s.customPaymentMethods ?? []).map((o) => ({
+                    value: o.id as MethodId,
+                    label: o.label,
+                  })),
+                ]}
                 onChange={(m) => {
                   const has = pre.paymentMethods.includes(m);
                   if (has && pre.paymentMethods.length === 1) return;

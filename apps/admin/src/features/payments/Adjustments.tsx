@@ -7,7 +7,7 @@ import {
   ApiError,
   type PaymentAdjustment,
   type Payments as PaymentsData,
-  type PayMethod,
+  type MethodId,
 } from '../../lib/api.ts';
 import { money } from '../../lib/format.ts';
 import { moneyInput, parseMoney } from '../../lib/parse.ts';
@@ -26,7 +26,7 @@ export function AdjustmentLine({
   data,
   canEdit,
 }: {
-  method: PayMethod;
+  method: MethodId;
   label: string;
   data: PaymentsData;
   canEdit: boolean;
@@ -86,7 +86,7 @@ function AdjustmentSheet({
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  method: PayMethod;
+  method: MethodId;
   label: string;
   data: PaymentsData;
 }) {

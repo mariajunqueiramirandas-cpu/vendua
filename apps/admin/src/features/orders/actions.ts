@@ -6,7 +6,7 @@ import { haptic } from '../../lib/haptics.ts';
 import { optimistic, qk, useMutation } from '../../lib/query.ts';
 import { useFeature } from '../../lib/session.ts';
 import { tableName } from '../../ui/orderMode.ts';
-import { PAY_LABEL, payError } from '../../ui/PaymentChip.tsx';
+import { payError, payLabel } from '../../ui/PaymentChip.tsx';
 import { messageOf } from '../../ui/feedback.tsx';
 import { toast } from '../../ui/Toast.tsx';
 import { holdAction, transitionOptions } from './transition.ts';
@@ -329,7 +329,7 @@ ${o.scheduledFor ? `<div class="m">ENCOMENDA PARA ${esc(o.scheduledFor)}</div>` 
 <div class="m">${new Date(o.placedAt).toLocaleString('pt-BR', { timeZone: tz })}</div>
 <div style="margin-top:8px">${items}</div>
 ${o.notes ? `<div class="n">OBS: ${esc(o.notes)}</div>` : ''}
-<div class="t">${esc(money(o.totalCents))} · ${esc(PAY_LABEL[o.payment.method] ?? o.payment.method)}${
+<div class="t">${esc(money(o.totalCents))} · ${esc(payLabel(o.payment))}${
     o.payment.status === 'paid' ? ' (pago)' : ''
   }</div>
 </body></html>`;

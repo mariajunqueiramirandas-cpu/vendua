@@ -408,9 +408,9 @@ export function ReadyList({
                 </p>
               </div>
             </div>
-            {!t.paid && t.mode === 'pickup' && AT_COUNTER[t.payMethod] ? (
+            {!t.paid && t.mode === 'pickup' && (t.payLabel ?? AT_COUNTER[t.payMethod]) ? (
               <p className="t-caption mt-2 rounded-sm bg-warning-soft px-2 py-1 font-semibold text-warning">
-                Cobrar na retirada: {AT_COUNTER[t.payMethod]}
+                Cobrar na retirada: {t.payLabel ?? AT_COUNTER[t.payMethod]}
               </p>
             ) : null}
             <button

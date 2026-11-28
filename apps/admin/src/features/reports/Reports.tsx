@@ -281,13 +281,14 @@ export default function Reports() {
               <RankBars
                 title="Formas de pagamento"
                 summary={
-                  data.payments.map((p) => `${methodLabel(p.method)}: ${p.orders}`).join(' · ') ||
-                  'Sem vendas.'
+                  data.payments
+                    .map((p) => `${p.label ?? methodLabel(p.method)}: ${p.orders}`)
+                    .join(' · ') || 'Sem vendas.'
                 }
                 format={money}
                 rows={data.payments.map((p) => ({
                   key: p.method,
-                  label: methodLabel(p.method),
+                  label: p.label ?? methodLabel(p.method),
                   value: p.revenueCents,
                   detail: plural(p.orders, 'pedido', 'pedidos'),
                 }))}
