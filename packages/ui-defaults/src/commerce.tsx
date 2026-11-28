@@ -381,7 +381,7 @@ export function OrderStatusPage({
           <div>
             <dt>Pagamento</dt>
             <dd>
-              {PAYMENT_METHOD_LABEL[pay.method] ?? pay.method}
+              {pay.label ?? PAYMENT_METHOD_LABEL[pay.method] ?? pay.method}
               {/* online payments move on their own — say where it stands */}
               {pay.online && PAYMENT_STATUS_LABEL[pay.status] ? (
                 <span className="v-muted" data-part="payment-status">

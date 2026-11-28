@@ -705,6 +705,14 @@ const OPTION_GLYPHS: Record<string, ReactNode> = {
       <path d="M9 8h6M9 12h6M9 16h3" />
     </>
   ),
+  // a store's own method (Kernel 1.32): a social currency, a local voucher
+  wallet: (
+    <>
+      <path d="M4.5 7.5V7a2.5 2.5 0 0 1 2.5-2.5h10.5v3" />
+      <rect x="2.5" y="7.5" width="19" height="12" rx="2.2" />
+      <path d="M21.5 11.5h-4a2 2 0 0 0 0 4h4" />
+    </>
+  ),
 };
 const GLYPH_OF: Record<string, string> = {
   card_online: 'card',
@@ -713,7 +721,7 @@ const GLYPH_OF: Record<string, string> = {
 };
 
 function OptionIcon({ kind }: { kind: string }) {
-  const glyph = OPTION_GLYPHS[GLYPH_OF[kind] ?? kind];
+  const glyph = OPTION_GLYPHS[GLYPH_OF[kind] ?? (kind.startsWith('custom_') ? 'wallet' : kind)];
   if (!glyph) return null;
   return (
     <span className="v-option-icon" data-part="option-icon" aria-hidden="true">
@@ -869,7 +877,7 @@ export function SuccessPage({ order, currency }: SlotProps['checkout.SuccessPage
         {[
           order.state === 'placed' ? null : (ORDER_STATE_LABEL[order.state] ?? order.state),
           formatCents(order.totalCents, currency),
-          PAYMENT_METHOD_LABEL[order.payment.method] ?? order.payment.method,
+          order.payment.label ?? PAYMENT_METHOD_LABEL[order.payment.method] ?? order.payment.method,
         ]
           .filter(Boolean)
           .join(' · ')}

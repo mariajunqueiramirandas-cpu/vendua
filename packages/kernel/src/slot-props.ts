@@ -59,8 +59,16 @@ export interface DeliveryOption {
 export interface PaymentMethod {
   /** Kernel 1.7 adds 'card_online' — card through Mercado Pago (in the page since 1.19);
    *  Kernel 1.12 adds 'meal_voucher' ("Vale-refeição", paid on delivery); Kernel 1.22 'tab'
-   *  ("Pagar na mesa": on the table's comanda, offered only at a table) */
-  id: 'pix' | 'card_online' | 'card_on_delivery' | 'cash' | 'meal_voucher' | 'tab';
+   *  ("Pagar na mesa": on the table's comanda, offered only at a table); Kernel 1.32 a store's
+   *  own method (`custom_…`: its name is `label`, its line `detail`) */
+  id:
+    | 'pix'
+    | 'card_online'
+    | 'card_on_delivery'
+    | 'cash'
+    | 'meal_voucher'
+    | 'tab'
+    | `custom_${string}`;
   label: string;
   detail?: string;
   /** Kernel 1.12 — the store's discount/surcharge for this method, as a label ("−5%",

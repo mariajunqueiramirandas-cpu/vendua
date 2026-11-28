@@ -585,6 +585,24 @@ caption?)` (promises like `onSend`) and `maxVoiceSeconds` (60); a custom slot th
   with ×; the typed text goes as its caption. A denied mic or an unreadable photo is a short line
   in the error row. Sent messages show "Mensagem de voz" / "Foto" over the transcript or caption.
 
+### The store's own payment methods (Kernel 1.32)
+
+Additive — no storefront edit, no new runtime export. A store may take its own ways to pay
+besides the built-in ones: a city's social currency, a local voucher. They are paid on delivery
+or at the counter and confirmed by the store, like cash, at par with the real (a discount for
+paying with one is a `paymentAdjustments` rule, as for any method).
+
+- `StoreProfile.customPaymentMethods`: `{ id: \`custom_${string}\`, label, instructions }[]`, the
+ones the store takes now. `paymentMethods`, `paymentMethodsByMode`, `paymentAdjustments`and`preorder.paymentMethods`name each by its`id`.
+- `PaymentMethod.id` and `CheckoutInput.payment.method` gain `` `custom_${string}` ``. The default
+  checkout lists the store's own after the built-in ones, `label` its name and `detail` its
+  `instructions`; `checkout.PaymentMethods` shows a wallet glyph for them.
+- `Order.payment.label`: the name the method had when the order was placed (absent for the
+  built-in ones); `payment.instructions` is the store's line. The order page and the success
+  screen read `label` before `PAYMENT_METHOD_LABEL`.
+- A Kernel before 1.32 never lists them: Core keeps a built-in method on for delivery and for
+  pickup, so such a storefront always has one to offer.
+
 ### Replies said out loud in the store chat (Kernel 1.31)
 
 Additive — no storefront edit, no new runtime export. When the shopper sends a voice message and

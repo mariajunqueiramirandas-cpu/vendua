@@ -652,7 +652,9 @@ function OrderView({ id }: { id: string }) {
                 ? {
                     paymentAdjustmentCents: order.paymentAdjustmentCents,
                     paymentLabel:
-                      PAYMENT_METHOD_LABEL[order.payment.method] ?? order.payment.method,
+                      order.payment.label ??
+                      PAYMENT_METHOD_LABEL[order.payment.method] ??
+                      order.payment.method,
                   }
                 : {})}
               onReorder={() => void reorder(order.id)}
