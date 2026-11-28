@@ -14,7 +14,7 @@ import {
 import { FakeProvider } from '../src/modules/payments/fake.ts';
 import { migrate } from '../src/platform/db.ts';
 
-// A store's own ways to pay (0158): a city's social currency, a local voucher.
+// A store's own ways to pay (0160): a city's social currency, a local voucher.
 
 const A = 'custom_abcdefghij';
 const B = 'custom_0123456789';

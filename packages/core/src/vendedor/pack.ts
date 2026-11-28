@@ -156,7 +156,11 @@ export async function buildPack(tx: Sql, tenantId: string, now: Date): Promise<S
           : null,
         p.needsChoices ? 'tem opções: use get_product' : null,
         p.kind === 'combo' ? 'combo' : null,
-        p.requiresPreorder ? `encomenda (${p.preorderLeadDays} dia(s) de antecedência)` : null,
+        p.requiresPreorder
+          ? `encomenda (${p.preorderLeadDays} dia(s) de antecedência)`
+          : p.preorderWhenSoldOut
+            ? `pronta entrega enquanto há estoque; passando disso ou com data marcada, encomenda (${p.preorderLeadDays} dia(s) de antecedência)`
+            : null,
         p.promoLabel ? `promoção ${p.promoLabel}` : null,
       ].filter(Boolean);
       lines.push(
@@ -238,7 +242,7 @@ export async function buildPack(tx: Sql, tenantId: string, now: Date): Promise<S
       .filter((m) => m !== 'card_online' || online)
       .map((m) => ({
         id: m,
-        // a store's own method (0158) by its name, its line for the shopper beside any discount
+        // a store's own method (0160) by its name, its line for the shopper beside any discount
         label: customMethod(settings, m)?.label ?? PAYMENT_LABEL[m as PaymentMethod] ?? m,
         note:
           [adjustmentNote(adjustmentFor(settings, m)), customMethod(settings, m)?.instructions]

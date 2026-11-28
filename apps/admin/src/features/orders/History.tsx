@@ -59,7 +59,7 @@ function useFilters() {
     q: sp.get('q') ?? '',
     period: oneOf(sp.get('periodo'), PERIODS) ?? '7d',
     state: (oneOf(sp.get('situacao'), STATES) ?? '') as St,
-    // a store's own method (0158) by its id, even one it deleted: its orders keep it
+    // a store's own method (0160) by its id, even one it deleted: its orders keep it
     method: (isOwnMethod(sp.get('pagamento') ?? '')
       ? sp.get('pagamento')
       : (oneOf(sp.get('pagamento'), METHODS) ?? '')) as MethodId | '',

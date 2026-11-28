@@ -9,7 +9,7 @@ import { HoldButton } from '../../ui/HoldButton.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
 import { toast } from '../../ui/Toast.tsx';
 
-// A store's own way to pay (0158): a city's social currency, a local voucher. Paid on delivery
+// A store's own way to pay (0160): a city's social currency, a local voucher. Paid on delivery
 // or at the counter like cash; the store sees it on the order and confirms it got paid.
 
 const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();

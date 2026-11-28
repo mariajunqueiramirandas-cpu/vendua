@@ -101,7 +101,14 @@ export function CheckoutSummary({
         </div>
         {cart.delivery?.mode === 'delivery' ? (
           <div>
-            <dt>Entrega{cart.delivery.neighborhood ? ` · ${cart.delivery.neighborhood}` : ''}</dt>
+            <dt>
+              {cart.vehicle === 'car'
+                ? 'Entrega de carro'
+                : cart.vehicle === 'moto'
+                  ? 'Entrega de moto'
+                  : 'Entrega'}
+              {cart.delivery.neighborhood ? ` · ${cart.delivery.neighborhood}` : ''}
+            </dt>
             <dd className="v-num" data-vendua="delivery-fee">
               {t.deliveryFeeCents > 0 ? formatCents(t.deliveryFeeCents, currency) : 'grátis'}
             </dd>
@@ -705,7 +712,7 @@ const OPTION_GLYPHS: Record<string, ReactNode> = {
       <path d="M9 8h6M9 12h6M9 16h3" />
     </>
   ),
-  // a store's own method (Kernel 1.32): a social currency, a local voucher
+  // a store's own method (Kernel 1.33): a social currency, a local voucher
   wallet: (
     <>
       <path d="M4.5 7.5V7a2.5 2.5 0 0 1 2.5-2.5h10.5v3" />

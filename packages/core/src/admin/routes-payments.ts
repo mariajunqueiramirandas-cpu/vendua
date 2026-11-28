@@ -159,7 +159,7 @@ function currentMonth(tz: string, now = new Date()) {
     .slice(0, 7);
 }
 
-/** A method this store can name: a built-in one, or one of its own (0158). */
+/** A method this store can name: a built-in one, or one of its own (0160). */
 const knownTo = (s: Pick<StoreSettingsRow, 'custom_payment_methods'>) => {
   const own = new Set<string>(readCustomMethods(s.custom_payment_methods).map((m) => m.id));
   return (m: unknown): boolean => isPaymentMethod(m) || (typeof m === 'string' && own.has(m));
@@ -265,7 +265,7 @@ export async function paymentsView(tx: Sql, tenantId: string, provider: PaymentP
   const month = currentMonth(tz);
   return {
     methods: offeredMethods(s),
-    // 0158: the store's own methods (on or off: on = in `methods`), and what POST takes
+    // 0160: the store's own methods (on or off: on = in `methods`), and what POST takes
     custom,
     customBounds: {
       max: MAX_CUSTOM_METHODS,
@@ -421,7 +421,7 @@ export function mountPayments(d: AdminDeps) {
         await tx`update store_settings set payment_methods = ${tx.json(methods)} where tenant_id = ${t.id}`;
         changed.push('formas de pagamento');
       }
-      // delivery and pickup each keep at least one way to pay, and one of them built in (0158)
+      // delivery and pickup each keep at least one way to pay, and one of them built in (0160)
       const bare = modeWithoutBuiltIn(methods, off);
       if (bare) {
         const ownOnly = methods.some((m) => !(off[bare] as string[] | undefined)?.includes(m));
@@ -482,7 +482,7 @@ export function mountPayments(d: AdminDeps) {
     }),
   );
 
-  // 0158: the store's own methods. A new one is on at once; turning one off is PATCH /payments.
+  // 0160: the store's own methods. A new one is on at once; turning one off is PATCH /payments.
   admin.post(
     '/payments/custom',
     write('owner', async (tx, t, m, c) => {

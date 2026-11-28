@@ -346,7 +346,7 @@ describe.skipIf(!OWNER_URL)('the Vendedor on Postgres', () => {
     }
   });
 
-  test("a store's own method (0158) is picked by its name and placed with it", async () => {
+  test("a store's own method (0160) is picked by its name and placed with it", async () => {
     const tenantId = await store();
     const id = 'custom_mumbuca001';
     await sql`

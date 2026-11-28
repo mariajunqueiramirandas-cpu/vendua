@@ -184,7 +184,7 @@ export type OrderState =
   | 'refunded';
 export type StoreStatus = 'open' | 'closed' | 'paused';
 export type PayMethod = 'pix' | 'card_online' | 'card_on_delivery' | 'cash' | 'meal_voucher';
-/** a store's own method (0158): a city's social currency, a local voucher */
+/** a store's own method (0160): a city's social currency, a local voucher */
 export type OwnMethodId = `custom_${string}`;
 /** any method a store's lists name: a built-in one or one of its own */
 export type MethodId = PayMethod | OwnMethodId;
@@ -267,6 +267,8 @@ export interface Session {
       pushWaiting?: boolean;
       /** WhatsApp when an order waits past the accept target and no alert reached a device */
       whatsappAlerts?: boolean;
+      /** every new order on my WhatsApp, from Venduá's number (opt-in, absent = off) */
+      whatsappOrders?: boolean;
       emailInvoices?: boolean;
       /** Duá pelo WhatsApp: opt-in, absent = off */
       duaWhatsapp?: boolean;
@@ -355,6 +357,8 @@ export interface Order {
   }[];
   notes: string | null;
   scheduledFor: string | null;
+  /** 0159: the vehicle the delivery needs (its items'); absent/null = the usual one */
+  deliveryVehicle?: Vehicle | null;
   subtotalCents: number;
   deliveryFeeCents: number;
   discountCents: number;
@@ -424,6 +428,7 @@ export interface OrderRow {
   paymentStatus: string;
   itemCount: number;
   scheduledFor: string | null;
+  deliveryVehicle?: Vehicle | null;
 }
 
 export interface Board {
@@ -496,6 +501,9 @@ export interface KitchenStats {
   hourly: number[];
 }
 
+/** 0159: a vehicle an item needs to travel; a car carries what a moto does */
+export type Vehicle = 'moto' | 'car';
+
 export interface Product {
   id: string;
   categoryId: string;
@@ -515,6 +523,10 @@ export interface Product {
   lowStock: boolean;
   requiresPreorder: boolean;
   preorderLeadDays: number;
+  /** 0159: sold from stock, by encomenda once it runs out (requiresPreorder off) */
+  preorderWhenSoldOut?: boolean;
+  /** 0159: travels only by this vehicle; null = any */
+  deliveryVehicle?: Vehicle | null;
   sort: number;
   soldOutUntil: string | null;
   availabilitySchedule?: AvailabilitySchedule | null;
@@ -801,7 +813,11 @@ export interface StoreView {
     capacity: EncomendaCapacity | null;
     /** the D−1 message from the store's WhatsApp */
     reminder: boolean;
+    /** 0159: dates the shopper's calendar leaves out, from today on (YYYY-MM-DD) */
+    blockedDates?: string[];
   };
+  /** 0159: the extra a delivery pays for the vehicle its items need; a missing one = none */
+  vehicleFees?: Partial<Record<Vehicle, number>>;
   /** Festa calculada F2 (0128): the sinal by Pix that locks a party's date (bps 0 = off), and an
    *  encomenda's from minCents; policy = the store's own cancellation words. Owner-only. */
   sinal: { bps: number; minCents: number | null; policy: string | null };
@@ -1204,6 +1220,8 @@ export interface Member {
   inviteSentAt: string | null;
   inviteChannels: string[];
   inviteError: string | null;
+  /** every new order also reaches this person's WhatsApp (their pref; the owner can set it) */
+  whatsappOrders?: boolean;
 }
 
 export type InviteResult = {
@@ -1735,6 +1753,13 @@ export type DomainStatus = CustomDomainStatus;
 export type DnsRecordType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT';
 /** an owner record in a zone Venduá hosts. name: '@' or relative ('mail', '_dmarc');
  *  '@' and 'www' A/AAAA/CNAME are Venduá's and refused */
+/** a record found on the domain's DNS that a zone Venduá hosts can't hold: it stops working
+ *  once the nameservers move */
+export interface SkippedDnsRecord {
+  type: string;
+  name: string;
+  value: string;
+}
 export interface DnsRecord {
   type: DnsRecordType;
   name: string;
@@ -3120,8 +3145,13 @@ export const api = {
   }) => send<{ product: ProductDetail }>('POST', '/products', p),
   updateProduct: (id: string, patch: Record<string, unknown>) =>
     send<{ product: ProductDetail; waitlistWoken: number }>('PATCH', `/products/${id}`, patch),
-  duplicateProduct: (id: string) =>
-    send<{ product: ProductDetail }>('POST', `/products/${id}/duplicate`),
+  /** a copy beside the original (hidden, "(cópia)"); with a category, the same item there too */
+  duplicateProduct: (id: string, categoryId?: string) =>
+    send<{ product: ProductDetail }>(
+      'POST',
+      `/products/${id}/duplicate`,
+      categoryId ? { categoryId } : undefined,
+    ),
   setMedia: (
     id: string,
     media: { url: string; alt?: string | null; width?: number | null; height?: number | null }[],
@@ -3221,7 +3251,7 @@ export const api = {
     },
   ) => send<{ ficha: ProductFicha }>('PUT', `/products/${id}/ficha`, body),
   bulk: (ids: string[], action: string, extra: Record<string, unknown> = {}) =>
-    send<{ updated: number; before?: BulkBefore[]; waitlistWoken?: number }>(
+    send<{ updated: number; before?: BulkBefore[]; created?: string[]; waitlistWoken?: number }>(
       'POST',
       '/products/bulk',
       { ids, action, ...extra },
@@ -3472,7 +3502,7 @@ export const api = {
     send<{ members: Member[]; invite: InviteResult; signInUrl: string }>('POST', '/team', m),
   resendInvite: (id: string) =>
     send<{ members: Member[]; invite: InviteResult }>('POST', `/team/${id}/invite`),
-  updateMember: (id: string, m: { role?: Role; name?: string }) =>
+  updateMember: (id: string, m: { role?: Role; name?: string; whatsappOrders?: boolean }) =>
     send<{ members: Member[] }>('PATCH', `/team/${id}`, m),
   removeMember: (id: string) => send<{ members: Member[] }>('DELETE', `/team/${id}`),
   activity: (before?: number, kind?: string) => {
@@ -3519,9 +3549,13 @@ export const api = {
     send<Account>('POST', '/account/domains', method ? { host, method } : { host }),
   checkDomain: (id: string) => send<Account>('POST', `/account/domains/${id}/check`),
   removeDomain: (id: string) => send<Account>('DELETE', `/account/domains/${id}`),
-  /** the records Core finds on the domain's current DNS (read-only) */
+  /** the records Core finds on the domain's current DNS (read-only), and the ones a hosted zone
+   *  can't hold (`skipped`; a Core older than the field doesn't send it) */
   discoverDomainRecords: (id: string) =>
-    send<{ records: DnsRecord[] }>('POST', `/account/domains/${id}/discover`),
+    send<{ records: DnsRecord[]; skipped?: SkippedDnsRecord[] }>(
+      'POST',
+      `/account/domains/${id}/discover`,
+    ),
   saveDomainRecords: (id: string, records: DnsRecord[], confirm?: boolean) =>
     send<Account>(
       'PUT',

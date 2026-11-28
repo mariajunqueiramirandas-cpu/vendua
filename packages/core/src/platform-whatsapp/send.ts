@@ -12,7 +12,14 @@ import { platformTransport } from './transport.ts';
 export async function sendPlatformText(
   sql: Sql,
   wa: IntegrationRow,
-  m: { to: string; text: string; purpose: OutboxPurpose; dedupeKey?: string; ref?: string },
+  m: {
+    to: string;
+    text: string;
+    purpose: OutboxPurpose;
+    dedupeKey?: string;
+    ref?: string;
+    ttlMs?: number;
+  },
 ): Promise<{ id: string | null; queued: boolean }> {
   if (wa.driver === 'log' || platformTransport() === 'socket')
     return { id: await sendWhatsApp(sql, wa, m.to, m.text), queued: false };
@@ -22,6 +29,7 @@ export async function sendPlatformText(
     purpose: m.purpose,
     dedupeKey: m.dedupeKey ?? `${m.purpose}:${crypto.randomUUID()}`,
     ref: m.ref ?? null,
+    ...(m.ttlMs ? { ttlMs: m.ttlMs } : {}),
   });
   return { id, queued: true };
 }

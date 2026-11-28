@@ -291,6 +291,18 @@ function ProfileView({ view }: { view: View }) {
                     }
                   />
                 </div>
+                <div className="border-t border-line pt-4">
+                  <Toggle
+                    checked={prefs.whatsappOrders === true}
+                    onChange={(v) => void setPref({ whatsappOrders: v })}
+                    label={
+                      <span className="inline-flex items-center gap-2">
+                        <WhatsappLogo className="size-5" /> No meu WhatsApp
+                      </span>
+                    }
+                    description="Cada pedido novo também chega numa mensagem no seu WhatsApp, pelo número da Venduá."
+                  />
+                </div>
               </Card>
             </Section>
             <Section title="Outros avisos" hint="O que mais pode te chamar, além do pedido novo.">
@@ -528,6 +540,7 @@ function deviceName(ua: string) {
 const EVENT: Record<string, string> = {
   'order.placed': 'Pedido novo',
   'order.whatsapp': 'Pedido esperando',
+  'order.team': 'Pedido novo',
   'vendedor.waiting': 'Cliente esperando',
   'vendedor.whatsapp': 'Cliente esperando',
   'vendedor.ask': 'Contato novo',
@@ -751,5 +764,7 @@ function DeviceAlertRow({ d, mine }: { d: Alerts['devices'][number]; mine: boole
 function friendlyDetail(d: string) {
   if (/410|gone|expired|unsubscribed/i.test(d)) return 'o aparelho desligou os avisos';
   if (/timeout|network|ECONN/i.test(d)) return 'sem conexão na hora';
+  if (/hourly limit/i.test(d)) return 'muitos pedidos na mesma hora';
+  if (/not_on_whatsapp|not on whatsapp/i.test(d)) return 'o número não tem WhatsApp';
   return 'não chegou';
 }

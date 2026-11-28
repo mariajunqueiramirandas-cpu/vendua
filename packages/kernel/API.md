@@ -585,7 +585,7 @@ caption?)` (promises like `onSend`) and `maxVoiceSeconds` (60); a custom slot th
   with ×; the typed text goes as its caption. A denied mic or an unreadable photo is a short line
   in the error row. Sent messages show "Mensagem de voz" / "Foto" over the transcript or caption.
 
-### The store's own payment methods (Kernel 1.32)
+### The store's own payment methods (Kernel 1.33)
 
 Additive — no storefront edit, no new runtime export. A store may take its own ways to pay
 besides the built-in ones: a city's social currency, a local voucher. They are paid on delivery
@@ -600,8 +600,21 @@ ones the store takes now. `paymentMethods`, `paymentMethodsByMode`, `paymentAdju
 - `Order.payment.label`: the name the method had when the order was placed (absent for the
   built-in ones); `payment.instructions` is the store's line. The order page and the success
   screen read `label` before `PAYMENT_METHOD_LABEL`.
-- A Kernel before 1.32 never lists them: Core keeps a built-in method on for delivery and for
+- A Kernel before 1.33 never lists them: Core keeps a built-in method on for delivery and for
   pickup, so such a storefront always has one to offer.
+### Encomendas past stock and delivery vehicles (Kernel 1.32)
+
+Additive — no storefront edit, no new runtime export.
+
+- `CatalogProduct.preorderWhenSoldOut?: boolean` — sold from stock, by encomenda once it runs out.
+  Core sends `stockQuantity: null` for it (no cap: past the stock the cart line is an encomenda,
+  `CartItem.requiresPreorder`) and `requiresPreorder: true` at zero stock. A dated order makes it
+  an encomenda too, so its `preorderLeadDays` bound `Cart.schedule.dates`.
+- `Cart.vehicle?: 'moto' | 'car' | null` — an item only travels by that vehicle; a delivery goes
+  by the biggest one (a car carries what a moto does). `CartTotals.vehicleFeeCents?` is the
+  store's extra for it, already in `deliveryFeeCents`; free delivery and a free-delivery coupon
+  waive the trip, not the extra. The default summary (`checkout.Summary`) says "Entrega de carro"
+  / "Entrega de moto".
 
 ### Replies said out loud in the store chat (Kernel 1.31)
 

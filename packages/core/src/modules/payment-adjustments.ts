@@ -16,7 +16,7 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 /** what a store without the setting accepts (pre-0052 rows); meal_voucher is opt-in */
 export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = ['pix', 'card_on_delivery', 'cash'];
 
-// The store's own methods (0158): a city's social currency, a local voucher. Paid on delivery or
+// The store's own methods (0160): a city's social currency, a local voucher. Paid on delivery or
 // at the counter and confirmed by the store, like cash; at par with the real (a discount for
 // paying with one is an adjustment, as for any method). Every list above names one by its id.
 export type CustomMethodId = `custom_${string}`;
@@ -161,7 +161,7 @@ export function methodsForMode(
 
 /**
  * The first mode the store's lists leave without a built-in method, or null. Each mode keeps one
- * (0158): a storefront on a Kernel before 1.32 offers only those, so a mode paid only with the
+ * (0160): a storefront on a Kernel before 1.33 offers only those, so a mode paid only with the
  * store's own methods would show it nothing to pay with.
  */
 export function modeWithoutBuiltIn(methods: string[], off: MethodsOff): HandoverMode | null {

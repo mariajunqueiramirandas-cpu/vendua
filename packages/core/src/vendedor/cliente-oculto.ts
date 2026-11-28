@@ -81,7 +81,7 @@ export async function scenariosFor(tx: Sql, tenantId: string, max = 20): Promise
   const zones = (await loadZoneRows(tx, tenantId)).filter(
     (z) => z.kind === 'neighborhood' && z.neighborhoods.length,
   );
-  // the built-in ones the test shopper can name (a store's own is asked by its name: 0158)
+  // the built-in ones the test shopper can name (a store's own is asked by its name: 0160)
   const methods = offeredMethods(settings).filter((m) => m !== 'card_online' && isPaymentMethod(m));
   const pickup = settings?.pickup_enabled ?? true;
   const delivery = (settings?.delivery_enabled ?? false) && zones.length > 0;

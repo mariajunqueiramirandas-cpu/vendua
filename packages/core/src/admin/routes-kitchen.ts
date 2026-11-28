@@ -58,7 +58,7 @@ export interface KitchenTicket {
   rush: boolean;
   paid: boolean;
   payMethod: string;
-  /** a store's own method (0158): its name on the order; null for a built-in one */
+  /** a store's own method (0160): its name on the order; null for a built-in one */
   payLabel: string | null;
   version: number;
   items: KitchenItem[];

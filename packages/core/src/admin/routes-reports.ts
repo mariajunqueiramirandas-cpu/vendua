@@ -361,7 +361,7 @@ export function mountReports(d: AdminDeps) {
           where not (o.payment ->> 'method' = 'mixed' and (o.payment -> 'pdv' -> 0) is not null)
             and not exists (select 1 from tab_parts tp where tp.id = o.id)
         )
-        -- label: a store's own method (0158) by the name its orders kept
+        -- label: a store's own method (0160) by the name its orders kept
         select method, max(label) as label, count(distinct id)::int as orders,
                sum(cents)::int as "revenueCents"
         from parts group by method order by orders desc, method

@@ -3,7 +3,7 @@
 Semver, per docs/architecture/11-backward-compatibility.md: minors and patches
 never need a storefront edit; a major only ships with a Contract major.
 
-## 1.32.0
+## 1.33.0
 
 A store's own payment methods (a city's social currency, a local voucher) — additive, no
 storefront edit, no new runtime export.
@@ -15,6 +15,19 @@ storefront edit, no new runtime export.
   `instructions`, a wallet glyph); a saved draft keeps one until the store is read.
 - `Order.payment.label` (optional): its name when the order was placed. The order page and the
   success screen read it before `PAYMENT_METHOD_LABEL`.
+
+## 1.32.0
+
+Encomendas past stock and delivery vehicles — additive, no storefront edit, no new export.
+
+- `CatalogProduct.preorderWhenSoldOut` (optional): the product is sold from stock and by encomenda
+  once it runs out. Core sends `stockQuantity: null` for it (the stock caps nothing: past it, the
+  cart line is an encomenda) and `requiresPreorder: true` at zero stock, so cards, badges and the
+  closed-store gate need no change.
+- `Cart.vehicle` (optional, `'moto' | 'car' | null`): an item only travels by that vehicle, and a
+  delivery goes by the biggest one. `CartTotals.vehicleFeeCents` is the store's extra for it,
+  already inside `deliveryFeeCents` (free delivery waives the trip, not the extra). The default
+  order summary says "Entrega de carro" / "Entrega de moto".
 
 ## 1.31.0
 

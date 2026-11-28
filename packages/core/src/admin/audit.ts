@@ -237,7 +237,7 @@ function show(key: string, v: unknown, tz: string, kind?: unknown): string | nul
   if (typeof v === 'string') {
     const word = WORD[key]?.[v];
     if (word) return word;
-    // a store's own payment method (0158): its id is no word; the name lives in Pagamentos
+    // a store's own payment method (0160): its id is no word; the name lives in Pagamentos
     if (isCustomMethodId(v)) return 'forma própria';
     if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) && Number.isFinite(Date.parse(v)))
       return WHEN(tz).format(new Date(v));

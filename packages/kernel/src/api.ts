@@ -74,7 +74,7 @@ export interface StoreProfile {
   /** Kernel 1.12 — discount/surcharge per offered method (only methods that have one), for
    *  labels; Core computes the cents (`CartTotals.paymentAdjustmentCents`) */
   paymentAdjustments?: Record<string, PaymentAdjustment>;
-  /** Kernel 1.32 — the store's own methods it takes (a city's social currency, a local voucher):
+  /** Kernel 1.33 — the store's own methods it takes (a city's social currency, a local voucher):
    *  paid on delivery or at the counter, confirmed by the store. `paymentMethods` names each by
    *  its `id`; `instructions` is the store's line for the shopper (null = none). */
   customPaymentMethods?: {
@@ -273,6 +273,10 @@ export interface CatalogProduct {
   lowStock?: boolean;
   requiresPreorder?: boolean;
   preorderLeadDays?: number;
+  /** Kernel 1.32 — sold from stock, and by encomenda once it runs out: Core then sends
+   *  `stockQuantity: null` (the stock caps nothing) and `requiresPreorder` at zero stock; a cart
+   *  line past the stock, or in a dated order, is an encomenda */
+  preorderWhenSoldOut?: boolean;
   /** Kernel 1.5 — a combo or a product with modifier groups: only the product page can add it */
   needsChoices?: boolean;
   /** Kernel 1.7 — a `sold_out` product outside its schedule says when it comes back
@@ -484,6 +488,9 @@ export interface CartTotals {
    *  the rest; present only when `Cart.sinal` is (with a date picked, the order asks for it) */
   depositCents?: number;
   balanceCents?: number;
+  /** Kernel 1.32 — the part of `deliveryFeeCents` the cart's `vehicle` adds (free delivery
+   *  doesn't waive it); 0 or absent without one */
+  vehicleFeeCents?: number;
 }
 
 export interface CartCoupon {
@@ -550,6 +557,9 @@ export interface Cart {
    *  the store's own cancellation words (shown as the store's). Amounts: `totals.depositCents` /
    *  `balanceCents`. With a date, checkout takes only Pix (`PAYMENT_NOT_ALLOWED` otherwise). */
   sinal?: { percent: number; policy: string | null } | null;
+  /** Kernel 1.32 — an item in the cart only travels by moto or by car: a delivery goes by the
+   *  biggest one, its extra in `totals.vehicleFeeCents`. null/absent = the store's usual way */
+  vehicle?: 'moto' | 'car' | null;
 }
 
 /** Kernel 1.26 — Plano semanal: a fixed basket the store delivers every week. `subtotalCents`
@@ -626,7 +636,7 @@ export interface CheckoutInput {
   /** Kernel 1.22 — `{ mode: 'dine_in', table: <the QR's token> }`: an order at a table */
   delivery: { mode: 'pickup' | 'delivery' | 'dine_in'; table?: string } & DeliveryAddress;
   /** Kernel 1.7 adds 'card_online' (Mercado Pago's hosted checkout), 1.11 'meal_voucher',
-   *  1.22 'tab' (at a table: paid with the table's comanda), 1.32 a store's own method by its id
+   *  1.22 'tab' (at a table: paid with the table's comanda), 1.33 a store's own method by its id
    *  (`StoreProfile.customPaymentMethods`) */
   payment: {
     method:
@@ -787,7 +797,7 @@ export interface Order {
   };
   payment: {
     method: string;
-    /** Kernel 1.32 — a store's own method: its name when the order was placed (it may be renamed
+    /** Kernel 1.33 — a store's own method: its name when the order was placed (it may be renamed
      *  or deleted since); absent for the built-in ones */
     label?: string;
     /** pending | paid | failed | expired | refunded | partially_refunded | charged_back | in_mediation */

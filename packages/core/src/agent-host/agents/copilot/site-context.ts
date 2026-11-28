@@ -161,6 +161,11 @@ function catalog(
       const marks = [
         p.kind === 'combo' && 'combo',
         p.requiresPreorder && `só por encomenda (${p.preorderLeadDays} dias antes)`,
+        !p.requiresPreorder &&
+          p.preorderWhenSoldOut &&
+          `pronta entrega, e por encomenda quando acaba (${p.preorderLeadDays} dias antes)`,
+        p.deliveryVehicle === 'car' && 'entrega só de carro',
+        p.deliveryVehicle === 'moto' && 'entrega só de moto',
         p.liveStatus === 'sold_out' && 'esgotado agora',
         (p.compareAtPriceCents !== null || p.promoSchedule) && 'em promoção',
         !p.imageUrl && 'sem foto',
@@ -258,7 +263,7 @@ export async function siteDossier(ctx: Ctx, w: Who): Promise<string> {
   });
   const [s] = await ctx.tx<{ payment_methods: string[] | null; custom_payment_methods: unknown }[]>`
     select payment_methods, custom_payment_methods from store_settings where tenant_id = ${ctx.tenantId}`;
-  // a store's own method (0158) by its name
+  // a store's own method (0160) by its name
   const methods = s
     ? offeredMethods({ ...s, payment_methods: s.payment_methods ?? ['pix'] }).map(
         (m) => customMethod(s, m)?.label ?? m,

@@ -164,7 +164,7 @@ function readDraft(session: string | null): SavedDraft | null {
         remember: v.remember !== false,
       },
       mode: d.mode === 'pickup' ? 'pickup' : 'delivery',
-      // a store's own method too (1.32): one it no longer takes falls back once the store is read
+      // a store's own method too (1.33): one it no longer takes falls back once the store is read
       pay: (METHOD_IDS.includes(d.pay as string) || isOwnMethod(d.pay)
         ? d.pay
         : 'pix') as PaymentMethod['id'],
@@ -513,7 +513,7 @@ export function CheckoutPage() {
   const pixOnline = online?.pix === true;
   const cardOnline = online?.card !== false;
   const adjustments = store?.paymentAdjustments;
-  // Kernel 1.32: the store's own methods, after the built-in ones, by their names and lines
+  // Kernel 1.33: the store's own methods, after the built-in ones, by their names and lines
   const own = store?.customPaymentMethods;
   const byStore = useMemo(
     () =>

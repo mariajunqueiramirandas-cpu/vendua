@@ -273,6 +273,14 @@ export interface StaffEventMap {
     method: Opt<string>;
     plan: Opt<string>;
   };
+  /** the team changed a store's plan or gave it something from the CRM (control-store-billing) */
+  'billing.staff': {
+    storeName: Name;
+    action: 'plan' | 'activate' | 'free_months' | 'ai_credits' | 'resume';
+    /** what changed, in the team's words ("Mirim → Bandeira", "3 meses grátis") */
+    detail: string;
+    note: Opt<string>;
+  };
   'billing.problem': {
     storeName: Name;
     problem: 'card_rejected' | 'past_due' | 'cancelled' | 'trial_ended' | 'pix_mismatch' | 'other';
@@ -290,6 +298,9 @@ export interface StaffEventMap {
   'domain.order_failed': { storeName: Name; host: string; reason: 'conflict' | 'error' };
   'domain.renewed': { storeName: Name; host: string; until: Opt<string> };
   'domain.renewal_failed': { storeName: Name; host: string };
+  /** Core refused to set up a delegated domain's zone and left every zone untouched: the account
+   *  already had one with records (`exists`), or the domain already named Venduá's pair */
+  'domain.zone_refused': { storeName: Name; host: string; reason: 'exists' | 'delegated' };
   // frota
   'release.published': {
     releaseId: Id;
@@ -731,6 +742,13 @@ export const STAFF_EVENT_KINDS: Catalog = {
     label: 'plano pago',
     hint: 'primeira fatura ou renovação',
   },
+  'billing.staff': {
+    category: 'assinaturas',
+    level: 'silent',
+    severity: 'info',
+    label: 'a equipe mexeu numa assinatura',
+    hint: 'troca de plano, plano ativado sem cobrança, meses ou conversas grátis dados pelo CRM',
+  },
   'billing.problem': {
     category: 'assinaturas',
     level: 'normal',
@@ -796,6 +814,12 @@ export const STAFF_EVENT_KINDS: Catalog = {
     level: 'normal',
     severity: 'critical',
     label: 'renovação de domínio falhou',
+  },
+  'domain.zone_refused': {
+    category: 'assinaturas',
+    level: 'normal',
+    severity: 'warning',
+    label: 'domínio próprio recusado: o DNS já estava na Cloudflare da Venduá',
   },
   'release.published': {
     category: 'frota',

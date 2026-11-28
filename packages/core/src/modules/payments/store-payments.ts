@@ -165,7 +165,7 @@ export function storePaymentsPublic(
   paymentMethodsByMode: { delivery: string[]; pickup: string[] };
   /** offered methods with a discount/surcharge only — labels; Core computes the cents */
   paymentAdjustments: Record<string, PaymentAdjustment>;
-  /** Kernel 1.32 (0158): the store's own methods it takes, by id — their names and a line */
+  /** Kernel 1.33 (0160): the store's own methods it takes, by id — their names and a line */
   customPaymentMethods: CustomPaymentMethod[];
 } {
   const online = isOnline(conn, provider);

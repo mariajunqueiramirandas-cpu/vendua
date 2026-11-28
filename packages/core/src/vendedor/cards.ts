@@ -50,7 +50,7 @@ export function summaryCard(
   cart: CartView,
   o: {
     paymentMethod: string | null;
-    /** a store's own method (0158): its name, which PAYMENT_LABEL doesn't know */
+    /** a store's own method (0160): its name, which PAYMENT_LABEL doesn't know */
     paymentLabel?: string | null;
     changeForCents: number | null;
     scheduledFor: string | null;

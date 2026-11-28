@@ -165,8 +165,8 @@ configureOrderLinks({
     orderTrackToken(sessionSecret, tenantId, orderId, placedAt),
 });
 
-// merchant admin: new-order web push + the minute sweep ("esgotado hoje", timed pauses)
-const stopPushNotifier = startPushNotifier(jobsSql, adminHub);
+// merchant admin: new-order web push and WhatsApp + the minute sweep ("esgotado hoje", timed pauses)
+const stopPushNotifier = startPushNotifier(jobsSql, adminHub, { notify, adminOrigin });
 const stopAdminSweeper = startAdminSweeper(jobsSql, {
   notify,
   adminOrigin,

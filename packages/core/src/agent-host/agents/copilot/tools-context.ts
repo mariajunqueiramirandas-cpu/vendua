@@ -79,7 +79,7 @@ interface StoreView {
     freeOverCents: number | null;
   };
   preorder: { paymentMethods: string[]; maxDays: number; whileClosed: boolean };
-  /** 0158 */
+  /** 0160 */
   customPaymentMethods?: { id: string; label: string }[];
   zones: {
     id: string;
@@ -178,7 +178,7 @@ const entrega: Topic = async (ctx, w) => {
 
 interface PaymentsView {
   methods: string[];
-  /** 0158: the store's own methods */
+  /** 0160: the store's own methods */
   custom?: { id: string; label: string; instructions: string | null }[];
   adjustments: Record<string, { percentBps?: number; fixedCents?: number }>;
   pix: { keyType: string; beneficiary: string } | null;
@@ -881,6 +881,12 @@ export const productDetailsTool = defineTool<{ product: string }, Sql>({
     }
     if (p.requiresPreorder)
       out.push(`Encomenda: pedir com ${p.preorderLeadDays} dias de antecedência.`);
+    else if (p.preorderWhenSoldOut)
+      out.push(
+        `Encomenda quando acaba: pronta entrega enquanto há estoque; depois, ou com data marcada, encomenda com ${p.preorderLeadDays} dias de antecedência.`,
+      );
+    if (p.deliveryVehicle)
+      out.push(`Transporte: só ${p.deliveryVehicle === 'car' ? 'de carro' : 'de moto'}.`);
     if (p.tags?.length || p.dietary?.length)
       out.push(`Marcas: ${[...(p.tags ?? []), ...(p.dietary ?? [])].join(', ')}`);
     p.groups.forEach((g, gi) =>

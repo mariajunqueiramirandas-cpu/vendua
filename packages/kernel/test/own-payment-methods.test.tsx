@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { PRODUCT, STORE, flush, mockCore, mount, type Mounted } from './harness.tsx';
 
-// Kernel 1.32 — a store's own payment methods (a city's social currency, a local voucher).
+// Kernel 1.33 — a store's own payment methods (a city's social currency, a local voucher).
 
 let m: Mounted | null = null;
 afterEach(() => {

@@ -1,4 +1,4 @@
--- 0158_custom_payment_methods.sql — the store's own ways to pay (a city's social currency, a local
+-- 0160_custom_payment_methods.sql — the store's own ways to pay (a city's social currency, a local
 -- voucher): paid on delivery or at the counter and confirmed by the store, like cash.
 --   store_settings.custom_payment_methods — [{ "id": "custom_<10 [a-z0-9]>", "label": text,
 --     "instructions": text | null }]; Core writes it (admin /payments/custom) and reads it via

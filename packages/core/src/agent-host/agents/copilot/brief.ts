@@ -147,7 +147,7 @@ export async function storeBrief(tx: Sql, tenantId: string, now: Date): Promise<
     },
     pickup: !!s.pickup_enabled,
     preordersWhileClosed: s.preorders_while_closed ?? true,
-    // a store's own method (0158) by its name
+    // a store's own method (0160) by its name
     payments: offeredMethods(s).map((m) => customMethod(s, m)?.label ?? m),
     mercadoPago: mp?.status ?? null,
     pixKey: !!s.pix_key,

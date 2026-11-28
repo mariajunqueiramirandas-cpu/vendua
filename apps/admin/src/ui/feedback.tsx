@@ -191,7 +191,7 @@ export function encomendaConflictText(
   mode: 'delivery' | 'pickup',
   need: 'encomenda' | 'sinal',
   methods: string[],
-  /** the store's own methods by name (0158) */
+  /** the store's own methods by name (0160) */
   names: Record<string, string> = {},
 ): string {
   const where = mode === 'pickup' ? 'na retirada' : 'na entrega';
