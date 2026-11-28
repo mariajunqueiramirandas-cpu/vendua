@@ -5,6 +5,7 @@ import { withTenant, type Sql } from '../../platform/db.ts';
 import { HttpError } from '../../platform/http.ts';
 import { platformHost } from '../../platform/store-origin.ts';
 import { controlTx } from '../control.ts';
+import { isRoot } from '../domains/hosts.ts';
 import type { Rdap } from '../domains/providers.ts';
 import { recordStaffEventTx } from '../staff-events.ts';
 import { DAY_MS } from './invoices.ts';
@@ -35,6 +36,47 @@ export function setDnsResolver(r: DnsResolver | null) {
 
 export function dnsResolver(): DnsResolver {
   return resolver;
+}
+
+type ZoneLookup = (host: string) => Promise<DnsResolver | null>;
+let zoneLookup: ZoneLookup | null = null;
+
+/** tests stub the domain's own nameservers; null restores the real lookup */
+export function setZoneResolver(f: ZoneLookup | null) {
+  zoneLookup = f;
+}
+
+/**
+ * A resolver, made for this one check, that asks the domain's own nameservers. Bun keeps every
+ * DNS answer in the process, a "no such record" for the zone's SOA minimum (30 minutes on
+ * Cloudflare), and the recursive resolver upstream does the same: a record saved a minute after
+ * a first look stayed invisible to "verificar agora" for half an hour. null when the servers
+ * can't be found, or DNS is stubbed.
+ */
+export async function zoneResolver(host: string): Promise<DnsResolver | null> {
+  if (zoneLookup) return zoneLookup(host);
+  if (resolver !== dns) return null;
+  return settle(findZoneResolver(host), null);
+}
+
+async function findZoneResolver(host: string): Promise<DnsResolver | null> {
+  // fresh, so nothing an earlier lookup left in this process answers
+  const sys = new dns.Resolver({ timeout: 1500, tries: 2 });
+  // the host, then each parent up to its registered root (never `com.br` itself)
+  for (let name = host; name.includes('.'); name = name.slice(name.indexOf('.') + 1)) {
+    const ns = await sys.resolveNs(name).catch(() => [] as string[]);
+    if (ns.length) {
+      const ips = await Promise.all(
+        ns.slice(0, 4).map((n) => sys.resolve4(n).catch(() => [] as string[])),
+      );
+      if (!ips.flat().length) return null;
+      const own = new dns.Resolver({ timeout: 1500, tries: 2 });
+      own.setServers(ips.flat());
+      return own;
+    }
+    if (isRoot(name)) break;
+  }
+  return null;
 }
 
 export const DNS_GIVE_UP_MS = 7 * DAY_MS;
@@ -166,16 +208,17 @@ export const settle = <T>(p: Promise<T>, fallback: T, ms = LOOKUP_TIMEOUT_MS) =>
 const bare = (h: string) => h.toLowerCase().replace(/\.$/, '');
 
 /** Does `host` reach the platform host `target` (a CNAME to it, or A records that are all its
- *  addresses or the edge's own, `edgeIps`)? */
+ *  addresses or the edge's own, `edgeIps`)? `own` answers for the host's records. */
 export async function pointsAt(
   host: string,
   target: string,
   edgeIps: readonly string[] = [],
+  own: DnsResolver = resolver,
 ): Promise<boolean> {
-  const cnames = await settle(resolver.resolveCname(host), [] as string[]);
+  const cnames = await settle(own.resolveCname(host), [] as string[]);
   if (cnames.map(bare).some((c) => c === target || c.endsWith(`.${target}`))) return true;
   const [mine, theirs] = await Promise.all([
-    settle(resolver.resolve4(host), [] as string[]),
+    settle(own.resolve4(host), [] as string[]),
     settle(resolver.resolve4(target), [] as string[]),
   ]);
   const ours = [...theirs, ...edgeIps];
@@ -221,11 +264,21 @@ export async function lookupDns(
   token: string,
   edgeIps: readonly string[] = [],
 ): Promise<{ ok: boolean; error: string | null }> {
-  const [pointed, txts] = await Promise.all([
-    pointsAt(host, target, edgeIps),
-    settle(resolver.resolveTxt(txtName(host)), [] as string[][]),
+  const look = async (r: DnsResolver) => {
+    const [pointed, txts] = await Promise.all([
+      pointsAt(host, target, edgeIps, r),
+      settle(r.resolveTxt(txtName(host)), [] as string[][]),
+    ]);
+    return { pointed, verified: txts.map((chunks) => chunks.join('')).includes(txtValue(token)) };
+  };
+  // the domain's own servers see a record the moment it's saved, the shared resolver may still
+  // hold an older answer: either one finding it counts
+  const [shared, fresh] = await Promise.all([
+    look(resolver),
+    zoneResolver(host).then((r) => (r ? look(r) : null)),
   ]);
-  const verified = txts.map((chunks) => chunks.join('')).includes(txtValue(token));
+  const pointed = shared.pointed || !!fresh?.pointed;
+  const verified = shared.verified || !!fresh?.verified;
   if (!pointed) return { ok: false, error: `O domínio ainda não aponta para ${target}.` };
   if (!verified)
     return { ok: false, error: `O registro TXT ${txtName(host)} ainda não foi encontrado.` };

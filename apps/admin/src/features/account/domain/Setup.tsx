@@ -19,10 +19,9 @@ export function DomainSetup({ d, a }: { d: Domain; a: Account }) {
     (n) => {
       const s = n.customDomain?.status;
       const waiting = s === 'pending_dns' || s === 'failed' || s === 'repairing';
-      toast(
-        waiting ? 'Ainda não achamos a mudança. Pode levar algumas horas.' : 'DNS conferido ✓',
-        { tone: waiting ? 'info' : 'ok' },
-      );
+      // what's still missing, when the check knows (the TXT, the CNAME…)
+      const missing = n.customDomain?.lastError ?? 'Ainda não achamos a mudança.';
+      toast(waiting ? missing : 'DNS conferido ✓', { tone: waiting ? 'info' : 'ok' });
     },
   );
   // adding the same domain again is what retries a delegation that has no servers: the job
@@ -144,17 +143,23 @@ export function DomainSetup({ d, a }: { d: Domain; a: Account }) {
         )}
 
         {canCheck ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant={d.status === 'dns_ok' ? 'secondary' : 'primary'}
-              icon={<ArrowsClockwise />}
-              loading={refused ? retry.isPending : check.isPending}
-              onClick={() => (refused ? retry.mutate(undefined) : check.mutate(undefined))}
-            >
-              {failed ? 'tentar de novo' : 'verificar agora'}
-            </Button>
-            {d.lastCheckedAt ? (
-              <span className="t-caption text-muted">conferido {ago(d.lastCheckedAt)}</span>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant={d.status === 'dns_ok' ? 'secondary' : 'primary'}
+                icon={<ArrowsClockwise />}
+                loading={refused ? retry.isPending : check.isPending}
+                onClick={() => (refused ? retry.mutate(undefined) : check.mutate(undefined))}
+              >
+                {failed ? 'tentar de novo' : 'verificar agora'}
+              </Button>
+              {d.lastCheckedAt ? (
+                <span className="t-caption text-muted">conferido {ago(d.lastCheckedAt)}</span>
+              ) : null}
+            </div>
+            {/* while waiting, what the last check still missed (failed shows it above) */}
+            {d.status === 'pending_dns' && d.lastError ? (
+              <p className="t-caption break-words text-muted">{d.lastError}</p>
             ) : null}
           </div>
         ) : null}
