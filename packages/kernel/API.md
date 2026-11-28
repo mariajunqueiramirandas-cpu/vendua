@@ -602,6 +602,7 @@ ones the store takes now. `paymentMethods`, `paymentMethodsByMode`, `paymentAdju
   screen read `label` before `PAYMENT_METHOD_LABEL`.
 - A Kernel before 1.33 never lists them: Core keeps a built-in method on for delivery and for
   pickup, so such a storefront always has one to offer.
+
 ### Encomendas past stock and delivery vehicles (Kernel 1.32)
 
 Additive — no storefront edit, no new runtime export.
