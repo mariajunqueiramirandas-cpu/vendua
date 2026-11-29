@@ -1122,11 +1122,26 @@ describe('payOrder / payCard — the Kernel 1.19 calls', () => {
     expect(JSON.parse(String(body(1)))).toEqual({ deviceId: 'armor.1' });
     await api.payOrder(ORDER_ID, { cardForm: true, deviceId: null });
     expect(JSON.parse(String(body(2)))).toEqual({ card: 'form' });
+    // MercadoPago.js's id today: 231 characters
+    const armor = `armor.${'9008e679'.repeat(24)}.${'e118d3f3'.repeat(4)}`;
+    await api.payOrder(ORDER_ID, { deviceId: armor });
+    expect(JSON.parse(String(body(3)))).toEqual({ deviceId: armor });
     // anything else would only push /pay toward its body cap: never sent
-    await api.payOrder(ORDER_ID, { deviceId: 'x'.repeat(201) });
+    await api.payOrder(ORDER_ID, { deviceId: 'x'.repeat(513) });
     await api.payOrder(ORDER_ID, { deviceId: 'a b' });
     await api.payOrder(ORDER_ID, { deviceId: '' });
-    expect([body(3), body(4), body(5)]).toEqual([undefined, undefined, undefined]);
+    expect([body(4), body(5), body(6)]).toEqual([undefined, undefined, undefined]);
+  });
+
+  test("payCard sends MP's device id when Core takes it, else null — never a refused card", async () => {
+    answer({ kind: 'none' });
+    const api = createApi('https://api.test');
+    const sent = (i: number) => JSON.parse(String(seen[i]?.init?.body)).deviceId;
+    const armor = `armor.${'9008e679'.repeat(24)}.${'e118d3f3'.repeat(4)}`;
+    await api.payCard(ORDER_ID, { ...INPUT, deviceId: armor });
+    await api.payCard(ORDER_ID, { ...INPUT, deviceId: 'x'.repeat(513) });
+    await api.payCard(ORDER_ID, { ...INPUT, deviceId: 'a b' });
+    expect([sent(0), sent(1), sent(2)]).toEqual([armor, null, null]);
   });
 
   test('payCard posts the input with a fresh Idempotency-Key each time', async () => {

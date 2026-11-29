@@ -14,7 +14,7 @@ declare global {
 const SDK = 'https://sdk.mercadopago.com/js/v2';
 const SECURITY = 'https://www.mercadopago.com/v2/security.js';
 // Core's DEVICE_ID_RE: anything else would be dropped there anyway
-const DEVICE_RE = /^[A-Za-z0-9_:.-]{1,200}$/;
+const DEVICE_RE = /^[A-Za-z0-9_:.-]{1,512}$/;
 
 // which script is on the page: a keyless start (cached data from before the key existed, say)
 // still gives way to MercadoPago.js when the key arrives
