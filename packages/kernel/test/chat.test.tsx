@@ -221,9 +221,10 @@ describe('store chat (Kernel 1.18)', () => {
   });
 
   test('sends with an Idempotency-Key and shows the reply after polling', async () => {
-    // slow enough to see "digitando…" before the next read
-    CHAT_POLL_MS.pending = 150;
     const f = fakeCore();
+    // Keep the mock reply pending until the typing indicator has been checked.
+    const pendingReply = f.reply;
+    f.reply = null;
     m = await mount({ path: '/' });
     await click($('[data-vendua="chat"] [data-part="launcher"]'));
     const box = $<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
@@ -243,6 +244,7 @@ describe('store chat (Kernel 1.18)', () => {
       $('[data-vendua="chat"] [data-part="message"][data-author="shopper"]')!.textContent,
     ).toContain('quero um pudim');
     expect($('[data-vendua="chat"] [data-part="typing"]')!.textContent).toContain('digitando');
+    f.reply = pendingReply;
     await until(() => !$('[data-vendua="chat"] [data-part="typing"]'));
     expect($('[data-vendua="chat"] [data-part="typing"]')).toBeNull();
     const reply = $('[data-vendua="chat"] [data-part="message"][data-author="agent"]')!;
