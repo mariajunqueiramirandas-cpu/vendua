@@ -1,6 +1,6 @@
 import { CookingPot, ShareNetwork, SunDim, X } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type Board, type Order, type OrderState } from '../../lib/api.ts';
 import { markOrdersSeen, usePollWhenOffline } from '../../lib/live.ts';
@@ -424,17 +424,25 @@ function Panel({
       return order ? { order, customer: null } : undefined;
     },
   });
+  const aside = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  useFitViewport(aside);
+  useEffect(() => {
+    body.current?.scrollTo({ top: 0 });
+  }, [id]);
   return (
     <aside
+      ref={aside}
       aria-label="detalhe do pedido"
-      className="animate-panel-in sticky top-6 flex max-h-[calc(100dvh-48px)] w-[440px] shrink-0 flex-col rounded-lg bg-surface depth-2"
+      // bottom gap = the page's md:pb-10, so a short board never gains a scroll from the panel
+      className="animate-panel-in sticky top-6 flex max-h-[calc(100dvh-var(--panel-top,24px)-2.5rem)] w-[440px] shrink-0 flex-col rounded-lg bg-surface depth-2"
     >
       <div className="flex justify-end p-2">
         <IconButton label="fechar detalhe" size="sm" onClick={onClose}>
           <X />
         </IconButton>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-0">
+      <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-5 pb-0">
         {data ? (
           <OrderDetail
             order={data.order}
@@ -451,5 +459,26 @@ function Panel({
       </div>
     </aside>
   );
+}
+
+// sticky only pins once the page scrolls; until then the panel starts under the header and tabs,
+// and a viewport-tall panel would push its accept bar below the fold
+function useFitViewport(ref: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () =>
+      el.style.setProperty('--panel-top', `${Math.max(el.getBoundingClientRect().top, 24)}px`);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(document.body);
+    addEventListener('scroll', fit, { passive: true });
+    addEventListener('resize', fit);
+    return () => {
+      ro.disconnect();
+      removeEventListener('scroll', fit);
+      removeEventListener('resize', fit);
+    };
+  }, [ref]);
 }
 import { DetailSkeleton, OrderCardSkeleton, SkeletonGroup } from '../../ui/skeletons.tsx';
