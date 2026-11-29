@@ -936,10 +936,11 @@ export interface CardInput {
 
 const bad = (message: string) => new HttpError(422, 'INVALID_PAYMENT', message);
 
-/** MP's device fingerprint as browsers send it (MP_DEVICE_SESSION_ID) */
-export const DEVICE_ID_RE = /^[A-Za-z0-9_:.-]{1,200}$/;
-/** An optional device id beside a Pix: anything else is dropped, never refused (it only feeds
- *  MP's scoring). */
+/** MP's device fingerprint as browsers send it (MP_DEVICE_SESSION_ID): today `armor.` + 192 hex
+ *  + `.` + 32 hex, 231 characters — room left for MP to grow it again. */
+export const DEVICE_ID_RE = /^[A-Za-z0-9_:.-]{1,512}$/;
+/** An optional device id beside a Pix or a card: anything else is dropped, never refused (it
+ *  only feeds MP's scoring — refusing it refused every card once MP's id outgrew our cap). */
 export const deviceIdOr = (v: unknown) =>
   typeof v === 'string' && DEVICE_ID_RE.test(v) ? v : null;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/;
@@ -975,16 +976,13 @@ export function parseCardInput(b: Record<string, unknown>): CardInput {
       throw bad('payer.identification is invalid');
     identification = { type: type.toUpperCase(), number };
   }
-  const device = b.deviceId;
-  if (device != null && (typeof device !== 'string' || !DEVICE_ID_RE.test(device)))
-    throw bad('deviceId is invalid');
   return {
     token,
     paymentMethodId: method,
     issuerId: issuer ?? null,
     installments,
     payer: { email: email.toLowerCase(), identification },
-    deviceId: device ?? null,
+    deviceId: deviceIdOr(b.deviceId),
   };
 }
 
