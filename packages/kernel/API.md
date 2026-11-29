@@ -357,7 +357,7 @@ Pago's frame origins).
   `redirect` is honoured (`checkout.PaymentStatus` `due` → the hosted page).
 - Kernel 1.20 — `payOrder`'s opts also take `deviceId?: string | null`: Mercado Pago's device
   fingerprint, sent as `{ "deviceId": "…" }` (beside `card`/`challenge`) only when it matches
-  `[A-Za-z0-9_:.-]{1,200}`; Core passes it to Mercado Pago with the Pix it creates in that call.
+  `[A-Za-z0-9_:.-]{1,512}` (1.32.1; 200 before); Core passes it to Mercado Pago with the Pix it creates in that call.
   The order page sends it for an online Pix: it loads Mercado Pago's keyless
   `https://www.mercadopago.com/v2/security.js` (`view="checkout"`) once and waits up to 1.5 s
   for `MP_DEVICE_SESSION_ID` (the card form's, when MercadoPago.js already set it); no id in
@@ -366,7 +366,8 @@ Pago's frame origins).
   `https://www.mercadopago.com` in `script-src`, as it already must allow `sdk.mercadopago.com`.
 - New `api.payCard(id, input: CardPaymentInput)` → `POST /checkout/v1/orders/:id/card` (fresh
   Idempotency-Key, the order's credential): `{ token, paymentMethodId, issuerId, installments,
-payer: { email, identification }, deviceId }`. 409 `PAYMENT_IN_PROGRESS`, 409
+payer: { email, identification }, deviceId }` (since 1.32.1 a `deviceId` that doesn't match
+  `[A-Za-z0-9_:.-]{1,512}` goes as `null`). 409 `PAYMENT_IN_PROGRESS`, 409
   `PAYMENT_NOT_REQUIRED`, 422 `INVALID_PAYMENT`, 503 `PAYMENT_UNAVAILABLE`.
 - `PaymentNext` gains `card` (`provider: 'mercadopago' | 'fake'`, `publicKey`, `amountCents`,
   `declined: DeclineReason | null`), `challenge` (`url`, `creq` — the bank's 3-D Secure, posted

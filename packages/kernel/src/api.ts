@@ -1254,9 +1254,10 @@ export function idemKey(): string {
   return globalThis.crypto?.randomUUID?.() ?? `k-${Date.now()}-${Math.random()}`;
 }
 
-/** Core's shape for Mercado Pago's device id: it ignores any other, and an oversized one would
- *  push /pay past its body cap and lose the Pix. */
-const DEVICE_ID_RE = /^[A-Za-z0-9_:.-]{1,200}$/;
+/** Core's shape for Mercado Pago's device id (231 characters today): it ignores any other, and
+ *  an oversized one would push /pay past its body cap and lose the Pix. */
+const DEVICE_ID_RE = /^[A-Za-z0-9_:.-]{1,512}$/;
+const deviceIdOr = (v: string | null | undefined) => (v && DEVICE_ID_RE.test(v) ? v : null);
 
 export function createApi(baseUrl = '') {
   const sf = (path: string) => `${baseUrl}/storefront/v1${path}`;
@@ -1869,7 +1870,7 @@ export function createApi(baseUrl = '') {
       opts?: { cardForm?: boolean; challengeDone?: boolean; deviceId?: string | null },
     ) => {
       const bearer = orderBearer(id);
-      const deviceId = opts?.deviceId && DEVICE_ID_RE.test(opts.deviceId) ? opts.deviceId : null;
+      const deviceId = deviceIdOr(opts?.deviceId);
       return apiFetch<{ order: Order; next: PaymentNext }>(
         co(`/orders/${encodeURIComponent(id)}/pay`),
         {
@@ -1894,7 +1895,7 @@ export function createApi(baseUrl = '') {
      *  Pix Core makes (or the one it has), with the status view back. 401 SESSION_REQUIRED for
      *  another method, 409 PAYMENT_NOT_REQUIRED (paid, closed or the store's own key) */
     payTracked: (id: string, opts?: { deviceId?: string | null }) => {
-      const deviceId = opts?.deviceId && DEVICE_ID_RE.test(opts.deviceId) ? opts.deviceId : null;
+      const deviceId = deviceIdOr(opts?.deviceId);
       return apiFetch<{ order: OrderTracking; next: PaymentNext }>(
         co(`/orders/${encodeURIComponent(id)}/pay`),
         {
@@ -1920,7 +1921,8 @@ export function createApi(baseUrl = '') {
             ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
             'idempotency-key': idemKey(),
           },
-          body: JSON.stringify(input),
+          // an older Core refuses the whole card over a device id it can't take
+          body: JSON.stringify({ ...input, deviceId: deviceIdOr(input.deviceId) }),
         },
       ).then((r) => ({ ...r, next: safeNext(r.next) }));
     },

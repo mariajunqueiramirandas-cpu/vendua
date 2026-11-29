@@ -9,7 +9,11 @@ import {
   refreshConnections,
 } from '../src/modules/payments/jobs.ts';
 import { upsertConnection } from '../src/modules/payments/connections.ts';
-import { ProviderError, type PixRequest } from '../src/modules/payments/provider.ts';
+import {
+  ProviderError,
+  type CardPaymentRequest,
+  type PixRequest,
+} from '../src/modules/payments/provider.ts';
 import { shopperPayerEmail } from '../src/modules/payments/store-payments.ts';
 import { migrate, withTenant } from '../src/platform/db.ts';
 
@@ -563,10 +567,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
     expect(f.body.next.publicKey).toMatch(/^fake-pk-/);
     // showing the form reserves nothing, and no hosted checkout exists
     expect(await attempts(id)).toHaveLength(0);
-    // an amount from the page is never read: Core charges the order total
-    const ok = await card(id, o.auth, `fake-card-approved${nonce()}`, { transaction_amount: 1 });
+    // an amount from the page is never read: Core charges the order total. MP's device id, as
+    // MercadoPago.js sets it today (231 characters), rides along to MP
+    const armor = `armor.${'9008e679'.repeat(24)}.${'e118d3f3'.repeat(4)}`;
+    expect(armor).toHaveLength(231);
+    const sent: CardPaymentRequest[] = [];
+    const createCard = fake.createCardPayment;
+    fake.createCardPayment = (token, req) => {
+      sent.push(req);
+      return createCard.call(fake, token, req);
+    };
+    const ok = await card(id, o.auth, `fake-card-approved${nonce()}`, {
+      transaction_amount: 1,
+      deviceId: armor,
+    }).finally(() => (fake.createCardPayment = createCard));
     expect(ok.status).toBe(200);
     expect(ok.body.next).toEqual({ kind: 'none' });
+    expect(sent.map((r) => r.deviceId)).toEqual([armor]);
     expect(ok.body.order.payment.status).toBe('paid');
     expect(ok.body.order.payment.redirectUrl).toBeNull();
     const rows = await attempts(id);
@@ -593,7 +610,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
       kind: 'declined',
       reason: 'card_data',
     });
-    const d3 = await card(id2, o2.auth, `fake-card-approved${nonce()}`);
+    // a device id that isn't one is dropped, never a refused card
+    const d3 = await card(id2, o2.auth, `fake-card-approved${nonce()}`, {
+      deviceId: `armor.${'a'.repeat(600)}`,
+    });
+    expect(d3.status).toBe(200);
     expect(d3.body.order.payment.status).toBe('paid');
     expect((await attempts(id2)).map((a) => [a.attempt, a.status])).toEqual([
       [1, 'rejected'],

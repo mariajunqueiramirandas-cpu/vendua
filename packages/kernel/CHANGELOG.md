@@ -16,6 +16,16 @@ storefront edit, no new runtime export.
 - `Order.payment.label` (optional): its name when the order was placed. The order page and the
   success screen read it before `PAYMENT_METHOD_LABEL`.
 
+## 1.32.1
+
+Cards pay again — a fix, no storefront edit, no new export.
+
+- Mercado Pago's device id (`MP_DEVICE_SESSION_ID`) is now 231 characters, past the 200 Core and
+  the Kernel took. `payCard` sent it anyway and Core answered 422 `INVALID_PAYMENT`, so every
+  in-page card was refused as "Confira os dados do cartão"; `payOrder` left it out of the Pix.
+  Both now take `[A-Za-z0-9_:.-]{1,512}`, and `payCard` sends anything else as `null` (Core drops
+  it too, rather than refuse the card).
+
 ## 1.32.0
 
 Encomendas past stock and delivery vehicles — additive, no storefront edit, no new export.
