@@ -1298,7 +1298,10 @@ export function createApp({
     const peek = await peekBody(c);
     const d = peek?.delivery as Record<string, unknown> | undefined;
     // usually a cache hit: the quote and the address step already fetched this leg
-    const route = d?.mode === 'delivery' ? await routeFor(c, tenant.id, d.lat, d.lng) : null;
+    const route =
+      d?.mode === 'delivery' && d.quote !== true
+        ? await routeFor(c, tenant.id, d.lat, d.lng)
+        : null;
     const placeOrder = idempotency(sql, async (c, tx) => {
       const cartId = await sessionCartId(c, sessionSecret);
       const body = await bodyJson(c);

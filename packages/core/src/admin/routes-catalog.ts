@@ -44,6 +44,7 @@ import { readMenuPhoto } from '../modules/menu-import/photo.ts';
 import { mediaUpload } from '../modules/media-upload.ts';
 import { withTenant } from '../platform/db.ts';
 import { isVehicle, type Vehicle } from '../modules/vehicles.ts';
+import { DELIVERY_POLICIES, type DeliveryPolicy } from '../modules/delivery-policy.ts';
 import { audit } from './audit.ts';
 import {
   bool,
@@ -113,6 +114,7 @@ export interface AdminProductRow {
   preorderWhenSoldOut: boolean;
   /** 0159: travels only by this vehicle (vehicles.ts); null = any */
   deliveryVehicle: Vehicle | null;
+  deliveryPolicy: DeliveryPolicy;
   sort: number;
   soldOutUntil: string | null;
   availabilitySchedule: AvailabilitySchedule | null;
@@ -148,7 +150,8 @@ const productCols = (tx: Sql) => tx`
   p.compare_at_price_cents as "compareAtPriceCents", p.status, p.kind,
   p.stock_quantity as "stockQuantity", p.low_stock_threshold as "lowStockThreshold",
   p.requires_preorder as "requiresPreorder", p.preorder_lead_days as "preorderLeadDays",
-  p.preorder_when_sold_out as "preorderWhenSoldOut", p.delivery_vehicle as "deliveryVehicle", p.sort,
+  p.preorder_when_sold_out as "preorderWhenSoldOut", p.delivery_vehicle as "deliveryVehicle",
+  p.delivery_policy as "deliveryPolicy", p.sort,
   p.sold_out_until as "soldOutUntil", p.tags, p.availability_schedule as "availabilitySchedule",
   p.promo_schedule as "promoSchedule", p.dietary,
   (select m.url from product_media m where m.product_id = p.id order by m.sort, m.id limit 1) as "imageUrl",
@@ -531,6 +534,10 @@ export function mountCatalog(d: AdminDeps) {
       const compareAtCents = compareAt(body.compareAtPriceCents, price);
       const description = optText(body.description, 'description', 1000) ?? null;
       const dietary = body.dietary === undefined ? [] : parseDietary(body.dietary);
+      const deliveryPolicy =
+        body.deliveryPolicy === undefined
+          ? 'store_default'
+          : oneOf(body.deliveryPolicy, 'deliveryPolicy', DELIVERY_POLICIES);
       const sort = (
         await tx<{ n: number }[]>`
             select coalesce(max(sort), -1) + 1 as n from products where tenant_id = ${t.id} and category_id = ${categoryId}
@@ -539,9 +546,9 @@ export function mountCatalog(d: AdminDeps) {
       const id = (
         await tx<{ id: string }[]>`
           insert into products (tenant_id, category_id, slug, name, description, base_price_cents,
-                                compare_at_price_cents, sort, dietary)
+                                compare_at_price_cents, sort, dietary, delivery_policy)
           values (${t.id}, ${categoryId}, ${await uniqueSlug(tx, 'products', t.id, name)}, ${name}, ${description}, ${price},
-                  ${compareAtCents}, ${sort}, ${tx.array(dietary)})
+                  ${compareAtCents}, ${sort}, ${tx.array(dietary)}, ${deliveryPolicy})
           returning id
         `
       )[0]!.id;
@@ -550,7 +557,7 @@ export function mountCatalog(d: AdminDeps) {
         entity: 'product',
         entityId: id,
         summary: `criou "${name}"`,
-        after: { name, priceCents: price, compareAtPriceCents: compareAtCents },
+        after: { name, priceCents: price, compareAtPriceCents: compareAtCents, deliveryPolicy },
       });
       await emitAdminTx(tx, t.id, 'catalog');
       return { status: 201, body: await productDetail(tx, t.id, id) };
@@ -648,6 +655,10 @@ export function mountCatalog(d: AdminDeps) {
       if (body.requiresPreorder !== undefined) {
         set.requires_preorder = bool(body.requiresPreorder, 'requiresPreorder');
         changes.push('encomenda');
+      }
+      if (body.deliveryPolicy !== undefined) {
+        set.delivery_policy = oneOf(body.deliveryPolicy, 'deliveryPolicy', DELIVERY_POLICIES);
+        changes.push('entrega e retirada');
       }
       if (body.deliveryVehicle !== undefined) {
         if (body.deliveryVehicle !== null && !isVehicle(body.deliveryVehicle))
@@ -1575,13 +1586,13 @@ async function duplicateTx(tx: Sql, tenantId: string, id: string, to: string | n
       insert into products (tenant_id, category_id, slug, name, description, base_price_cents,
                             compare_at_price_cents, promo_schedule, status, sold_out_until,
                             figure_variant, tags, kind, requires_preorder, preorder_lead_days,
-                            preorder_when_sold_out, delivery_vehicle, availability_schedule, sort,
+                            preorder_when_sold_out, delivery_vehicle, delivery_policy, availability_schedule, sort,
                             low_stock_threshold, dietary)
       select tenant_id, ${moved ? to : tx`category_id`}, ${await uniqueSlug(tx, 'products', tenantId, name)}, ${name}, description,
              base_price_cents, compare_at_price_cents, promo_schedule,
              ${moved ? tx`status` : 'archived'}, ${moved ? tx`sold_out_until` : null},
              figure_variant, tags, kind, requires_preorder, preorder_lead_days,
-             preorder_when_sold_out, delivery_vehicle, availability_schedule,
+             preorder_when_sold_out, delivery_vehicle, delivery_policy, availability_schedule,
              ${
                moved
                  ? tx`(select coalesce(max(q.sort), 0) + 1 from products q

@@ -65,6 +65,7 @@ export interface OrderRow {
     /** distance pricing: road route, or the straight line × detour factor */
     distanceSource?: 'route' | 'estimate';
     feeCents?: number;
+    quoteStatus?: 'pending' | 'quoted';
     etaMin?: number;
     etaMax?: number;
     /** distance pricing: the drive alone, minutes (Freio, 0125); absent on older orders */
@@ -293,8 +294,7 @@ function orderViewOf(order: OrderViewRow): OrderView {
   };
 }
 
-// Order tracking links (the store's WhatsApp updates): `vot.<orderId>.<exp>.<sig>` reads the
-// order's status and nothing else — never the cart session, which would also pay and reorder.
+// A WhatsApp tracking link grants access to one order's limited view and supported payment.
 
 const TRACK_PREFIX = 'vot';
 const TRACK_TTL_S = 30 * 24 * 3600;
@@ -304,14 +304,14 @@ const trackSig = (secret: string, tenantId: string, orderId: string, exp: number
     .update(`${TRACK_PREFIX}|${tenantId}|${orderId}|${exp}`)
     .digest('base64url');
 
-/** A status-only link credential for one order, good for 30 days after it was placed. */
+/** A tracking link credential for one order, valid for 30 days from issuance. */
 export function orderTrackToken(
   secret: string,
   tenantId: string,
   orderId: string,
-  placedAt: Date | string,
+  issuedAt: Date | string,
 ): string {
-  const exp = Math.floor(new Date(placedAt).getTime() / 1000) + TRACK_TTL_S;
+  const exp = Math.floor(new Date(issuedAt).getTime() / 1000) + TRACK_TTL_S;
   return `${TRACK_PREFIX}.${orderId}.${exp}.${trackSig(secret, tenantId, orderId, exp)}`;
 }
 
@@ -334,8 +334,7 @@ export function verifyOrderTrackToken(
   return a.length === b.length && timingSafeEqual(a, b) ? orderId : null;
 }
 
-/** What a tracking link shows: where the order stands and what was ordered — no customer,
- *  address, payment, money, order notes or who moved it. */
+/** A tracking link shows order progress, items, the delivery quote and eligible payment. */
 export interface OrderStatusView {
   statusOnly: true;
   id: string;
@@ -344,6 +343,9 @@ export interface OrderStatusView {
   storeName: string;
   delivery: {
     mode: DeliveryMode;
+    quoteStatus?: 'pending' | 'quoted';
+    /** Only shared on a quoted order's own signed link. */
+    feeCents?: number;
     promisedFrom: string | null;
     promisedTo: string | null;
     etaMin: number | null;
@@ -354,6 +356,7 @@ export interface OrderStatusView {
   scheduledFor: string | null;
   placedAt: string;
   updatedAt: string;
+  totalCents?: number;
   version: number;
   timeline: { at: string; to: string }[];
   items: {
@@ -363,12 +366,12 @@ export interface OrderStatusView {
     combo: { slotName: string; name: string; qty: number }[];
     note: string | null;
   }[];
-  /** Kernel 1.26 — a Pix order's payment, so the store's WhatsApp link can pay it: the amount
-   *  due now and its copia e cola (an online Pix: none until the page asks `/pay`) */
+  /** Pix or card payment for the signed link, according to the order and payment method. */
   payment?: TrackingPayment | null;
 }
 
 export interface TrackingPayment {
+  method?: 'card_online';
   status: string;
   online: boolean;
   /** what is due now: the order, or the part of it a sinal leaves (0 once paid) */
@@ -386,10 +389,18 @@ function trackingPayment(o: OrderView): TrackingPayment | null {
   const p = o.payment as OrderView['payment'] & {
     pix?: { copyPaste?: string; expiresAt?: string | null } | null;
   };
-  if (p.method !== 'pix' || o.state === 'cancelled' || o.state === 'refunded') return null;
+  const quotedCard = o.delivery.quoteStatus === 'quoted' && p.method === 'card_online';
+  if (
+    (!quotedCard && p.method !== 'pix') ||
+    o.delivery.quoteStatus === 'pending' ||
+    o.state === 'cancelled' ||
+    o.state === 'refunded'
+  )
+    return null;
   const sinal = sinalOf(p);
   const dueCents = sinal ? (dueCharge(sinal)?.cents ?? 0) : p.status === 'paid' ? 0 : o.totalCents;
   return {
+    ...(quotedCard ? { method: 'card_online' as const } : {}),
     status: String(p.status),
     online: p.online === true,
     dueCents,
@@ -408,13 +419,21 @@ function trackingPayment(o: OrderView): TrackingPayment | null {
   };
 }
 
-/** The order a WhatsApp link pays (a Pix order only: a card needs the device that placed it). */
-export async function trackedPixCartTx(tx: Sql, tenantId: string, orderId: string) {
-  const [o] = await tx<{ cart_id: string; method: string | null }[]>`
-    select cart_id, payment ->> 'method' as method from orders
+/** A signed WhatsApp link pays its own Pix order or card delivery quote. */
+export async function trackedPaymentCartTx(
+  tx: Sql,
+  tenantId: string,
+  orderId: string,
+  cardOnly = false,
+) {
+  const [o] = await tx<{ cart_id: string; method: string | null; quote_status: string | null }[]>`
+    select cart_id, payment ->> 'method' as method, delivery ->> 'quoteStatus' as quote_status from orders
     where tenant_id = ${tenantId} and id = ${orderId}`;
   if (!o) throw new HttpError(404, 'ORDER_NOT_FOUND', 'order not found');
-  if (o.method !== 'pix')
+  if (
+    !(o.method === 'card_online' && o.quote_status === 'quoted') &&
+    (cardOnly || o.method !== 'pix')
+  )
     throw new HttpError(401, 'SESSION_REQUIRED', 'a valid session token is required');
   return o.cart_id;
 }
@@ -430,6 +449,8 @@ export function orderStatusOf(o: OrderView, storeName: string): OrderStatusView 
     storeName,
     delivery: {
       mode: d.mode,
+      ...(d.quoteStatus ? { quoteStatus: d.quoteStatus } : {}),
+      ...(d.quoteStatus === 'quoted' ? { feeCents: o.deliveryFeeCents } : {}),
       promisedFrom: d.promisedFrom ?? null,
       promisedTo: d.promisedTo ?? null,
       etaMin: d.etaMin ?? null,
@@ -437,6 +458,7 @@ export function orderStatusOf(o: OrderView, storeName: string): OrderStatusView 
       ...(d.mode === 'dine_in' ? { table: d.table ?? null } : {}),
     },
     scheduledFor: o.scheduledFor,
+    ...(d.quoteStatus === 'quoted' ? { totalCents: o.totalCents } : {}),
     placedAt: new Date(o.placedAt).toISOString(),
     updatedAt: new Date(o.updatedAt).toISOString(),
     version: o.version,
@@ -532,6 +554,8 @@ export async function transitionOrder(
     {
       state: OrderState;
       mode: DeliveryMode;
+      quote_status: string | null;
+      payment: OrderRow['payment'];
       customer_phone: string | null;
       number: number;
       online: boolean;
@@ -540,7 +564,7 @@ export async function transitionOrder(
       printers: boolean;
     }[]
   >`
-    select state, delivery ->> 'mode' as mode, customer_phone, number,
+    select state, delivery ->> 'mode' as mode, delivery ->> 'quoteStatus' as quote_status, payment, customer_phone, number,
       coalesce((payment ->> 'online')::boolean, false) as online, total_cents,
       exists (select 1 from store_whatsapp w where w.tenant_id = ${tenantId} and w.wanted) as whatsapp,
       exists (select 1 from printers p where p.tenant_id = ${tenantId} and p.auto) as printers
@@ -548,6 +572,16 @@ export async function transitionOrder(
   `;
   const order = rows[0];
   if (!order) throw new HttpError(404, 'ORDER_NOT_FOUND', 'order not found');
+  if (to === 'confirmed') {
+    if (order.quote_status === 'pending')
+      throw new HttpError(409, 'DELIVERY_QUOTE_PENDING', 'the delivery fee has not been quoted');
+    if (
+      order.quote_status === 'quoted' &&
+      !['paid', 'partially_refunded'].includes(order.payment.status) &&
+      !sinalOf(order.payment)?.depositPaidAt
+    )
+      throw new HttpError(409, 'DELIVERY_QUOTE_UNPAID', 'the delivery quote has not been paid');
+  }
   if (!canTransition(order.state, to, order.mode)) {
     const why = `cannot move ${order.state} → ${to}`;
     // 409: the order moved on (a stale screen); 422: this order can never take that step

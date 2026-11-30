@@ -1,7 +1,7 @@
 import { MutationObserver, type MutationOptions } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { orderPath } from '@vendua/kernel/rules';
-import { pathMode } from '../../ui/orderMode.ts';
+import { deliveryQuoteAction, pathMode } from '../../ui/orderMode.ts';
 import { api, ApiError, type Board, type Order, type OrderState } from '../../lib/api.ts';
 import { haptic } from '../../lib/haptics.ts';
 import { markOrdersSeen } from '../../lib/live.ts';
@@ -248,6 +248,7 @@ function undo(id: string) {
  * any gesture is the same request, so Core never applies it twice.
  */
 export function holdMove(order: Order, target: OrderState, prepMinutes?: number) {
+  if (deliveryQuoteAction(order)) return;
   const path = orderPath(pathMode(order.delivery.mode)) as OrderState[];
   // a move already held on this order goes out now; this one waits behind it
   if (held.has(order.id)) void commit(order.id);

@@ -13,6 +13,7 @@ import { EmptyState, ErrorState, Hint } from '../../ui/feedback.tsx';
 import { Segmented } from '../../ui/fields.tsx';
 import { Mascote } from '../../ui/Mascote.tsx';
 import { OrderCard } from '../../ui/OrderCard.tsx';
+import { deliveryQuoteAction } from '../../ui/orderMode.ts';
 import { HelpButton } from '../../ui/Page.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
 import { nextStep } from '../../ui/StateChip.tsx';
@@ -300,7 +301,7 @@ export default function Orders() {
                         byLane[l.id].map((o) => (
                           <div
                             key={o.id}
-                            draggable
+                            draggable={!deliveryQuoteAction(o)}
                             onDragStart={(e) => {
                               e.dataTransfer.setData('text/plain', o.id);
                               setDragging(o.id);

@@ -83,6 +83,8 @@ type Meta = { label: string; tone: Tone; Icon: typeof Money };
 export function paymentMeta(p: Pay, quiet = false): Meta | null {
   const card = p.method === 'card_online' || p.method === 'card_on_delivery';
   switch (p.status) {
+    case 'awaiting_delivery_quote':
+      return { label: 'Frete a cotar', tone: 'warning', Icon: HourglassMedium };
     case 'paid':
       return {
         label: p.online ? 'Pago online' : p.provider === 'pdv' ? 'Pago no caixa' : 'Pago',
@@ -174,6 +176,11 @@ export function PaymentChip({
 }
 
 const PAY_ERRORS: Record<string, string> = {
+  DELIVERY_QUOTE_CLOSED: 'Este pedido já saiu da etapa de cotação.',
+  DELIVERY_QUOTE_PENDING: 'Envie a cotação de frete primeiro.',
+  DELIVERY_QUOTE_UNPAID: 'Aguarde o pagamento do cliente para aceitar o pedido.',
+  DELIVERY_QUOTE_PAYMENT_UNAVAILABLE:
+    'A forma de pagamento escolhida está indisponível. Confira sua configuração de pagamentos para enviar a cotação.',
   MP_NOT_CONNECTED: 'Conecte o Mercado Pago antes de ligar o cartão pelo site.',
   MP_UNAVAILABLE: 'O pagamento online ainda não está disponível na sua loja.',
   PAYMENT_ONLINE: 'Esse pagamento é pelo Mercado Pago: ele confirma sozinho, sem você marcar.',

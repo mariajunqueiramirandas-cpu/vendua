@@ -72,7 +72,7 @@ import {
   loadOrderViews,
   readStorefrontOrder,
   storefrontOrderAccess,
-  trackedPixCartTx,
+  trackedPaymentCartTx,
   transitionOrder,
   type DeliveryMode,
   type OrderState,
@@ -505,7 +505,7 @@ export function mountCommerce(d: Deps) {
   checkout.post('/orders/:id/pay', async (c) => {
     const tenant = c.get('tenant') as Tenant;
     const orderId = uuidParam(c, 'id');
-    // Kernel 1.26: the store's WhatsApp link (status only) pays a Pix order too, never a card
+    // A signed WhatsApp link can pay its Pix order or the card payment for its delivery quote.
     const access = (c.req.header('authorization') ?? '').startsWith('Bearer vot.')
       ? await storefrontOrderAccess(
           c.req.header('authorization'),
@@ -515,12 +515,12 @@ export function mountCommerce(d: Deps) {
         )
       : null;
     const cartId = access
-      ? await withTenant(sql, tenant.id, (tx) => trackedPixCartTx(tx, tenant.id, orderId))
+      ? await withTenant(sql, tenant.id, (tx) => trackedPaymentCartTx(tx, tenant.id, orderId))
       : await sessionCartId(c, sessionSecret);
     const key = requireIdemKey(c);
     const raw = await boundedText(c, 1_000);
     const body = raw.trim() !== '' ? parseJsonObject(raw) : {};
-    const cardForm = !access && body.card === 'form';
+    const cardForm = body.card === 'form';
     const next = (await answered(tenant.id, key))
       ? null
       : await preparePayment(
@@ -549,8 +549,18 @@ export function mountCommerce(d: Deps) {
   checkout.use('/orders/:id/card', limiter(30));
   checkout.post('/orders/:id/card', async (c) => {
     const tenant = c.get('tenant') as Tenant;
-    const cartId = await sessionCartId(c, sessionSecret);
     const orderId = uuidParam(c, 'id');
+    const access = (c.req.header('authorization') ?? '').startsWith('Bearer vot.')
+      ? await storefrontOrderAccess(
+          c.req.header('authorization'),
+          tenant.id,
+          orderId,
+          sessionSecret,
+        )
+      : null;
+    const cartId = access
+      ? await withTenant(sql, tenant.id, (tx) => trackedPaymentCartTx(tx, tenant.id, orderId, true))
+      : await sessionCartId(c, sessionSecret);
     const key = requireIdemKey(c);
     const next = (await answered(tenant.id, key))
       ? null
@@ -565,7 +575,9 @@ export function mountCommerce(d: Deps) {
     return d.idempotency(sql, async (_c, tx) => ({
       status: 200,
       body: {
-        order: await loadOrderView(tx, tenant.id, orderId, cartId),
+        order: access
+          ? await loadOrderStatusView(tx, tenant.id, orderId)
+          : await loadOrderView(tx, tenant.id, orderId, cartId),
         next: next ?? { kind: 'none' },
       },
     }))(c);

@@ -65,6 +65,8 @@ export interface StoreProfile {
   /** Kernel 1.27 — what a delivery and a pickup order may each be paid with (`paymentMethods`
    *  less the ones the store turned off for that mode; never empty); absent = `paymentMethods` */
   paymentMethodsByMode?: { delivery: string[]; pickup: string[] };
+  /** Methods that can charge a delivery quote once the store has set its fee. */
+  deliveryQuotePaymentMethods?: string[];
   /** Kernel 1.4 — the store's uploaded logo, when it has one. */
   logoUrl?: string | null;
   /** Kernel 1.7 — where and how to pick an order up (null = not set) */
@@ -277,6 +279,7 @@ export interface CatalogProduct {
    *  `stockQuantity: null` (the stock caps nothing) and `requiresPreorder` at zero stock; a cart
    *  line past the stock, or in a dated order, is an encomenda */
   preorderWhenSoldOut?: boolean;
+  deliveryPolicy?: 'store_default' | 'pickup_only' | 'pickup_or_quote';
   /** Kernel 1.5 — a combo or a product with modifier groups: only the product page can add it */
   needsChoices?: boolean;
   /** Kernel 1.7 — a `sold_out` product outside its schedule says when it comes back
@@ -560,6 +563,8 @@ export interface Cart {
   /** Kernel 1.32 — an item in the cart only travels by moto or by car: a delivery goes by the
    *  biggest one, its extra in `totals.vehicleFeeCents`. null/absent = the store's usual way */
   vehicle?: 'moto' | 'car' | null;
+  /** The most restrictive delivery policy among items and combo selections. */
+  deliveryPolicy?: CatalogProduct['deliveryPolicy'];
 }
 
 /** Kernel 1.26 — Plano semanal: a fixed basket the store delivers every week. `subtotalCents`
@@ -634,7 +639,11 @@ export interface CheckoutInput {
   /** Kernel 1.22: `phone` is left out for an order at a table (only the name is asked) */
   customer: { name: string; phone?: string };
   /** Kernel 1.22 — `{ mode: 'dine_in', table: <the QR's token> }`: an order at a table */
-  delivery: { mode: 'pickup' | 'delivery' | 'dine_in'; table?: string } & DeliveryAddress;
+  delivery: {
+    mode: 'pickup' | 'delivery' | 'dine_in';
+    table?: string;
+    quote?: boolean;
+  } & DeliveryAddress;
   /** Kernel 1.7 adds 'card_online' (Mercado Pago's hosted checkout), 1.11 'meal_voucher',
    *  1.22 'tab' (at a table: paid with the table's comanda), 1.33 a store's own method by its id
    *  (`StoreProfile.customPaymentMethods`) */
@@ -686,7 +695,7 @@ export interface DeliveryZone {
 
 export interface QuoteResult {
   eligible: boolean;
-  reason?: 'OUT_OF_ZONE';
+  reason?: 'OUT_OF_ZONE' | 'PICKUP_ONLY' | 'DELIVERY_QUOTE_REQUIRED';
   zoneId?: string;
   feeCents?: number;
   etaMin?: number;
@@ -779,6 +788,7 @@ export interface Order {
     etaMax: number | null;
     address: unknown;
     feeCents: number;
+    quoteStatus?: 'pending' | 'quoted';
     neighborhood: string | null;
     /** Kernel 1.2 */
     addressParts?: {
@@ -935,9 +945,9 @@ export interface OrderSinal {
   policy: string | null;
 }
 
-/** Kernel 1.26 — a Pix order's payment as its tracking link sees it: what is due now and its
- *  copia e cola (an online Pix has none until `api.payTracked` asks for it) */
+/** Payment on a tracking link. An online Pix has no code until `api.payTracked` asks for it. */
 export interface TrackingPayment {
+  method?: 'card_online';
   status: string;
   online: boolean;
   /** 0 once paid */
@@ -951,9 +961,7 @@ export interface TrackingPayment {
   } | null;
 }
 
-/** Kernel 1.21 — an order read through the link in the store's WhatsApp updates
- *  (`/pedido/:id?t=…`): where it stands and what was ordered. No customer, address, money
- *  beyond a Pix due, or order notes — the device that placed it reads those (`Order`). */
+/** A limited order view through the store's WhatsApp link (`/pedido/:id?t=…`). */
 export interface OrderTracking {
   statusOnly: true;
   id: string;
@@ -969,10 +977,14 @@ export interface OrderTracking {
     promisedTo: string | null;
     etaMin: number | null;
     etaMax: number | null;
+    quoteStatus?: 'pending' | 'quoted';
+    feeCents?: number;
   };
   scheduledFor: string | null;
   placedAt: string;
   updatedAt: string;
+  /** Present on a quoted order's signed link. */
+  totalCents?: number;
   /** the live cursor, as on `Order` */
   version: number;
   timeline: { at: string; to: string }[];
@@ -983,7 +995,7 @@ export interface OrderTracking {
     combo: { slotName: string; name: string; qty: number }[];
     note: string | null;
   }[];
-  /** Kernel 1.26 — a Pix order's payment, so the link can pay it; null for other methods */
+  /** Present on a Pix order and a delivery quote paid by card. */
   payment?: TrackingPayment | null;
 }
 
@@ -1891,10 +1903,11 @@ export function createApi(baseUrl = '') {
         },
       ).then((r) => ({ ...r, next: safeNext(r.next) }));
     },
-    /** Kernel 1.26 — the order's Pix through its tracking link (a Pix order only): the online
-     *  Pix Core makes (or the one it has), with the status view back. 401 SESSION_REQUIRED for
-     *  another method, 409 PAYMENT_NOT_REQUIRED (paid, closed or the store's own key) */
-    payTracked: (id: string, opts?: { deviceId?: string | null }) => {
+    /** Ask for online Pix. A delivery quote link can also ask for the card form. */
+    payTracked: (
+      id: string,
+      opts?: { cardForm?: boolean; challengeDone?: boolean; deviceId?: string | null },
+    ) => {
       const deviceId = deviceIdOr(opts?.deviceId);
       return apiFetch<{ order: OrderTracking; next: PaymentNext }>(
         co(`/orders/${encodeURIComponent(id)}/pay`),
@@ -1904,10 +1917,31 @@ export function createApi(baseUrl = '') {
             authorization: `Bearer ${trackBearer(id) ?? ''}`,
             'idempotency-key': idemKey(),
           },
-          ...(deviceId ? { body: JSON.stringify({ deviceId }) } : {}),
+          ...(opts?.cardForm || deviceId
+            ? {
+                body: JSON.stringify({
+                  ...(opts?.cardForm ? { card: 'form' } : {}),
+                  ...(opts?.cardForm && opts.challengeDone ? { challenge: 'complete' } : {}),
+                  ...(deviceId ? { deviceId } : {}),
+                }),
+              }
+            : {}),
         },
       ).then((r) => ({ ...r, next: safeNext(r.next) }), forgetTrack(id));
     },
+    /** Submit the card form for a delivery quote through its signed tracking link. */
+    payTrackedCard: (id: string, input: CardPaymentInput) =>
+      apiFetch<{ order: OrderTracking; next: PaymentNext }>(
+        co(`/orders/${encodeURIComponent(id)}/card`),
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${trackBearer(id) ?? ''}`,
+            'idempotency-key': idemKey(),
+          },
+          body: JSON.stringify({ ...input, deviceId: deviceIdOr(input.deviceId) }),
+        },
+      ).then((r) => ({ ...r, next: safeNext(r.next) }), forgetTrack(id)),
     /** Kernel 1.19 — pay a card_online order with the card form's token. 409
      *  PAYMENT_IN_PROGRESS (an earlier submit is unresolved), 409 PAYMENT_NOT_REQUIRED, 422
      *  INVALID_PAYMENT, 503 PAYMENT_UNAVAILABLE. */
@@ -2005,6 +2039,13 @@ export const ERROR_CODES = [
   'STORE_PAUSED',
   'ORDER_MIN_NOT_MET',
   'DELIVERY_UNAVAILABLE',
+  'PICKUP_ONLY',
+  'DELIVERY_QUOTE_REQUIRED',
+  'DELIVERY_QUOTE_UNAVAILABLE',
+  'DELIVERY_QUOTE_PENDING',
+  'DELIVERY_QUOTE_CLOSED',
+  'DELIVERY_QUOTE_UNPAID',
+  'DELIVERY_QUOTE_PAYMENT_UNAVAILABLE',
   // Kernel 1.26 — Freio paused delivery for a while (`details.until`); pickup is open
   'DELIVERY_PAUSED',
   // Kernel 1.26 — Festa calculada: a quote that doesn't fit the profile (`details.field`,

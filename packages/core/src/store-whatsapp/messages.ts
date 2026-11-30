@@ -62,6 +62,7 @@ export interface OrderFacts {
   number: number;
   mode: 'pickup' | 'delivery';
   totalCents: number;
+  deliveryQuotePending?: boolean;
   /** promised window ISO instants (null for encomendas) */
   promisedFrom: string | null;
   promisedTo: string | null;
@@ -128,6 +129,8 @@ function stepText(event: OrderEvent, o: OrderFacts): string | null {
   const hi = o.firstName ? `Oi, ${o.firstName}! ` : 'Oi! ';
   switch (event) {
     case 'placed': {
+      if (o.deliveryQuotePending)
+        return `${hi}Aqui é da ${o.storeName} 👋\nRecebemos sua solicitação de entrega do pedido ${n}. Vamos avisar por aqui assim que o frete for cotado.`;
       const what = o.scheduledFor
         ? `sua encomenda ${n} para ${ddmm(o.scheduledFor)}`
         : `seu pedido ${n}`;
@@ -265,6 +268,7 @@ async function orderFactsTx(
   tx: Sql,
   tenantId: string,
   orderId: string,
+  linkIssuedAt?: Date,
 ): Promise<(OrderFacts & { phone: string | null }) | null> {
   const row = (
     await tx<
@@ -274,6 +278,7 @@ async function orderFactsTx(
         phone: string | null;
         mode: string | null;
         total: number;
+        quote_status: string | null;
         from: string | null;
         to: string | null;
         scheduled_for: string | null;
@@ -291,7 +296,7 @@ async function orderFactsTx(
       }[]
     >`
       select o.number, o.customer ->> 'name' as name, o.customer_phone as phone,
-             o.delivery ->> 'mode' as mode, o.total_cents as total,
+             o.delivery ->> 'mode' as mode, o.total_cents as total, o.delivery ->> 'quoteStatus' as quote_status,
              o.delivery ->> 'promisedFrom' as "from", o.delivery ->> 'promisedTo' as "to",
              o.scheduled_for::text as scheduled_for, t.name as store_name, t.slug, o.placed_at,
              s.hours ->> 'timezone' as tz, o.source, o.payment
@@ -311,12 +316,13 @@ async function orderFactsTx(
     number: row.number,
     mode: row.mode === 'pickup' ? 'pickup' : 'delivery',
     totalCents: row.total,
+    deliveryQuotePending: row.quote_status === 'pending',
     promisedFrom: row.from,
     promisedTo: row.to,
     scheduledFor: row.scheduled_for,
     timezone: row.tz || 'America/Sao_Paulo',
     trackUrl: links
-      ? `${await storeOrigin(tx, { id: tenantId, slug: row.slug }, links.storeDomain)}/pedido/${orderId}?t=${links.token(tenantId, orderId, row.placed_at)}`
+      ? `${await storeOrigin(tx, { id: tenantId, slug: row.slug }, links.storeDomain)}/pedido/${orderId}?t=${links.token(tenantId, orderId, linkIssuedAt ?? row.placed_at)}`
       : null,
     source: row.source,
     pay: {
@@ -495,7 +501,7 @@ export async function enqueueOrderNoteTx(
   event: string,
   render: (o: OrderFacts) => string | null,
   /** queued after this tx's other messages (a Pix code under its message) */
-  opts: { after?: boolean } = {},
+  opts: { after?: boolean; linkIssuedAt?: Date } = {},
 ): Promise<boolean> {
   try {
     return await (
@@ -503,7 +509,7 @@ export async function enqueueOrderNoteTx(
     ).savepoint(async (sp) => {
       const wa = await sendingTx(sp, tenantId);
       if (!wa) return false;
-      const facts = await orderFactsTx(sp, tenantId, orderId);
+      const facts = await orderFactsTx(sp, tenantId, orderId, opts.linkIssuedAt);
       const phone = facts?.phone ?? null;
       if (!facts || !phone || !/^\d{10,11}$/.test(phone)) return false;
       if (await optedOutTx(sp, tenantId, phone)) return false;

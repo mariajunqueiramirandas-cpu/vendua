@@ -133,6 +133,9 @@ async function ticketsTx(
     from orders o
     left join kitchen_tickets k on k.tenant_id = o.tenant_id and k.order_id = o.id
     where o.tenant_id = ${tenantId}
+      and not (o.state = 'placed' and o.delivery ? 'quoteStatus'
+               and o.payment ->> 'status' not in ('paid', 'partially_refunded')
+               and o.payment -> 'sinal' ->> 'depositPaidAt' is null)
       ${
         'ids' in which
           ? tx`and o.id = any(${which.ids})`

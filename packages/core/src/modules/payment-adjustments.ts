@@ -159,6 +159,24 @@ export function methodsForMode(
   return left.length ? left : usable;
 }
 
+export function methodsForDeliveryQuote(
+  settings: Pick<
+    StoreSettingsRow,
+    | 'payment_methods'
+    | 'payment_methods_off'
+    | 'custom_payment_methods'
+    | 'pix_key'
+    | 'pix_key_type'
+  > | null,
+  online: boolean,
+): string[] {
+  return methodsForMode(settings, 'delivery', online).filter(
+    (method) =>
+      method === 'card_online' ||
+      (method === 'pix' && (online || (settings?.pix_key && settings.pix_key_type))),
+  );
+}
+
 /**
  * The first mode the store's lists leave without a built-in method, or null. Each mode keeps one
  * (0160): a storefront on a Kernel before 1.33 offers only those, so a mode paid only with the

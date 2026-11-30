@@ -9,6 +9,8 @@ import { isCalendarDate } from '../platform/tz.ts';
 import { loadCartRow, loadCartView, loadZoneRows, repriceLines, storeCoords } from './cart.ts';
 import { getProductsById, type ProductDetail } from './catalog.ts';
 import { addressParts, composeAddress, validateCheckout, type CheckoutInput } from './checkout.ts';
+import { deliveryPolicyFor, type DeliveryPolicy } from './delivery-policy.ts';
+import type { DeliveryQuoteTerms } from './delivery-quotes.ts';
 import { couponUsage, evaluateCoupon, loadCoupon } from './coupons.ts';
 import { enqueueOrderMessageTx, enqueueSinalDueTx } from '../store-whatsapp/messages.ts';
 import { enqueueOrderPrintTx } from './printing/jobs.ts';
@@ -113,11 +115,11 @@ export async function placeOrderTx(
       cart.items.flatMap((i) => [i.productId, ...i.comboSelections.map((c) => c.productId)]),
     ),
   ];
-  const lockAll = tx`
-    select 1 from products where tenant_id = ${tenantId} and id = any(${touched}::uuid[])
+  const lockAll = tx<{ delivery_policy: DeliveryPolicy }[]>`
+    select delivery_policy from products where tenant_id = ${tenantId} and id = any(${touched}::uuid[])
     order by id for update
   `.execute();
-  const [, found, number] = await Promise.all([
+  const [lockedProducts, found, number] = await Promise.all([
     lockAll,
     getProductsById(
       tx,
@@ -154,7 +156,7 @@ export async function placeOrderTx(
   const match = validateCheckout(
     status,
     settings,
-    cart,
+    { ...cart, deliveryPolicy: deliveryPolicyFor(lockedProducts.map((p) => p.delivery_policy)) },
     body,
     zones,
     products,
@@ -163,6 +165,7 @@ export async function placeOrderTx(
     route,
   );
   const atTable = body.delivery.mode === 'dine_in';
+  const manualQuote = body.delivery.mode === 'delivery' && body.delivery.quote === true;
   const table = atTable ? (opts.table ?? null) : null;
   if (atTable) {
     if (!table) throw new HttpError(404, 'TABLE_NOT_FOUND', 'this table QR is not valid anymore');
@@ -197,8 +200,11 @@ export async function placeOrderTx(
 
   const subtotal = cart.totals.subtotalCents;
   // 0159: a delivery takes the vehicle its items need, and that vehicle's extra past free delivery
-  const vehicle = body.delivery.mode === 'delivery' && match.zone ? (cart.vehicle ?? null) : null;
-  const vehicleFee = vehicleFeeCents(settings?.vehicle_fees, vehicle);
+  const vehicle =
+    body.delivery.mode === 'delivery' && (match.zone || manualQuote)
+      ? (cart.vehicle ?? null)
+      : null;
+  const vehicleFee = manualQuote ? 0 : vehicleFeeCents(settings?.vehicle_fees, vehicle);
   const deliveryFee =
     body.delivery.mode === 'delivery' && match.zone
       ? effectiveFee(
@@ -217,6 +223,7 @@ export async function placeOrderTx(
   let discount = 0;
   let itemDiscount = 0;
   let coupon: { id: string; code: string } | null = null;
+  let freeDeliveryCoupon: DeliveryQuoteTerms['freeDeliveryCoupon'] = null;
   if (cart.coupon) {
     const row = await loadCoupon(tx, tenantId, cart.coupon.code);
     if (!row)
@@ -234,23 +241,26 @@ export async function placeOrderTx(
         field: 'coupon',
         ...out.details,
       });
-    // a free delivery on a trip that costs nothing: no redemption to spend the reward on
-    if (out.discountCents > 0) {
+    // Reserve an eligible delivery coupon while the store works out the fee.
+    if (out.discountCents > 0 || (manualQuote && row.kind === 'free_delivery')) {
       if (!phone)
         throw new HttpError(422, 'INVALID_CUSTOMER', 'a coupon needs the phone number', {
           field: 'customer.phone',
         });
       discount = out.discountCents;
       if (row.kind !== 'free_delivery') itemDiscount = discount;
+      else if (manualQuote) freeDeliveryCoupon = { maxDiscountCents: row.max_discount_cents };
       coupon = { id: row.id, code: row.code };
     }
   }
 
   // from the locked settings row, before the payment is built: Pix/MP charge the adjusted total
-  const paymentAdjustment = Math.max(
-    paymentAdjustmentCents(subtotal, itemDiscount, adjustmentFor(settings, body.payment.method)),
-    -(subtotal + deliveryFee - discount),
+  const adjustment = paymentAdjustmentCents(
+    subtotal,
+    itemDiscount,
+    adjustmentFor(settings, body.payment.method),
   );
+  const paymentAdjustment = Math.max(adjustment, -(subtotal + deliveryFee - discount));
   const total = subtotal + deliveryFee - discount + paymentAdjustment;
   if (subtotal > MAX_ORDER_CENTS || total > MAX_ORDER_CENTS)
     throw new HttpError(422, 'ORDER_TOO_LARGE', 'this order is larger than a store can take', {
@@ -265,19 +275,22 @@ export async function placeOrderTx(
     });
   // Festa calculada F2 (0128): a party, or an encomenda from the store's amount on, locks its
   // date with a sinal by Pix; the rest is paid before the date or at the caixa
-  const sinal =
-    scheduledFor &&
-    !atTable &&
-    !cart.plan &&
-    opts.source !== 'plan' &&
-    sinalApplies(sinalRule(settings), { party: !!cart.party, totalCents: total })
-      ? newSinal(total, sinalRule(settings)!)
-      : null;
-  if (sinal && body.payment.method !== 'pix')
+  const rule =
+    scheduledFor && !atTable && !cart.plan && opts.source !== 'plan' ? sinalRule(settings) : null;
+  const needsSinal = sinalApplies(rule, { party: !!cart.party, totalCents: total });
+  if (needsSinal && body.payment.method !== 'pix')
     throw new HttpError(422, 'PAYMENT_NOT_ALLOWED', 'the sinal is paid by Pix', {
       field: 'payment.method',
       allowed: ['pix'],
     });
+  const sinal = needsSinal && !manualQuote ? newSinal(total, rule) : null;
+  const quoteTerms: DeliveryQuoteTerms | null = manualQuote
+    ? {
+        adjustmentCents: adjustment,
+        freeDeliveryCoupon,
+        sinalRule: body.payment.method === 'pix' ? rule : null,
+      }
+    : null;
 
   const orderId = crypto.randomUUID();
   // 0159: with a date, a product sold past its stock is made for that day and draws none of it
@@ -334,17 +347,19 @@ export async function placeOrderTx(
   const method = body.payment.method;
   const own = customMethod(settings, method);
   const payment = {
-    ...(method === 'tab'
-      ? { provider: 'pdv', method: 'tab', status: 'pending', online: false }
-      : total === 0
-        ? freePayment(method, now)
-        : sinal
-          ? offer.online && offer.provider
-            ? onlineSinalPayment(offer.provider, sinal)
-            : offlineSinalPayment(settings, number, sinal)
-          : offer.online && offer.provider && (method === 'pix' || method === 'card_online')
-            ? onlinePayment(offer.provider, method, total)
-            : offlinePayment(settings, method, total, number)),
+    ...(manualQuote
+      ? { provider: 'sandbox', method, status: 'awaiting_delivery_quote', online: false }
+      : method === 'tab'
+        ? { provider: 'pdv', method: 'tab', status: 'pending', online: false }
+        : total === 0
+          ? freePayment(method, now)
+          : sinal
+            ? offer.online && offer.provider
+              ? onlineSinalPayment(offer.provider, sinal)
+              : offlineSinalPayment(settings, number, sinal)
+            : offer.online && offer.provider && (method === 'pix' || method === 'card_online')
+              ? onlinePayment(offer.provider, method, total)
+              : offlinePayment(settings, method, total, number)),
     // the store's own method (0160) by the name it has now: it may be renamed or deleted later
     ...(own ? { label: own.label } : {}),
     ...(changeFor !== null ? { changeForCents: changeFor } : {}),
@@ -354,9 +369,16 @@ export async function placeOrderTx(
 
   // Freio (0125): the promise is the kitchen's real queue, not the number typed once
   const cfg = freioConfig(settings);
-  const kitchen = scheduledFor
-    ? null
-    : await kitchenNowTx(tx, tenantId, cfg, settings?.hours?.timezone || 'America/Sao_Paulo', now);
+  const kitchen =
+    scheduledFor || manualQuote
+      ? null
+      : await kitchenNowTx(
+          tx,
+          tenantId,
+          cfg,
+          settings?.hours?.timezone || 'America/Sao_Paulo',
+          now,
+        );
   const ready = cfg.prep + (kitchen?.backlogMinutes ?? 0);
   const win = deliveryWindow(promiseZoneOf(match.zone), ready, cfg.buffer);
   const at = (min: number) => new Date(now.getTime() + min * 60_000).toISOString();
@@ -374,12 +396,13 @@ export async function placeOrderTx(
           distanceKm: match.distanceKm,
           ...(match.distanceSource ? { distanceSource: match.distanceSource } : {}),
           feeCents: deliveryFee,
+          ...(manualQuote ? { quoteStatus: 'pending' as const } : {}),
           etaMin: match.zone?.eta_min_minutes ?? null,
           etaMax: match.zone?.eta_max_minutes ?? null,
           // the drive alone: accepting re-promises from it, never from etaMin (prep is in there)
           driveMinutes: match.zone?.kind === 'distance' ? match.zone.drive_minutes : null,
-          promisedFrom: scheduledFor ? null : at(win.from),
-          promisedTo: scheduledFor ? null : at(win.to),
+          promisedFrom: scheduledFor || manualQuote ? null : at(win.from),
+          promisedTo: scheduledFor || manualQuote ? null : at(win.to),
         }
       : atTable
         ? {
@@ -461,7 +484,7 @@ export async function placeOrderTx(
                         subtotal_cents, delivery_fee_cents, discount_cents, payment_adjustment_cents,
                         total_cents, coupon_code, notes, scheduled_for, source, thread_id, tab_id,
                         stock_drawn, addon_stock_drawn, ref, party, deposit_cents, ingredients_drawn,
-                        cost_cents, delivery_vehicle)
+                        cost_cents, delivery_vehicle, delivery_quote_terms)
     values (${orderId}, ${tenantId}, ${cartId}, ${number}, ${tx.json(customer)}, ${phone},
             ${tx.json(delivery as never)}, ${tx.json(payment as never)}, 'placed',
             ${subtotal}, ${deliveryFee}, ${discount}, ${paymentAdjustment}, ${total}, ${coupon?.code ?? null},
@@ -469,7 +492,7 @@ export async function placeOrderTx(
             ${tx.json(stockDrawn)}, ${Object.keys(addonsDrawn).length ? tx.json(addonsDrawn) : null},
             ${ref}, ${party ? tx.json(party as never) : null}, ${sinal?.depositCents ?? null},
             ${Object.keys(insumos.drawn).length ? tx.json(insumos.drawn) : null}, ${insumos.costCents},
-            ${vehicle})
+            ${vehicle}, ${quoteTerms ? tx.json(quoteTerms as never) : null})
   `;
   // the rest only needs the order row; one pipelined batch instead of a round trip per statement
   const [store] = await Promise.all([
@@ -573,6 +596,7 @@ export async function placeOrderTx(
       body,
       !!opts.provenPhone && phoneVariants(subscribe.phone).includes(opts.provenPhone),
     );
-  if (store?.printers !== false) await enqueueOrderPrintTx(tx, tenantId, orderId, 'placed');
+  if (!manualQuote && store?.printers !== false)
+    await enqueueOrderPrintTx(tx, tenantId, orderId, 'placed');
   return orderId;
 }

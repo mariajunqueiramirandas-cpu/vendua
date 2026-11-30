@@ -13,7 +13,12 @@ import {
   type RouteQuote,
   type ZoneLike,
 } from './geo.ts';
-import { isMethodId, methodsForMode, type MethodId } from './payment-adjustments.ts';
+import {
+  isMethodId,
+  methodsForDeliveryQuote,
+  methodsForMode,
+  type MethodId,
+} from './payment-adjustments.ts';
 import { pickupMinOrderCents, type DerivedStatus, type StoreSettingsRow } from './store.ts';
 
 export interface CheckoutInput {
@@ -21,6 +26,8 @@ export interface CheckoutInput {
   delivery: {
     /** dine_in: ordered from a table's QR code (ADR 0036) */
     mode: 'pickup' | 'delivery' | 'dine_in';
+    /** The store sets the fee after checkout. Only offered for products configured for it. */
+    quote?: boolean;
     /** dine_in: the table's signed QR token */
     table?: string;
     neighborhood?: string;
@@ -133,6 +140,18 @@ export function validateCheckout<Z extends ZoneLike>(
     });
   }
   const atTable = input.delivery.mode === 'dine_in';
+  const manualQuote = input.delivery.mode === 'delivery' && input.delivery.quote === true;
+  if (input.delivery.mode === 'delivery') {
+    if (cart.deliveryPolicy === 'pickup_only')
+      throw new HttpError(422, 'PICKUP_ONLY', 'this cart is only available for pickup');
+    if (cart.deliveryPolicy === 'pickup_or_quote' && !manualQuote)
+      throw new HttpError(422, 'DELIVERY_QUOTE_REQUIRED', 'the store must quote delivery');
+    if (
+      manualQuote &&
+      (cart.deliveryPolicy !== 'pickup_or_quote' || (cart.plan && input.subscribe))
+    )
+      throw new HttpError(422, 'DELIVERY_QUOTE_UNAVAILABLE', 'a delivery quote is not available');
+  }
   if (
     status.status === 'closed' &&
     (atTable || !takesOrdersWhileClosed(settings, cart, products))
@@ -149,7 +168,10 @@ export function validateCheckout<Z extends ZoneLike>(
   // placeOrderTx); otherwise what the store takes for this mode (0133), turned off in the admin
   const offered = atTable
     ? input.payment.method === 'tab' || input.payment.method === 'pix' || online.card
-    : methodsForMode(settings, input.delivery.mode, online.card).includes(input.payment.method);
+    : (manualQuote
+        ? methodsForDeliveryQuote(settings, online.card)
+        : methodsForMode(settings, input.delivery.mode, online.card)
+      ).includes(input.payment.method);
   if (!offered) {
     throw new HttpError(422, 'PAYMENT_METHOD_UNAVAILABLE', 'this payment method is not accepted', {
       field: 'payment.method',
@@ -192,7 +214,7 @@ export function validateCheckout<Z extends ZoneLike>(
     }
   }
   if (input.delivery.mode === 'delivery') {
-    if (!(settings?.delivery_enabled ?? true)) {
+    if (!manualQuote && !(settings?.delivery_enabled ?? true)) {
       throw new HttpError(422, 'DELIVERY_UNAVAILABLE', 'delivery is not available');
     }
     // Freio (0125): delivery braked for a while; pickup and another day's encomenda stay open
@@ -201,27 +223,30 @@ export function validateCheckout<Z extends ZoneLike>(
       throw new HttpError(409, 'DELIVERY_PAUSED', 'delivery is paused for now', {
         until: paused.toISOString(),
       });
-    const match = resolveDelivery(
-      zones,
-      {
-        neighborhood: input.delivery.neighborhood,
-        coords: validCoords(input.delivery.lat, input.delivery.lng),
-      },
-      store,
-      deliveryPricing(settings, route),
-    );
-    if (!match) throw new HttpError(422, 'OUT_OF_ZONE', 'address is outside the delivery area');
-    const minOrder = Math.max(settings?.min_order_cents ?? 0, match.zone.min_order_cents);
+    const match = manualQuote
+      ? null
+      : resolveDelivery(
+          zones,
+          {
+            neighborhood: input.delivery.neighborhood,
+            coords: validCoords(input.delivery.lat, input.delivery.lng),
+          },
+          store,
+          deliveryPricing(settings, route),
+        );
+    if (!match && !manualQuote)
+      throw new HttpError(422, 'OUT_OF_ZONE', 'address is outside the delivery area');
+    const minOrder = Math.max(settings?.min_order_cents ?? 0, match?.zone.min_order_cents ?? 0);
     if (cart.totals.subtotalCents < minOrder) {
       throw new HttpError(422, 'ORDER_MIN_NOT_MET', `minimum order is ${minOrder} cents`, {
         minOrderCents: minOrder,
       });
     }
     return {
-      zone: match.zone,
-      distanceKm: match.distanceKm,
-      feeCents: match.feeCents,
-      ...(match.distanceSource ? { distanceSource: match.distanceSource } : {}),
+      zone: match?.zone ?? null,
+      distanceKm: match?.distanceKm ?? null,
+      feeCents: match?.feeCents ?? 0,
+      ...(match?.distanceSource ? { distanceSource: match.distanceSource } : {}),
     };
   }
   // the minimum order is for orders that travel; a table's are eaten here
@@ -277,6 +302,13 @@ export function validateCheckoutShape(input: unknown): asserts input is Checkout
       field: 'delivery.mode',
     });
   }
+  if (
+    i.delivery.quote !== undefined &&
+    (typeof i.delivery.quote !== 'boolean' || i.delivery.mode !== 'delivery')
+  )
+    throw new HttpError(422, 'INVALID_DELIVERY', 'delivery.quote is only for delivery', {
+      field: 'delivery.quote',
+    });
   if (atTable) {
     // no phone is asked at a table; one sent anyway must be a real one (it mints a customer token)
     const phone = typeof i.customer.phone === 'string' ? i.customer.phone.trim() : '';
