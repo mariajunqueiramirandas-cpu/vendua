@@ -81,6 +81,8 @@ export interface OrderRow {
     /** 'sandbox' (offline methods — no provider) | 'mercadopago' | 'fake'; branch on `online` */
     provider: string;
     method: string;
+    /** a store's own method (0160): the name it had when the order was placed */
+    label?: string;
     status: string;
     /** charged through the provider (webhook-confirmed); false = the store confirms by hand */
     online?: boolean;

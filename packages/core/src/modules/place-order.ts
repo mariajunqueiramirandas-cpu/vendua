@@ -15,7 +15,7 @@ import { enqueueOrderPrintTx } from './printing/jobs.ts';
 import { normalizePhone } from './customer.ts';
 import { effectiveFee, routeMatches, validCoords, type RouteQuote } from './geo.ts';
 import { vehicleFeeCents } from './vehicles.ts';
-import { adjustmentFor, paymentAdjustmentCents } from './payment-adjustments.ts';
+import { adjustmentFor, customMethod, paymentAdjustmentCents } from './payment-adjustments.ts';
 import {
   freePayment,
   offlinePayment,
@@ -332,6 +332,7 @@ export async function placeOrderTx(
   // online: Mercado Pago charges it when the shopper's page asks (POST /orders/:id/pay);
   // a store that isn't connected keeps today's static Pix from its own key
   const method = body.payment.method;
+  const own = customMethod(settings, method);
   const payment = {
     ...(method === 'tab'
       ? { provider: 'pdv', method: 'tab', status: 'pending', online: false }
@@ -344,6 +345,8 @@ export async function placeOrderTx(
           : offer.online && offer.provider && (method === 'pix' || method === 'card_online')
             ? onlinePayment(offer.provider, method, total)
             : offlinePayment(settings, method, total, number)),
+    // the store's own method (0160) by the name it has now: it may be renamed or deleted later
+    ...(own ? { label: own.label } : {}),
     ...(changeFor !== null ? { changeForCents: changeFor } : {}),
     ...(sinal ? { sinal } : {}),
   };

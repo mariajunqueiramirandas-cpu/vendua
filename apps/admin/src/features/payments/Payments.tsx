@@ -2,12 +2,15 @@ import { copyText } from '../../ui/CopyValue.tsx';
 import {
   ArrowRight,
   Check,
+  Coins,
   Copy,
   CreditCard,
   ForkKnife,
   Lock,
   Money,
+  PencilSimple,
   PixLogo,
+  Plus,
   Wallet,
   WarningCircle,
 } from '@phosphor-icons/react';
@@ -16,7 +19,10 @@ import { useState, type ReactNode } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
   api,
+  isOwnMethod,
   type HandoverMode,
+  type MethodId,
+  type OwnPayMethod,
   type Payments as PaymentsData,
   type PayMethod,
 } from '../../lib/api.ts';
@@ -31,7 +37,7 @@ import { cn } from '../../ui/cn.ts';
 import { Chips, Field, TextInput, Toggle } from '../../ui/fields.tsx';
 import { Notice } from '../../ui/Notice.tsx';
 import { PageBody, PageHeader } from '../../ui/Page.tsx';
-import { PAY_LABEL, payError, REVIEW } from '../../ui/PaymentChip.tsx';
+import { payError, payLabel, REVIEW } from '../../ui/PaymentChip.tsx';
 import { PixQr } from '../../ui/PixCode.tsx';
 import { SectionsSkeleton } from '../../ui/skeletons.tsx';
 import { LinkList, LinkRow } from '../../ui/LinkRow.tsx';
@@ -39,6 +45,7 @@ import { toast } from '../../ui/Toast.tsx';
 import { useMarkPaid } from '../orders/actions.ts';
 import { AdjustmentLine } from './Adjustments.tsx';
 import { MercadoPagoCard, mpLive, useMpArrival } from './MercadoPago.tsx';
+import { OwnMethodSheet } from './OwnMethods.tsx';
 import { MonthCard, monthName } from './Statement.tsx';
 
 // the order the shopper sees them in
@@ -180,7 +187,7 @@ export default function Payments() {
                     format={money}
                     rows={d.last30ByMethod.map((r) => ({
                       key: r.method,
-                      label: PAY_LABEL[r.method] ?? r.method,
+                      label: payLabel(r),
                       value: r.cents,
                     }))}
                   />
@@ -366,8 +373,9 @@ function Awaiting({ data }: { data: PaymentsData }) {
 
 function Methods({ data, canEdit }: { data: PaymentsData; canEdit: boolean }) {
   const qc = useQueryClient();
+  const [editing, setEditing] = useState<OwnPayMethod | 'new' | null>(null);
   const save = useMutation({
-    mutationFn: (methods: PayMethod[]) => api.updatePayments({ methods }),
+    mutationFn: (methods: MethodId[]) => api.updatePayments({ methods }),
     onMutate: (methods) => optimistic<PaymentsData>(qc, qk.payments, (d) => ({ ...d, methods })),
     onSuccess: (d) => qc.setQueryData(qk.payments, d),
     onError: (e, _m, ctx) => {
@@ -387,24 +395,30 @@ function Methods({ data, canEdit }: { data: PaymentsData; canEdit: boolean }) {
   });
   const live = mpLive(data.mercadoPago);
   const effectiveMethods = live ? data.methods : data.methods.filter((m) => m !== 'card_online');
-  const on = (m: PayMethod) => effectiveMethods.includes(m);
+  const on = (m: MethodId) => effectiveMethods.includes(m);
   // a split only means something while the store both delivers and hands over at the counter
   const split = data.modes.delivery && data.modes.pickup;
-  const takes = (mode: HandoverMode, methods: PayMethod[]) =>
+  const takes = (mode: HandoverMode, methods: MethodId[]) =>
     methods.filter((x) => !data.methodsOff[mode].includes(x));
-  // off everywhere would leave a mode with no way to pay: Core refuses it, so the toggle waits
-  const lastFor = (m: PayMethod) =>
+  // each mode keeps a built-in method (a storefront on an older Kernel offers only those): Core
+  // refuses the last one off, so its toggle waits. The store's own never count.
+  const builtIn = (ms: MethodId[]) => ms.filter((x) => !isOwnMethod(x));
+  const lastFor = (m: MethodId) =>
+    !isOwnMethod(m) &&
     (['delivery', 'pickup'] as const).some(
       (mode) =>
-        takes(
-          mode,
-          effectiveMethods.filter((x) => x !== m),
+        builtIn(
+          takes(
+            mode,
+            effectiveMethods.filter((x) => x !== m),
+          ),
         ).length === 0,
     );
   // turning `m` off for `mode` would leave encomendas (or their sinal) unpayable there: Core
   // refuses it, so the chip stays on and says why (the same rule as encomendaConflict in Core)
   const enc = data.encomendas;
-  const lockFor = (m: PayMethod, mode: HandoverMode): string | null => {
+  const names = Object.fromEntries(data.custom.map((o) => [o.id, o.label]));
+  const lockFor = (m: MethodId, mode: HandoverMode): string | null => {
     const after = takes(
       mode,
       effectiveMethods.filter((x) => x !== m),
@@ -412,7 +426,7 @@ function Methods({ data, canEdit }: { data: PaymentsData; canEdit: boolean }) {
     const lost = (ms: string[]) =>
       ms.some((x) => (effectiveMethods as string[]).includes(x)) &&
       !ms.some((x) => (after as string[]).includes(x));
-    if (lost(enc.methods)) return encomendaConflictText(mode, 'encomenda', enc.methods);
+    if (lost(enc.methods)) return encomendaConflictText(mode, 'encomenda', enc.methods, names);
     if (enc.sinal && effectiveMethods.includes('pix') && lost(['pix']))
       return encomendaConflictText(mode, 'sinal', ['pix']);
     return null;
@@ -430,55 +444,124 @@ function Methods({ data, canEdit }: { data: PaymentsData; canEdit: boolean }) {
     }
     return METHOD[m].hint;
   };
+  const rows: {
+    id: MethodId;
+    label: string;
+    Icon: typeof PixLogo;
+    hint: string;
+    locked: boolean;
+    own?: OwnPayMethod;
+  }[] = [
+    ...(Object.keys(METHOD) as PayMethod[]).map((m) => ({
+      id: m,
+      label: METHOD[m].label,
+      Icon: METHOD[m].Icon,
+      hint: hint(m),
+      locked: m === 'card_online' && !live,
+    })),
+    ...data.custom.map((o) => ({
+      id: o.id,
+      label: o.label,
+      Icon: Coins,
+      hint: o.instructions ?? 'Na entrega ou retirada. Você confere quando receber.',
+      locked: false,
+      own: o,
+    })),
+  ];
+  const room = data.custom.length < data.customBounds.max;
   return (
-    <Card className="divide-y divide-line px-4">
-      {(Object.keys(METHOD) as PayMethod[]).map((m) => {
-        const M = METHOD[m];
-        const locked = m === 'card_online' && !live;
-        return (
-          <div key={m} className="flex items-start gap-3 py-2">
-            <M.Icon
+    <>
+      <Card className="divide-y divide-line px-4">
+        {rows.map((r) => (
+          <div key={r.id} className="flex items-start gap-3 py-2">
+            <r.Icon
               weight="duotone"
-              className={cn('mt-3.5 size-7 shrink-0', locked && 'text-faint')}
+              className={cn('mt-3.5 size-7 shrink-0', r.locked && 'text-faint')}
             />
             <div className="min-w-0 flex-1">
               <Toggle
-                checked={on(m)}
+                checked={on(r.id)}
                 disabled={
-                  !canEdit || save.isPending || saveOff.isPending || locked || (on(m) && lastFor(m))
+                  !canEdit ||
+                  save.isPending ||
+                  saveOff.isPending ||
+                  r.locked ||
+                  (on(r.id) && lastFor(r.id))
                 }
                 onChange={(v) =>
                   save.mutate(
-                    v ? [...effectiveMethods, m] : effectiveMethods.filter((x) => x !== m),
+                    v ? [...effectiveMethods, r.id] : effectiveMethods.filter((x) => x !== r.id),
                   )
                 }
-                label={M.label}
-                description={hint(m)}
+                label={r.label}
+                description={r.hint}
               />
-              {on(m) && split ? (
+              {on(r.id) && split ? (
                 <ModesLine
-                  label={M.label}
-                  takes={(mode) => !data.methodsOff[mode].includes(m)}
-                  last={(mode) => takes(mode, effectiveMethods).length === 1}
-                  lock={(mode) => lockFor(m, mode)}
+                  label={r.label}
+                  takes={(mode) => !data.methodsOff[mode].includes(r.id)}
+                  last={(mode) =>
+                    !isOwnMethod(r.id) && builtIn(takes(mode, effectiveMethods)).length === 1
+                  }
+                  lock={(mode) => lockFor(r.id, mode)}
                   canEdit={canEdit && !save.isPending && !saveOff.isPending}
                   onToggle={(mode) => {
                     const off = data.methodsOff[mode];
                     saveOff.mutate({
                       ...data.methodsOff,
-                      [mode]: off.includes(m) ? off.filter((x) => x !== m) : [...off, m],
+                      [mode]: off.includes(r.id) ? off.filter((x) => x !== r.id) : [...off, r.id],
                     });
                   }}
                 />
               ) : null}
-              {on(m) ? (
-                <AdjustmentLine method={m} label={M.label} data={data} canEdit={canEdit} />
+              {on(r.id) || (r.own && canEdit) ? (
+                <div className="flex flex-wrap items-start gap-x-2">
+                  {on(r.id) ? (
+                    <AdjustmentLine method={r.id} label={r.label} data={data} canEdit={canEdit} />
+                  ) : null}
+                  {r.own && canEdit ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditing(r.own!)}
+                      aria-label={`Editar ${r.label}`}
+                      className="t-caption -ml-2 -mt-1 mb-2 inline-flex min-h-10 items-center gap-1 rounded-full px-2 font-semibold text-muted hover:bg-hover hover:text-ink"
+                    >
+                      <PencilSimple weight="bold" className="size-3.5" aria-hidden />
+                      editar
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           </div>
-        );
-      })}
-    </Card>
+        ))}
+        {canEdit && room ? (
+          <button
+            type="button"
+            onClick={() => setEditing('new')}
+            className="press -mx-4 flex w-[calc(100%+2rem)] items-center gap-3 px-4 py-4 text-left hover:bg-hover"
+          >
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-sunken text-ink">
+              <Plus weight="bold" className="size-4" aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">Adicionar forma de pagamento</span>
+              <span className="t-caption block text-muted">
+                Uma moeda social da cidade, um vale da região
+              </span>
+            </span>
+          </button>
+        ) : null}
+      </Card>
+      {canEdit ? (
+        <OwnMethodSheet
+          open={editing !== null}
+          onOpenChange={(v) => !v && setEditing(null)}
+          method={editing === 'new' ? null : editing}
+          data={data}
+        />
+      ) : null}
+    </>
   );
 }
 

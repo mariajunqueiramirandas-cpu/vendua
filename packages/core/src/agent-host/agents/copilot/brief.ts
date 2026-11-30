@@ -1,6 +1,7 @@
 import type { Sql } from '../../../platform/db.ts';
 import { tenantPlan, type PlanFeature } from '../../../modules/billing/plans.ts';
 import { upcomingSpecialDays } from '../../../modules/store.ts';
+import { customMethod, offeredMethods } from '../../../modules/payment-adjustments.ts';
 import { storeOrigin } from '../../../platform/store-origin.ts';
 import { loadAgent } from '../../../vendedor/settings.ts';
 import { setupChecklist } from '../../../admin/routes-onboarding.ts';
@@ -146,7 +147,8 @@ export async function storeBrief(tx: Sql, tenantId: string, now: Date): Promise<
     },
     pickup: !!s.pickup_enabled,
     preordersWhileClosed: s.preorders_while_closed ?? true,
-    payments: s.payment_methods ?? ['pix'],
+    // a store's own method (0160) by its name
+    payments: offeredMethods(s).map((m) => customMethod(s, m)?.label ?? m),
     mercadoPago: mp?.status ?? null,
     pixKey: !!s.pix_key,
     whatsapp: counts!.wa,

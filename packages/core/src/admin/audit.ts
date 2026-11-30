@@ -1,5 +1,6 @@
 import type { Sql } from '../platform/db.ts';
 import type { Merchant } from './context.ts';
+import { isCustomMethodId } from '../modules/payment-adjustments.ts';
 
 /** One row per admin mutation, in the mutation's own tx — no change lands unrecorded. */
 export async function audit(
@@ -236,6 +237,8 @@ function show(key: string, v: unknown, tz: string, kind?: unknown): string | nul
   if (typeof v === 'string') {
     const word = WORD[key]?.[v];
     if (word) return word;
+    // a store's own payment method (0160): its id is no word; the name lives in Pagamentos
+    if (isCustomMethodId(v)) return 'forma própria';
     if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) && Number.isFinite(Date.parse(v)))
       return WHEN(tz).format(new Date(v));
     if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v.split('-').reverse().join('/');

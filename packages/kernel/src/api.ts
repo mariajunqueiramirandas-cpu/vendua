@@ -74,6 +74,14 @@ export interface StoreProfile {
   /** Kernel 1.12 — discount/surcharge per offered method (only methods that have one), for
    *  labels; Core computes the cents (`CartTotals.paymentAdjustmentCents`) */
   paymentAdjustments?: Record<string, PaymentAdjustment>;
+  /** Kernel 1.33 — the store's own methods it takes (a city's social currency, a local voucher):
+   *  paid on delivery or at the counter, confirmed by the store. `paymentMethods` names each by
+   *  its `id`; `instructions` is the store's line for the shopper (null = none). */
+  customPaymentMethods?: {
+    id: `custom_${string}`;
+    label: string;
+    instructions: string | null;
+  }[];
   /** Kernel 1.14 — the store's canonical origin (`https://host`, no trailing slash), for
    *  share links, QR codes and JSON-LD */
   publicUrl?: string;
@@ -628,9 +636,17 @@ export interface CheckoutInput {
   /** Kernel 1.22 — `{ mode: 'dine_in', table: <the QR's token> }`: an order at a table */
   delivery: { mode: 'pickup' | 'delivery' | 'dine_in'; table?: string } & DeliveryAddress;
   /** Kernel 1.7 adds 'card_online' (Mercado Pago's hosted checkout), 1.11 'meal_voucher',
-   *  1.22 'tab' (at a table: paid with the table's comanda) */
+   *  1.22 'tab' (at a table: paid with the table's comanda), 1.33 a store's own method by its id
+   *  (`StoreProfile.customPaymentMethods`) */
   payment: {
-    method: 'pix' | 'card_online' | 'card_on_delivery' | 'cash' | 'meal_voucher' | 'tab';
+    method:
+      | 'pix'
+      | 'card_online'
+      | 'card_on_delivery'
+      | 'cash'
+      | 'meal_voucher'
+      | 'tab'
+      | `custom_${string}`;
     /** Kernel 1.17 — cash only: the note the shopper pays with ("troco para R$ 100,00"),
      *  integer cents. Core answers `INVALID_CHANGE` (`details.minCents`) below the total. */
     changeForCents?: number;
@@ -781,6 +797,9 @@ export interface Order {
   };
   payment: {
     method: string;
+    /** Kernel 1.33 — a store's own method: its name when the order was placed (it may be renamed
+     *  or deleted since); absent for the built-in ones */
+    label?: string;
     /** pending | paid | failed | expired | refunded | partially_refunded | charged_back | in_mediation */
     status: string;
     /** 'sandbox' (offline methods) | 'mercadopago' | 'fake' — branch on `online`, not on this */

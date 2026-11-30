@@ -15,7 +15,13 @@ import { Button } from '../../ui/Button.tsx';
 import { Card } from '../../ui/Card.tsx';
 import { cn } from '../../ui/cn.ts';
 import { Notice } from '../../ui/Notice.tsx';
-import { attemptMeta, PAY_LABEL, PDV_METHOD_LABEL, REVIEW } from '../../ui/PaymentChip.tsx';
+import {
+  attemptMeta,
+  PAY_LABEL,
+  payLabel,
+  PDV_METHOD_LABEL,
+  REVIEW,
+} from '../../ui/PaymentChip.tsx';
 import { Bone } from '../../ui/skeletons.tsx';
 import { paymentTotals, refundable } from './payment-totals.ts';
 import { useMarkPaid } from './actions.ts';
@@ -47,7 +53,7 @@ function methodLabel(o: Order) {
     }`;
   if (o.payment.method === 'pix')
     return o.payment.online ? 'Pix pelo Mercado Pago' : 'Pix na chave da loja';
-  return PAY_LABEL[o.payment.method] ?? o.payment.method;
+  return payLabel(o.payment);
 }
 
 const VIA: Record<NonNullable<OrderSinal['depositVia']>, string> = {

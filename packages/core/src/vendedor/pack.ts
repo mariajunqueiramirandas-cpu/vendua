@@ -4,7 +4,9 @@ import { distancePricingOf, loadZoneRows, storeCoords } from '../modules/cart.ts
 import {
   offeredMethods,
   adjustmentFor,
+  customMethod,
   methodsForMode,
+  type MethodId,
   type PaymentMethod,
 } from '../modules/payment-adjustments.ts';
 import { ordersByPhone } from '../modules/customer.ts';
@@ -64,7 +66,7 @@ export interface StorePack {
   freeDeliveryOver: string | null;
   /** `only`: the store takes it for that mode alone (0133) */
   payments: {
-    id: PaymentMethod;
+    id: MethodId;
     label: string;
     note: string | null;
     only: 'delivery' | 'pickup' | null;
@@ -168,7 +170,7 @@ export async function buildPack(tx: Sql, tenantId: string, now: Date): Promise<S
   }
 
   const online = (await onlineOffer(tx, tenantId, vendedorDeps().provider)).online;
-  const methods = offeredMethods(settings) as PaymentMethod[];
+  const methods = offeredMethods(settings) as MethodId[];
   const knowledge = await liveRules(tx, tenantId);
   const minOrder = settings?.min_order_cents ? brl(settings.min_order_cents) : null;
   const pickupMin = pickupMinOrderCents(settings);
@@ -240,8 +242,12 @@ export async function buildPack(tx: Sql, tenantId: string, now: Date): Promise<S
       .filter((m) => m !== 'card_online' || online)
       .map((m) => ({
         id: m,
-        label: PAYMENT_LABEL[m],
-        note: adjustmentNote(adjustmentFor(settings, m)),
+        // a store's own method (0160) by its name, its line for the shopper beside any discount
+        label: customMethod(settings, m)?.label ?? PAYMENT_LABEL[m as PaymentMethod] ?? m,
+        note:
+          [adjustmentNote(adjustmentFor(settings, m)), customMethod(settings, m)?.instructions]
+            .filter(Boolean)
+            .join('; ') || null,
         only: !byMode.pickup.includes(m)
           ? ('delivery' as const)
           : !byMode.delivery.includes(m)
@@ -329,7 +335,8 @@ export async function customerCard(
       state: string;
       placed_at: Date;
     }[]
-  >`select customer, delivery, payment ->> 'method' as method, state, placed_at from orders
+  >`select customer, delivery, coalesce(payment ->> 'label', payment ->> 'method') as method,
+           state, placed_at from orders
     where tenant_id = ${tenantId} and customer_phone = any(${phoneKeys(phone)})
     order by placed_at desc limit 30`;
   const baskets = new Map<string, number>();
@@ -344,7 +351,8 @@ export async function customerCard(
     [...baskets.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   const pays = new Map<string, number>();
   for (const r of rows) if (r.method) pays.set(r.method, (pays.get(r.method) ?? 0) + 1);
-  const pay = [...pays.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] as PaymentMethod | undefined;
+  // a store's own method comes back by its name (payment.label)
+  const pay = [...pays.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
   const addresses = savedAddresses(rows).map(({ label, hasPin }) => ({ label, hasPin }));
   const last = orders[0]!;
   return {
@@ -361,7 +369,7 @@ export async function customerCard(
     },
     usual,
     addresses,
-    preferredPayment: pay ? PAYMENT_LABEL[pay] : null,
+    preferredPayment: pay ? (PAYMENT_LABEL[pay as PaymentMethod] ?? pay) : null,
     cancelledRecently: rows.filter(
       (r) => r.state === 'cancelled' && r.placed_at.getTime() > Date.now() - 30 * 86400_000,
     ).length,

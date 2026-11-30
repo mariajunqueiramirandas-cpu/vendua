@@ -168,6 +168,9 @@ export interface StoreSettingsRow {
   pickup_min_order_cents?: number | null;
   /** migration 0067: { method: { percentBps?, fixedCents? } } — read via payment-adjustments.ts */
   payment_adjustments?: unknown;
+  /** migration 0160: the store's own methods [{ id, label, instructions }] — read via
+   *  readCustomMethods (payment-adjustments.ts) */
+  custom_payment_methods?: unknown;
   // Phase 3 (migration 0054)
   billing_hold?: boolean;
   pickup_address?: string | null;

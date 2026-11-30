@@ -3,6 +3,19 @@
 Semver, per docs/architecture/11-backward-compatibility.md: minors and patches
 never need a storefront edit; a major only ships with a Contract major.
 
+## 1.33.0
+
+A store's own payment methods (a city's social currency, a local voucher) — additive, no
+storefront edit, no new runtime export.
+
+- `StoreProfile.customPaymentMethods` (`id` `custom_…`, `label`, `instructions`); the method
+  lists name each by its id. `PaymentMethod.id` and `CheckoutInput.payment.method` gain
+  `` `custom_${string}` ``.
+- The default checkout lists them after the built-in methods (`detail` = the store's
+  `instructions`, a wallet glyph); a saved draft keeps one until the store is read.
+- `Order.payment.label` (optional): its name when the order was placed. The order page and the
+  success screen read it before `PAYMENT_METHOD_LABEL`.
+
 ## 1.32.1
 
 Cards pay again — a fix, no storefront edit, no new export.

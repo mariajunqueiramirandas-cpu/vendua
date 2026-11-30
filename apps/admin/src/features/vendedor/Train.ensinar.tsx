@@ -58,7 +58,13 @@ export function ReadStep({
   eyebrow: string;
 }) {
   const pay = useQuery({ queryKey: qk.payments, queryFn: api.payments });
-  const methods = [...new Set((pay.data?.methods ?? []).map((m) => PAY_WORD[m]))];
+  const methods = [
+    ...new Set(
+      (pay.data?.methods ?? []).map(
+        (m) => pay.data?.custom?.find((o) => o.id === m)?.label ?? PAY_WORD[m as PayMethod],
+      ),
+    ),
+  ];
   return (
     <TrainFrame eyebrow={eyebrow} title="O que o Duá já sabe" next={onNext} back={back}>
       <Card className="space-y-3 p-4">

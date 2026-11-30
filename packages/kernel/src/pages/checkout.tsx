@@ -121,6 +121,8 @@ const savedPin = (a: { lat?: number; lng?: number } | undefined): LatLng | null 
 // order is placed.
 const DRAFT_KEY = 'vendua.checkoutDraft';
 const METHOD_IDS: readonly string[] = [...PAYMENT_METHOD_ORDER, 'tab'];
+const isOwnMethod = (v: unknown): v is `custom_${string}` =>
+  typeof v === 'string' && /^custom_[a-z0-9]{1,40}$/.test(v);
 
 interface SavedDraft {
   session: string;
@@ -162,7 +164,10 @@ function readDraft(session: string | null): SavedDraft | null {
         remember: v.remember !== false,
       },
       mode: d.mode === 'pickup' ? 'pickup' : 'delivery',
-      pay: (METHOD_IDS.includes(d.pay as string) ? d.pay : 'pix') as PaymentMethod['id'],
+      // a store's own method too (1.33): one it no longer takes falls back once the store is read
+      pay: (METHOD_IDS.includes(d.pay as string) || isOwnMethod(d.pay)
+        ? d.pay
+        : 'pix') as PaymentMethod['id'],
       notes: text(d.notes, NOTES_MAX),
       scheduledFor:
         typeof d.scheduledFor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.scheduledFor)
@@ -508,9 +513,19 @@ export function CheckoutPage() {
   const pixOnline = online?.pix === true;
   const cardOnline = online?.card !== false;
   const adjustments = store?.paymentAdjustments;
+  // Kernel 1.33: the store's own methods, after the built-in ones, by their names and lines
+  const own = store?.customPaymentMethods;
   const byStore = useMemo(
     () =>
-      METHODS.filter((m) => (accepted ? accepted.split(',') : LEGACY_METHODS).includes(m.id))
+      [
+        ...METHODS,
+        ...(own ?? []).map((m): PaymentMethod => ({
+          id: m.id,
+          label: m.label,
+          ...(m.instructions ? { detail: m.instructions } : {}),
+        })),
+      ]
+        .filter((m) => (accepted ? accepted.split(',') : LEGACY_METHODS).includes(m.id))
         .filter((m) => m.id !== 'card_online' || cardOnline)
         .map((m) =>
           m.id === 'pix' && pixOnline
@@ -521,7 +536,7 @@ export function CheckoutPage() {
           const adjustment = adjustments?.[m.id] && adjustmentLabel(adjustments[m.id]!, currency);
           return adjustment ? { ...m, adjustment } : m;
         }),
-    [accepted, cardOnline, pixOnline, adjustments, currency],
+    [accepted, own, cardOnline, pixOnline, adjustments, currency],
   );
   // at a table: "Pagar na mesa" (the comanda) and only the methods paid online right now
   const cardPaidOnline = online?.card === true;

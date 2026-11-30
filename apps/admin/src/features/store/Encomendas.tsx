@@ -10,7 +10,7 @@ import {
 } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import type { PayMethod, StoreView } from '../../lib/api.ts';
+import type { MethodId, PayMethod, StoreView } from '../../lib/api.ts';
 import { dateShort, isoDate, money } from '../../lib/format.ts';
 import { qk } from '../../lib/query.ts';
 import { can, useSession } from '../../lib/session.ts';
@@ -90,7 +90,14 @@ export function Encomendas({
                 multi
                 label="formas de pagamento das encomendas"
                 value={pre.paymentMethods}
-                options={PRE_METHODS.map((m) => ({ value: m, label: METHOD_LABEL[m] }))}
+                options={[
+                  ...PRE_METHODS.map((m) => ({ value: m as MethodId, label: METHOD_LABEL[m] })),
+                  // the store's own (a social currency): by its name
+                  ...(s.customPaymentMethods ?? []).map((o) => ({
+                    value: o.id as MethodId,
+                    label: o.label,
+                  })),
+                ]}
                 onChange={(m) => {
                   const has = pre.paymentMethods.includes(m);
                   if (has && pre.paymentMethods.length === 1) return;

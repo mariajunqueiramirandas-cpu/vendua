@@ -346,6 +346,49 @@ describe.skipIf(!OWNER_URL)('the Vendedor on Postgres', () => {
     }
   });
 
+  test("a store's own method (0160) is picked by its name and placed with it", async () => {
+    const tenantId = await store();
+    const id = 'custom_mumbuca001';
+    await sql`
+      update store_settings
+      set custom_payment_methods = ${sql.json([{ id, label: 'Mumbuca', instructions: 'Pague pelo app' }])},
+          payment_methods = ${sql.json(['pix', 'cash', id])}
+      where tenant_id = ${tenantId}`;
+    const threadId = await thread(tenantId, '11933334444');
+    const { rt, adapter } = runtime([
+      tools(call('get_product', { product: 'pizza-calabresa' })),
+      tools(
+        call('cart_edit', {
+          ops: [{ op: 'add', product: 'pizza-calabresa', options: [{ id: 'm1' }] }],
+        }),
+        call('set_fulfillment', { mode: 'pickup' }),
+        call('set_payment', { method: 'bitcoin' }),
+        call('set_payment', { method: 'mumbuca' }),
+        call('set_customer', { name: 'Ana' }),
+      ),
+      tools(call('send_summary')),
+      reply('Posso confirmar?'),
+      tools(call('place_order')),
+      reply('Pedido {{pedido.numero}} feito!'),
+    ]);
+    await inbound(tenantId, threadId, 'uma calabresa com catupiry pra retirar, pago com mumbuca');
+    await settle(rt, tenantId);
+    const prompt = JSON.stringify(adapter.requests[0]);
+    expect(prompt).toContain('Mumbuca');
+    const results = JSON.stringify(
+      adapter.requests.flatMap((r) => r.messages.filter((m) => m.role === 'tool')),
+    );
+    expect(results).toContain('A loja não aceita essa forma. Aceita: Pix, dinheiro, Mumbuca');
+    expect(results).toContain('Pagamento: Mumbuca');
+    const said = await shopperMessages(threadId);
+    expect(said.map((m) => m.body ?? '').join('\n')).toContain('Pagamento: Mumbuca');
+    await inbound(tenantId, threadId, 'sim');
+    await settle(rt, tenantId);
+    const [o] = await sql<{ payment: { method: string; label: string } }[]>`
+      select payment from orders where tenant_id = ${tenantId}`;
+    expect(o!.payment).toMatchObject({ method: id, label: 'Mumbuca' });
+  });
+
   test('no plain yes after the card: no order, the model is told to ask', async () => {
     const tenantId = await store();
     const threadId = await thread(tenantId, '11911112222');

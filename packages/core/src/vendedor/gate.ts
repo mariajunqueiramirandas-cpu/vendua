@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { CartView } from '../modules/cart.ts';
-import type { PaymentMethod } from '../modules/payment-adjustments.ts';
+import type { MethodId } from '../modules/payment-adjustments.ts';
 
 // The confirmation gate's pure parts (sales-agent.md §4.7): the hash a summary card binds to,
 // and the deterministic reading of the shopper's answer. An order exists only after a yes to the
@@ -9,7 +9,7 @@ import type { PaymentMethod } from '../modules/payment-adjustments.ts';
 export interface CheckoutDraft {
   name?: string;
   phone?: string;
-  payment?: { method: PaymentMethod; changeForCents?: number | null };
+  payment?: { method: MethodId; changeForCents?: number | null };
   scheduledFor?: string | null;
   notes?: string | null;
 }

@@ -49,7 +49,9 @@ export function summaryCard(
   id: string,
   cart: CartView,
   o: {
-    paymentMethod: PaymentMethod | null;
+    paymentMethod: string | null;
+    /** a store's own method (0160): its name, which PAYMENT_LABEL doesn't know */
+    paymentLabel?: string | null;
     changeForCents: number | null;
     scheduledFor: string | null;
     unusual: string[];
@@ -80,7 +82,9 @@ export function summaryCard(
     mode: d?.mode === 'delivery' ? 'delivery' : 'pickup',
     address,
     eta,
-    payment: o.paymentMethod ? PAYMENT_LABEL[o.paymentMethod] : null,
+    payment:
+      o.paymentLabel ??
+      (o.paymentMethod ? (PAYMENT_LABEL[o.paymentMethod as PaymentMethod] ?? null) : null),
     changeForCents: o.changeForCents,
     scheduledFor: o.scheduledFor,
     unusual: o.unusual,

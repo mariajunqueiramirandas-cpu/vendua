@@ -3,6 +3,7 @@ import { deliveryWindow, freioConfig, queueTx, readyInMinutes } from '../modules
 import { loadSettings } from './routes-store.ts';
 import { enqueueOrderMessageTx, enqueueSinalPaidTx } from '../store-whatsapp/messages.ts';
 import { sinalOf, sinalPaid, type OrderSinal } from '../modules/sinal.ts';
+import { isCustomMethodId } from '../modules/payment-adjustments.ts';
 import type { Context } from 'hono';
 import { withTenant, type Sql } from '../platform/db.ts';
 import { HttpError, bodyJson, uuidParam } from '../platform/http.ts';
@@ -90,6 +91,8 @@ export interface OrderListRow {
   mode: DeliveryMode;
   neighborhood: string | null;
   paymentMethod: string;
+  /** the store's own method (0160): its name when the order was placed */
+  paymentLabel: string | null;
   paymentStatus: string;
   itemCount: number;
   scheduledFor: string | null;
@@ -102,7 +105,8 @@ export function orderListColumns(tx: Sql) {
     o.id, o.number, o.state, o.customer ->> 'name' as name, o.customer_phone as phone,
     o.total_cents as "totalCents", o.placed_at as "placedAt", o.delivery ->> 'mode' as mode,
     o.delivery ->> 'neighborhood' as neighborhood,
-    o.payment ->> 'method' as "paymentMethod", o.payment ->> 'status' as "paymentStatus",
+    o.payment ->> 'method' as "paymentMethod", o.payment ->> 'label' as "paymentLabel",
+    o.payment ->> 'status' as "paymentStatus",
     (select coalesce(sum(qty), 0)::int from order_items i where i.order_id = o.id) as "itemCount",
     o.scheduled_for::text as "scheduledFor", o.delivery_vehicle as "deliveryVehicle"
   `;
@@ -624,7 +628,10 @@ export function mountOrders(d: AdminDeps) {
           throw new HttpError(400, 'BAD_REQUEST', `unknown ${name}`);
         return v as T;
       };
-      const method = filter('method', METHODS);
+      // a store's own method (0160) by its id, even one it deleted: its orders keep the id
+      const method = isCustomMethodId(c.req.query('method'))
+        ? c.req.query('method')
+        : filter('method', METHODS);
       const mode = filter('mode', MODES);
       const unpaid = ['1', 'true'].includes(filter('unpaid', ['1', 'true', '0', 'false']) ?? '');
       const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 40) || 40));

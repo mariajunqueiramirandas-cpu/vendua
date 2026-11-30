@@ -10,7 +10,6 @@ import {
 import { importLines, orderLines } from '../../../modules/cart-share.ts';
 import { getProductById } from '../../../modules/catalog.ts';
 import { normalizeCep } from '../../../modules/geo.ts';
-import { isPaymentMethod, type PaymentMethod } from '../../../modules/payment-adjustments.ts';
 import type { Sql } from '../../../platform/db.ts';
 import { brl } from '../../../vendedor/cards.ts';
 import { fold } from '../../../vendedor/knowledge.ts';
@@ -354,21 +353,24 @@ export const setPaymentTool = defineTool<
 >({
   name: 'set_payment',
   description:
-    'Forma de pagamento: pix, card_online (link do cartão), card_on_delivery, cash (dinheiro; troco em centavos: "troco para 100" = 10000) ou meal_voucher. Só as que a loja aceita.',
+    'Forma de pagamento: pix, card_online (link do cartão), card_on_delivery, cash (dinheiro; troco em centavos: "troco para 100" = 10000), meal_voucher, ou uma forma própria da loja pelo nome dela na lista de pagamento (ex.: uma moeda social da cidade). Só as que a loja aceita.',
   effect: 'write',
   input: s.object({
-    method: s.enum(['pix', 'card_online', 'card_on_delivery', 'cash', 'meal_voucher']),
+    method: s.string({ max: 60 }),
     change_for_cents: s.int({ min: 0, max: 1_000_000 }).optional(),
   }),
   run: async (ctx: Ctx, input) => {
     const t = await thread(ctx, { forUpdate: true });
-    if (!isPaymentMethod(input.method)) throw new ToolError('Forma de pagamento desconhecida.');
-    const method = input.method as PaymentMethod;
     const p = pack(ctx);
-    if (!p.payments.some((m) => m.id === method))
+    // an id, or the name the pack lists (a store's own method has no id the model knows)
+    const chosen =
+      p.payments.find((m) => m.id === input.method) ??
+      p.payments.find((m) => fold(m.label) === fold(input.method));
+    if (!chosen)
       throw new ToolError(
         `A loja não aceita essa forma. Aceita: ${p.payments.map((m) => m.label).join(', ')}.`,
       );
+    const method = chosen.id;
     const cart = await viewCart(ctx, t);
     const only = p.payments.find((m) => m.id === method)!.only;
     const mode = cart?.delivery?.mode;

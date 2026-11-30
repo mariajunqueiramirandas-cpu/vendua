@@ -170,6 +170,7 @@ export function messageOf(err: unknown): string {
         d.mode === 'pickup' ? 'pickup' : 'delivery',
         d.need === 'sinal' ? 'sinal' : 'encomenda',
         Array.isArray(d.methods) ? (d.methods as string[]) : ['pix'],
+        d.labels && typeof d.labels === 'object' ? (d.labels as Record<string, string>) : {},
       );
     }
     return FRIENDLY[err.code] ?? 'Não deu certo. Confira os dados e tente de novo.';
@@ -190,11 +191,13 @@ export function encomendaConflictText(
   mode: 'delivery' | 'pickup',
   need: 'encomenda' | 'sinal',
   methods: string[],
+  /** the store's own methods by name (0160) */
+  names: Record<string, string> = {},
 ): string {
   const where = mode === 'pickup' ? 'na retirada' : 'na entrega';
   if (need === 'sinal')
     return `O sinal das encomendas é por Pix, então o Pix fica ${where}. Para tirar, desligue o sinal em Loja › Encomendas.`;
-  const list = methods.map((m) => METHOD_WORD[m] ?? m);
+  const list = methods.map((m) => names[m] ?? METHOD_WORD[m] ?? m);
   if (list.length === 1)
     return `As encomendas só aceitam ${list[0]}, então ${list[0]} fica ${where}. Para mudar, ajuste as formas das encomendas em Loja › Encomendas.`;
   const words = `${list.slice(0, -1).join(', ')} ou ${list[list.length - 1]}`;
@@ -202,6 +205,11 @@ export function encomendaConflictText(
 }
 
 const FRIENDLY: Record<string, string> = {
+  PAYMENT_METHOD_EXISTS: 'A loja já tem uma forma de pagamento com esse nome.',
+  TOO_MANY_PAYMENT_METHODS: 'A loja pode ter até 6 formas de pagamento próprias.',
+  PAYMENT_METHOD_IN_USE:
+    'As encomendas só aceitam essa forma. Escolha outra em Loja › Encomendas antes de apagar.',
+  PAYMENT_METHOD_NOT_FOUND: 'Essa forma de pagamento já foi apagada.',
   PAYMENT_LOCKED:
     'O pagamento já está em processamento. Atualize o pedido antes de tentar de novo.',
   CAIXA_CLOSED: 'O caixa fechou. Abra um caixa para receber.',

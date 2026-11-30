@@ -270,11 +270,7 @@ import { createPaymentProvider, type PaymentProvider } from './modules/payments/
 import { storePaymentsPublic } from './modules/payments/store-payments.ts';
 import { isOnline, loadConnection } from './modules/payments/connections.ts';
 import { StoreReadCache } from './platform/read-cache.ts';
-import {
-  DEFAULT_PAYMENT_METHODS,
-  isPaymentMethod,
-  readPaymentAdjustments,
-} from './modules/payment-adjustments.ts';
+import { isMethodId } from './modules/payment-adjustments.ts';
 import { mountControlBilling } from './modules/control-billing.ts';
 import { mountAgentRuntimeControl } from './agent-host/control-routes.ts';
 import { mountAgentRuntimeAi } from './agent-host/control-ai.ts';
@@ -424,7 +420,7 @@ function lineQty(v: unknown): number {
 function paymentMethodParam(v: unknown): string | null {
   // 'tab' (paid at the table, ADR 0036) has no discount or surcharge to preview
   if (v === undefined || v === null || v === '' || v === 'tab') return null;
-  if (!isPaymentMethod(v))
+  if (!isMethodId(v))
     throw new HttpError(422, 'INVALID_PAYMENT', 'paymentMethod is not a payment method', {
       field: 'paymentMethod',
     });
@@ -799,13 +795,7 @@ export function createApp({
               settings,
               // orders from the tables' QR codes (ADR 0036)
               dineIn: pdvPlan && (settings?.pdv_qr_orders ?? true),
-              online: storePaymentsPublic(
-                conn,
-                provider,
-                settings?.payment_methods ?? DEFAULT_PAYMENT_METHODS,
-                readPaymentAdjustments(settings?.payment_adjustments),
-                settings?.payment_methods_off,
-              ),
+              online: storePaymentsPublic(conn, provider, settings),
               // online payments switch off by themselves when the token expires
               onlineUntil: isOnline(conn, provider) ? new Date(conn!.expires_at).getTime() : null,
               publicUrl,

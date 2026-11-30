@@ -232,7 +232,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('admin: Core-derived fields (db)
       order by cents desc, method
     `;
     expect(methods.length).toBeGreaterThan(1);
-    expect(r.body.last30ByMethod).toEqual(methods.map((m) => ({ ...m })));
+    expect(r.body.last30ByMethod).toEqual(methods.map((m) => ({ ...m, label: null })));
     expect(r.body.last30Orders).toBe(methods.reduce((a, m) => a + m.orders, 0));
   });
 

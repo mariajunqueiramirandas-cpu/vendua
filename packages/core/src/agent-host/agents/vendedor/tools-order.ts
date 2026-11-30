@@ -243,6 +243,8 @@ export const sendSummaryTool = defineTool<Record<string, never>, Sql>({
     ctx.card(
       summaryCard(id, cart, {
         paymentMethod: t.checkout.payment?.method ?? null,
+        paymentLabel:
+          pack(ctx).payments.find((m) => m.id === t.checkout.payment?.method)?.label ?? null,
         changeForCents: t.checkout.payment?.changeForCents ?? null,
         scheduledFor: t.checkout.scheduledFor ?? null,
         unusual: unusual.reasons,
@@ -612,7 +614,7 @@ export const orderStatusTool = defineTool<{ number?: number | undefined }, Sql>(
         number: number;
         state: string;
         total_cents: number;
-        payment: { method: string; status: string };
+        payment: { method: string; label?: string; status: string };
         delivery: { promisedTo?: string | null };
         placed_at: Date;
       }[]
@@ -647,7 +649,8 @@ export const orderStatusTool = defineTool<{ number?: number | undefined }, Sql>(
         number: o.number,
         state: o.state,
         totalCents: o.total_cents,
-        payment: PAYMENT_LABEL[o.payment.method as keyof typeof PAYMENT_LABEL] ?? null,
+        payment:
+          o.payment.label ?? PAYMENT_LABEL[o.payment.method as keyof typeof PAYMENT_LABEL] ?? null,
         paymentUrl: null,
       }),
     );

@@ -1,5 +1,6 @@
 import type { AdminProductRow } from '../../../admin/routes-catalog.ts';
 import { planHas } from '../../../modules/billing/plans.ts';
+import { customMethod, offeredMethods } from '../../../modules/payment-adjustments.ts';
 import { addDays, localDateOf, type LocalDate } from '../../../platform/tz.ts';
 import { loadAgent } from '../../../vendedor/settings.ts';
 import { adminRead, type Ctx, type Who } from './shared.ts';
@@ -260,8 +261,14 @@ export async function siteDossier(ctx: Ctx, w: Who): Promise<string> {
   const report = await adminRead<Report>(ctx, w, 'reports', {
     query: { from: iso(addDays(today, -89)), to: iso(today) },
   });
-  const [s] = await ctx.tx<{ payment_methods: string[] | null }[]>`
-    select payment_methods from store_settings where tenant_id = ${ctx.tenantId}`;
+  const [s] = await ctx.tx<{ payment_methods: string[] | null; custom_payment_methods: unknown }[]>`
+    select payment_methods, custom_payment_methods from store_settings where tenant_id = ${ctx.tenantId}`;
+  // a store's own method (0160) by its name
+  const methods = s
+    ? offeredMethods({ ...s, payment_methods: s.payment_methods ?? ['pix'] }).map(
+        (m) => customMethod(s, m)?.label ?? m,
+      )
+    : ['pix'];
   const marketing = await adminRead<Marketing>(ctx, w, 'marketing').catch(() => null);
   let tone: string | null = null;
   let knowledge: Knowledge | null = null;
@@ -280,7 +287,7 @@ export async function siteDossier(ctx: Ctx, w: Who): Promise<string> {
     ...looks(appearance, forSale),
     ...catalog(categories),
     ...sales(report),
-    ...selling(store, s?.payment_methods ?? ['pix'], marketing),
+    ...selling(store, methods, marketing),
     ...voice(tone, knowledge),
   ].join('\n');
 }

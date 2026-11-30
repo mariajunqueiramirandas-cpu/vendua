@@ -75,6 +75,16 @@ shopper → Kernel-owned checkout → Core /checkout/v1 →
   screen for the rest of the session (it could read the admin's cached data), and on a shopper's
   checkout and order page for an online Pix (order tokens in localStorage), as MercadoPago.js
   already did on card orders. That access comes with the SDK the user asked for (2026-10-03).
+- A store's own methods (0160, Kernel 1.33): a city's social currency (Mumbuca, Arariboia…) or a
+  local voucher, added by the owner in Loja › Formas de pagamento (`/admin/v1/payments/custom`,
+  at most 6). Each is `store_settings.custom_payment_methods[]` (`id` `custom_<10>`, `label`,
+  `instructions`) and the method lists name it by id, like a built-in one: it toggles, splits by
+  mode, takes a discount or surcharge and may be an encomenda's method. It is offline, like cash
+  (`provider: 'sandbox'`, the store confirms), at par with the real — no exchange rate. The
+  order keeps its name in `payment.label` (it may be renamed or deleted later) and the store's
+  line in `payment.instructions`. Delivery and pickup each keep a built-in method, so a
+  storefront on a Kernel before 1.33 (which never lists them) always has one to offer. The PDV
+  doesn't take them yet.
 
 ## Merchant connection (OAuth)
 

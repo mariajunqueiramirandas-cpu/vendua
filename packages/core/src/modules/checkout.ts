@@ -13,7 +13,7 @@ import {
   type RouteQuote,
   type ZoneLike,
 } from './geo.ts';
-import { isPaymentMethod, methodsForMode, type PaymentMethod } from './payment-adjustments.ts';
+import { isMethodId, methodsForMode, type MethodId } from './payment-adjustments.ts';
 import { pickupMinOrderCents, type DerivedStatus, type StoreSettingsRow } from './store.ts';
 
 export interface CheckoutInput {
@@ -37,7 +37,7 @@ export interface CheckoutInput {
   /** card_online: Mercado Pago's hosted checkout — offered only while the store is connected */
   /** changeForCents: cash only — the note the shopper will pay with (≥ the total) */
   /** tab: dine_in only — paid at the table, on its comanda */
-  payment: { method: PaymentMethod | 'tab'; changeForCents?: number | null };
+  payment: { method: MethodId | 'tab'; changeForCents?: number | null };
   /** "Alguma observação?" */
   notes?: string;
   /** encomenda date, YYYY-MM-DD in the store's timezone */
@@ -336,11 +336,11 @@ export function validateCheckoutShape(input: unknown): asserts input is Checkout
       });
     }
   }
-  if (!atTable && !isPaymentMethod(i.payment?.method)) {
+  if (!atTable && !isMethodId(i.payment?.method)) {
     throw new HttpError(
       422,
       'INVALID_PAYMENT',
-      'payment.method must be pix, card_online, card_on_delivery, cash or meal_voucher',
+      "payment.method must be pix, card_online, card_on_delivery, cash, meal_voucher or one of the store's own (custom_…)",
       {
         field: 'payment.method',
       },
