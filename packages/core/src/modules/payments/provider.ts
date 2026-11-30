@@ -96,6 +96,8 @@ export interface CardCheckoutRequest {
   /** where the shopper lands after paying (success, failure and pending all return here) */
   backUrl: string;
   applicationFeeCents: number;
+  /** Omitted when retrying a hosted attempt created before installment limits. */
+  maxInstallments?: number;
   payerEmail?: string;
   /** who charged, on the card statement; the adapter fits it to the provider's format */
   statementDescriptor?: string;

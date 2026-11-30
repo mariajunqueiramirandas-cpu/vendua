@@ -385,6 +385,9 @@ payer: { email, identification }, deviceId }` (since 1.32.1 a `deviceId` that do
   into an iframe in the page; https only, a relative URL is Core's own) and `declined`
   (`reason`). `none` after a card answer = approved, or in review (`payment.status` `pending`,
   shown as `processing` until the live order settles it).
+- Kernel 1.35 sends `cardInstallments: true` with `{ card: 'form' }`. A `card` response can
+  include `maxInstallments` for the store (the Kernel uses 12 if absent). Core rejects a card
+  submission above the current limit with `INVALID_PAYMENT` and `details.maxInstallments`.
 - New type `DeclineReason`: `card_data`, `insufficient_funds`, `call_for_authorize`,
   `card_disabled`, `duplicated`, `high_risk`, `max_attempts`, `installments`, `challenge_failed`,
   `other` (an unknown one reads as `other`). A refusal shows why above a fresh form (tokens are

@@ -224,8 +224,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('delivery quotes (db)', () => {
     expect((await request(`/admin/v1/orders/${id}/delivery-quote`, { feeCents: 500 })).status).toBe(
       200,
     );
-    const form = await request(`${path}/pay`, { card: 'form' }, tracked);
-    expect(form.body.next).toMatchObject({ kind: 'card', amountCents: 2500 });
+    const form = await request(`${path}/pay`, { card: 'form', cardInstallments: true }, tracked);
+    expect(form.body.next).toMatchObject({ kind: 'card', amountCents: 2500, maxInstallments: 1 });
     expect(form.body.order.customer).toBeUndefined();
     const paid = await request(
       `${path}/card`,

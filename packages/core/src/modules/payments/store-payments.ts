@@ -44,6 +44,9 @@ const payLog = log.child({ mod: 'store-payments' });
 
 export const PIX_TTL_MIN = 30;
 export const CARD_TTL_MIN = 120;
+export const DEFAULT_CARD_MAX_INSTALLMENTS = 1;
+export const MAX_CARD_INSTALLMENTS = 12;
+const LEGACY_CARD_MAX_INSTALLMENTS = 12;
 /** an in-page card attempt whose create call never answered: another submit waits this long */
 const CARD_SUBMIT_GRACE_MS = 2 * 60_000;
 /** …and the job gives the attempt up after this, having looked it up at MP until then */
@@ -76,6 +79,7 @@ export interface PaymentRow {
   pix_copy_paste: string | null;
   pix_expires_at: Date | null;
   redirect_url: string | null;
+  card_max_installments?: number | null;
   attempt: number;
   approved_at: Date | null;
   created_at: Date;
@@ -99,7 +103,7 @@ export type DeclineReason =
 
 export type PayNext =
   | { kind: 'pix'; copyPaste: string; expiresAt: string | null }
-  /** Kernels before 1.19: MP's hosted checkout */
+  /** MP's hosted checkout, used when the storefront can't configure the in-page form */
   | { kind: 'redirect'; url: string }
   /** the Kernel mounts MP's card fields with this key; Core charges the order total */
   | {
@@ -107,6 +111,7 @@ export type PayNext =
       provider: ProviderName;
       publicKey: string;
       amountCents: number;
+      maxInstallments: number;
       declined: DeclineReason | null;
     }
   | { kind: 'challenge'; url: string; creq: string }
@@ -480,8 +485,10 @@ const PAYABLE = ['pending', 'failed', 'expired'];
 export interface PayCtx {
   publicOrigin: string;
   storeDomain: string;
-  /** Kernel 1.19+: a card order gets the in-page form, never a hosted checkout */
+  /** Kernel 1.19+: request the in-page card form */
   cardForm?: boolean;
+  /** The Kernel can configure the in-page form with the store's installment limit. */
+  cardInstallments?: boolean;
   /** MP_PUBLIC_KEY: the card fields' key for a store whose OAuth gave none */
   publicKey?: string;
   /** the page saw the bank's 3DS frame say COMPLETE: a still-pending challenge is MP catching up */
@@ -514,6 +521,13 @@ export async function preparePayment(
   throw new HttpError(503, 'PAYMENT_UNAVAILABLE', 'online payment is busy — try again', {
     reason: 'busy',
   });
+}
+
+async function storeCardMaxInstallments(tx: Sql, tenantId: string) {
+  const [settings] = await tx<Pick<StoreSettingsRow, 'card_max_installments'>[]>`
+    select card_max_installments from store_settings where tenant_id = ${tenantId}
+  `;
+  return settings?.card_max_installments ?? DEFAULT_CARD_MAX_INSTALLMENTS;
 }
 
 /**
@@ -702,8 +716,27 @@ async function planPayment(
         ? `${await storeOrigin(tx, tenant, ctx.storeDomain)}/pedido/${orderId}?pagamento=retorno`
         : null,
   });
-  if (method === 'card_online' && ctx.cardForm)
-    return cardFormPlan(tx, d, tenant.id, order, conn!, tok, latest, ctx, synced, now);
+  const maxInstallments =
+    method === 'card_online' ? await storeCardMaxInstallments(tx, tenant.id) : null;
+  // Older in-page forms always offer up to 12x. Use the hosted form when they can't show the limit.
+  if (
+    maxInstallments !== null &&
+    ctx.cardForm &&
+    (ctx.cardInstallments || maxInstallments === LEGACY_CARD_MAX_INSTALLMENTS)
+  )
+    return cardFormPlan(
+      tx,
+      d,
+      tenant.id,
+      order,
+      conn!,
+      tok,
+      latest,
+      ctx,
+      synced,
+      now,
+      maxInstallments,
+    );
   if (latest && OPEN.includes(latest.status)) {
     if (latest.status === 'creating' && !attemptExpired(latest, now))
       // an in-page submit is in flight; an older Kernel's page doesn't get a checkout beside it
@@ -736,10 +769,10 @@ async function planPayment(
   const row = (
     await tx<PaymentRow[]>`
       insert into payments (tenant_id, order_id, provider, kind, status, amount_cents,
-        application_fee_cents, pix_expires_at, attempt, charge)
+        application_fee_cents, pix_expires_at, attempt, charge, card_max_installments)
       values (${tenant.id}, ${orderId}, ${d.provider.name}, ${kind}, 'creating', ${amount},
         ${fee}, ${kind === 'pix' ? new Date(now.getTime() + PIX_TTL_MIN * 60_000) : null}, ${attempt},
-        ${due?.charge ?? null})
+        ${due?.charge ?? null}, ${maxInstallments})
       returning *
     `
   )[0]!;
@@ -758,6 +791,7 @@ async function cardFormPlan(
   ctx: PayCtx,
   synced: boolean,
   now: Date,
+  maxInstallments: number,
 ): Promise<Plan> {
   const none: Plan = { do: 'done', next: { kind: 'none' } };
   if (latest?.kind === 'card' && OPEN.includes(latest.status)) {
@@ -784,6 +818,7 @@ async function cardFormPlan(
       provider: d.provider.name,
       publicKey,
       amountCents: order.total_cents,
+      maxInstallments,
       declined:
         latest?.kind === 'card' && latest.status === 'rejected'
           ? declineReason(latest.status_detail)
@@ -848,6 +883,9 @@ async function createAttempt(
         notificationUrl,
         backUrl: plan.backUrl!,
         applicationFeeCents: row.application_fee_cents,
+        ...(row.card_max_installments == null
+          ? {}
+          : { maxInstallments: row.card_max_installments }),
         statementDescriptor: plan.statement,
         expiresAt: new Date(new Date(row.created_at).getTime() + CARD_TTL_MIN * 60_000),
       });
@@ -1044,7 +1082,7 @@ export async function payWithCard(
   let abandoning = false;
   for (let i = 0; i < 4; i++) {
     const plan = await withTenant(d.sql, tenant.id, (tx) =>
-      planCard(tx, d, tenant, orderId, cartId, synced, now),
+      planCard(tx, d, tenant, orderId, cartId, input.installments, synced, now),
     );
     if (plan.do === 'sync') {
       if (!(await syncAttempt(d, tenant.id, plan.tok, plan.row))) throw unavailable('sync');
@@ -1089,6 +1127,7 @@ async function planCard(
   tenant: { id: string; name: string },
   orderId: string,
   cartId: string,
+  installments: number,
   synced: boolean,
   now: Date,
 ): Promise<CardPlan> {
@@ -1112,6 +1151,12 @@ async function planCard(
   if (!PAYABLE.includes(String(order.payment.status)))
     throw new HttpError(409, 'PAYMENT_NOT_REQUIRED', 'this order is already paid', {
       reason: 'paid',
+    });
+  const maxInstallments = await storeCardMaxInstallments(tx, tenant.id);
+  if (installments > maxInstallments)
+    throw new HttpError(422, 'INVALID_PAYMENT', 'installments exceed the store limit', {
+      field: 'installments',
+      maxInstallments,
     });
   const conn = await loadConnection(tx, tenant.id);
   const tok = isOnline(conn, d.provider, now)

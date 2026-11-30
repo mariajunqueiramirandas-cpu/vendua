@@ -1627,6 +1627,8 @@ export interface Payments {
   /** each mode must keep one of these (Loja › Encomendas), and Pix while a sinal is on */
   encomendas: { methods: MethodId[]; sinal: boolean };
   adjustments: PaymentAdjustments;
+  cardMaxInstallments: number;
+  cardInstallmentBounds: { max: number };
   pix: { key: string; keyType: string; beneficiary: string; city: string; sample: string } | null;
   mercadoPago: {
     /** the install has Mercado Pago credentials */
@@ -3393,6 +3395,7 @@ export const api = {
     pix?: Record<string, unknown> | null;
     /** replaces the whole map */
     adjustments?: PaymentAdjustments | null;
+    cardMaxInstallments?: number;
   }) => send<Payments>('PATCH', '/payments', p),
   /** a store's own method: on at once */
   addOwnMethod: (p: { label: string; instructions: string | null }) =>

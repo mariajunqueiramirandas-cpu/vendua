@@ -11,6 +11,7 @@ import {
 import { upsertConnection } from '../src/modules/payments/connections.ts';
 import {
   ProviderError,
+  type CardCheckoutRequest,
   type CardPaymentRequest,
   type PixRequest,
 } from '../src/modules/payments/provider.ts';
@@ -203,6 +204,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
   test('not connected: card_online refused, storefront offers offline only', async () => {
     const view = await owner('GET', '/payments');
     expect(view.status).toBe(200);
+    expect(view.body.cardMaxInstallments).toBe(1);
     expect(view.body.mercadoPago).toMatchObject({ available: true, status: 'not_connected' });
     const card = await owner('PATCH', '/payments', { methods: ['pix', 'card_online'] });
     expect(card.status).toBe(422);
@@ -534,7 +536,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
   test('card form (Kernel 1.19): no redirect — a token pays, a decline shows the form again', async () => {
     const nonce = () => `.${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
     const form = (id: string, auth: Record<string, string>) =>
-      call('POST', `/checkout/v1/orders/${id}/pay`, { card: 'form' }, auth);
+      call('POST', `/checkout/v1/orders/${id}/pay`, { card: 'form', cardInstallments: true }, auth);
     const card = (id: string, auth: Record<string, string>, token: string, extra = {}) =>
       call(
         'POST',
@@ -562,6 +564,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
       kind: 'card',
       provider: 'fake',
       amountCents: o.body.order.totalCents,
+      maxInstallments: 1,
       declined: null,
     });
     expect(f.body.next.publicKey).toMatch(/^fake-pk-/);
@@ -646,7 +649,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
     const catchingUp = await call(
       'POST',
       `/checkout/v1/orders/${id4}/pay`,
-      { card: 'form', challenge: 'complete' },
+      { card: 'form', cardInstallments: true, challenge: 'complete' },
       o4.auth,
     );
     expect(catchingUp.body.next).toEqual({ kind: 'none' });
@@ -696,7 +699,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
       call(
         'POST',
         `/checkout/v1/orders/${id}/card`,
-        { paymentMethodId: 'master', installments: 2, payer: { email: 'a@b.co' }, ...body },
+        { paymentMethodId: 'master', installments: 1, payer: { email: 'a@b.co' }, ...body },
         auth,
       );
     const o = await place('card_online');
@@ -738,6 +741,80 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
     const notCard = await card(pix.body.order.id, pix.auth, { token: 'abc' });
     expect(notCard.status).toBe(422);
     expect((await card(crypto.randomUUID(), o2.auth, { token: 'abc' })).status).toBe(404);
+  });
+
+  test('the owner sets the card limit and Core enforces it on an already-open form', async () => {
+    for (const limit of [0, 1.5, 13, '3']) {
+      const response = await owner('PATCH', '/payments', { cardMaxInstallments: limit });
+      expect(response.status).toBe(422);
+      expect(response.body.error.details).toMatchObject({ field: 'cardMaxInstallments' });
+    }
+    const setLimit = (cardMaxInstallments: number) =>
+      owner('PATCH', '/payments', { cardMaxInstallments });
+    const o = await place('card_online');
+    const url = `/checkout/v1/orders/${o.body.order.id}`;
+    const submit = (installments: number) =>
+      call(
+        'POST',
+        `${url}/card`,
+        {
+          token: `fake-card-approved.${crypto.randomUUID().replaceAll('-', '')}`,
+          paymentMethodId: 'visa',
+          installments,
+          payer: { email: 'cliente@example.com' },
+        },
+        o.auth,
+      );
+    try {
+      expect((await setLimit(3)).body.cardMaxInstallments).toBe(3);
+      expect((await owner('GET', '/payments')).body.cardMaxInstallments).toBe(3);
+      const form = await call(
+        'POST',
+        `${url}/pay`,
+        { card: 'form', cardInstallments: true },
+        o.auth,
+      );
+      expect(form.body.next).toMatchObject({ kind: 'card', maxInstallments: 3 });
+
+      expect((await setLimit(1)).body.cardMaxInstallments).toBe(1);
+      const above = await submit(3);
+      expect(above.status).toBe(422);
+      expect(above.body.error).toMatchObject({
+        code: 'INVALID_PAYMENT',
+        details: { field: 'installments', maxInstallments: 1 },
+      });
+      expect(await attempts(o.body.order.id)).toHaveLength(0);
+
+      expect((await setLimit(3)).body.cardMaxInstallments).toBe(3);
+      expect((await submit(3)).body.order.payment.status).toBe('paid');
+    } finally {
+      await setLimit(1);
+    }
+  });
+
+  test('a legacy card form uses a hosted checkout that keeps its limit on retry', async () => {
+    const o = await place('card_online');
+    const request = () =>
+      call('POST', `/checkout/v1/orders/${o.body.order.id}/pay`, { card: 'form' }, o.auth);
+    const requests: CardCheckoutRequest[] = [];
+    const createCheckout = fake.createCardCheckout;
+    fake.createCardCheckout = async (token, req) => {
+      requests.push(req);
+      if (requests.length === 1) throw new ProviderError('unavailable', 'down');
+      return createCheckout.call(fake, token, req);
+    };
+    try {
+      expect((await request()).status).toBe(503);
+      expect((await owner('PATCH', '/payments', { cardMaxInstallments: 3 })).status).toBe(200);
+      const hosted = await request();
+      expect(hosted.body.next.kind).toBe('redirect');
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.idempotencyKey).toBe(requests[0]?.idempotencyKey);
+      expect(requests.map((req) => req.maxInstallments)).toEqual([1, 1]);
+    } finally {
+      fake.createCardCheckout = createCheckout;
+      await owner('PATCH', '/payments', { cardMaxInstallments: 1 });
+    }
   });
 
   test('card form: a hosted checkout paid while the form replaces it keeps its own attempt', async () => {

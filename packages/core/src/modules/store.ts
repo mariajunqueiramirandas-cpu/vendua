@@ -143,6 +143,7 @@ export interface StoreSettingsRow {
   pix_key_type?: 'cpf' | 'cnpj' | 'email' | 'phone' | 'random' | null;
   pix_beneficiary?: string | null;
   pix_city?: string | null;
+  card_max_installments?: number;
   latitude?: number | null;
   longitude?: number | null;
   // distance pricing (migration 0073, ADR 0024)

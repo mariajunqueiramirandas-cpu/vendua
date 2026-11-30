@@ -13,7 +13,11 @@ import {
   upsertConnection,
 } from '../modules/payments/connections.ts';
 import type { PaymentProvider } from '../modules/payments/provider.ts';
-import { paymentReviews } from '../modules/payments/store-payments.ts';
+import {
+  DEFAULT_CARD_MAX_INSTALLMENTS,
+  MAX_CARD_INSTALLMENTS,
+  paymentReviews,
+} from '../modules/payments/store-payments.ts';
 import { recordStaffEventTx } from '../modules/staff-events.ts';
 import {
   CUSTOM_INSTRUCTIONS_MAX,
@@ -285,6 +289,8 @@ export async function paymentsView(tx: Sql, tenantId: string, provider: PaymentP
     adjustments: readPaymentAdjustments(s.payment_adjustments),
     // what PATCH accepts, either sign
     adjustmentBounds: { maxPercentBps: MAX_PERCENT_BPS, maxFixedCents: MAX_FIXED_CENTS },
+    cardMaxInstallments: s.card_max_installments ?? DEFAULT_CARD_MAX_INSTALLMENTS,
+    cardInstallmentBounds: { max: MAX_CARD_INSTALLMENTS },
     pix,
     mercadoPago: connectionView(await loadConnection(tx, tenantId), provider),
     last30: by.map((r) => ({ ...r, label: labelOf(r) })),
@@ -444,6 +450,25 @@ export function mountPayments(d: AdminDeps) {
         const adjustments = parseAdjustments(body.adjustments, known);
         await tx`update store_settings set payment_adjustments = ${tx.json(adjustments as never)} where tenant_id = ${t.id}`;
         changed.push('descontos e acréscimos por forma de pagamento');
+      }
+      if (body.cardMaxInstallments !== undefined) {
+        const limit = body.cardMaxInstallments;
+        if (
+          typeof limit !== 'number' ||
+          !Number.isInteger(limit) ||
+          limit < 1 ||
+          limit > MAX_CARD_INSTALLMENTS
+        )
+          throw new HttpError(
+            422,
+            'BAD_REQUEST',
+            `cardMaxInstallments must be 1-${MAX_CARD_INSTALLMENTS}`,
+            {
+              field: 'cardMaxInstallments',
+            },
+          );
+        await tx`update store_settings set card_max_installments = ${limit} where tenant_id = ${t.id}`;
+        changed.push('limite de parcelas do cartão online');
       }
       if (body.pix !== undefined) {
         if (body.pix === null) {

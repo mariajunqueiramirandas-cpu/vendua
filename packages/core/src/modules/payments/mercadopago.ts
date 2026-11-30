@@ -462,6 +462,9 @@ export class MercadoPagoProvider implements PaymentProvider {
         expiration_date_to: mpDate(req.expiresAt),
         payment_methods: {
           excluded_payment_types: [{ id: 'ticket' }, { id: 'bank_transfer' }, { id: 'atm' }],
+          ...(req.maxInstallments !== undefined
+            ? { installments: req.maxInstallments, default_installments: 1 }
+            : {}),
         },
       },
       req.idempotencyKey,
