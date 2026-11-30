@@ -25,12 +25,13 @@ import {
   useLiveState,
   useLiveStream,
   setSoundOn,
+  setOrderSound,
   usePendingWrites,
   usePollWhenOffline,
 } from '../lib/live.ts';
 import { qk } from '../lib/query.ts';
 import { can, featureOpen, ROLE_LABEL, useSession } from '../lib/session.ts';
-import { setVolume, unlockAudio } from '../lib/sound.ts';
+import { DEFAULT_ORDER_SOUND_PLAYS, setVolume, unlockAudio } from '../lib/sound.ts';
 import { Boundary } from '../ui/Boundary.tsx';
 import { cn } from '../ui/cn.ts';
 import { Loading } from '../ui/feedback.tsx';
@@ -167,10 +168,16 @@ export function Shell({ children }: { children: ReactNode }) {
   const allowed = items.map((n) => n.to).join(' ');
   useEffect(() => warmUp(allowed.split(' ')), [allowed]);
   const tab = useTabNav();
+  const { sound, volume, orderSoundStyle, orderSoundBeeps, orderSoundPlays } = session.user.prefs;
+  useEffect(() => setSoundOn(sound !== false), [sound]);
   useEffect(() => {
-    setSoundOn(session.user.prefs.sound !== false);
-    setVolume(session.user.prefs.volume ?? 0.8);
-  }, [session.user.prefs.sound, session.user.prefs.volume]);
+    setVolume(volume ?? 0.8);
+    setOrderSound(
+      orderSoundStyle ?? 'marimba',
+      orderSoundBeeps ?? 1,
+      orderSoundPlays ?? DEFAULT_ORDER_SOUND_PLAYS,
+    );
+  }, [volume, orderSoundStyle, orderSoundBeeps, orderSoundPlays]);
   useEffect(() => {
     setAnnouncer((t) => {
       if (liveRegion.current) liveRegion.current.textContent = t;

@@ -6,7 +6,7 @@ import { sinalOf, sinalPaid, type OrderSinal } from '../modules/sinal.ts';
 import { isCustomMethodId } from '../modules/payment-adjustments.ts';
 import type { Context } from 'hono';
 import { withTenant, type Sql } from '../platform/db.ts';
-import { HttpError, bodyJson, uuidParam } from '../platform/http.ts';
+import { HttpError, UUID_RE, bodyJson, uuidParam } from '../platform/http.ts';
 import {
   ORDER_CHANNEL,
   ORDER_STATES,
@@ -49,6 +49,7 @@ import {
 } from './context.ts';
 import { handlers } from './handlers.ts';
 import { emitAdminTx } from './live.ts';
+import { markOrderAlertsSeenTx, orderAlertPendingTx } from './order-alerts.ts';
 
 const refundLog = log.child({ mod: 'refunds' });
 
@@ -758,6 +759,36 @@ export function mountOrders(d: AdminDeps) {
           : null,
         payments,
       };
+    }),
+  );
+
+  admin.get(
+    '/orders/:id/alert',
+    read('attendant', async (tx, t, _m, c) => ({
+      pending: await orderAlertPendingTx(tx, t.id, uuidParam(c, 'id')),
+    })),
+  );
+
+  admin.post(
+    '/orders/alerts/seen',
+    write('attendant', async (tx, t, m, c) => {
+      const { orderIds } = await bodyJson(c);
+      if (
+        !Array.isArray(orderIds) ||
+        orderIds.length < 1 ||
+        orderIds.length > 50 ||
+        orderIds.some((id) => typeof id !== 'string' || !UUID_RE.test(id))
+      )
+        throw new HttpError(422, 'BAD_REQUEST', 'orderIds must contain 1–50 UUIDs');
+      const seen = await markOrderAlertsSeenTx(tx, t.id, orderIds);
+      for (const order of seen)
+        await audit(tx, t.id, m, {
+          action: 'order.alert_seen',
+          entity: 'order',
+          entityId: order.id,
+          summary: `viu o aviso do pedido #${order.number}`,
+        });
+      return { status: 200, body: { ok: true } };
     }),
   );
 

@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Order, OrderPayment, OrderPrintJob, OrderState } from '../../lib/api.ts';
 import { clock, dateShort, money, phone, when } from '../../lib/format.ts';
+import { useVisibleOrderAlerts } from '../../lib/live.ts';
 import { can, featureOpen, useCan, useSession } from '../../lib/session.ts';
 import { Button } from '../../ui/Button.tsx';
 import { Card } from '../../ui/Card.tsx';
@@ -59,6 +60,7 @@ export function OrderDetail({
   inPanel?: boolean;
 }) {
   const s = useSession();
+  useVisibleOrderAlerts(shown.state === 'placed' ? [shown.id] : [], true);
   // a move waiting out its "desfazer" shows already, whatever a refetch brought back
   const order = withHeld(shown, useHeldStates());
   const printing = usePrintOrder(s.store.name);

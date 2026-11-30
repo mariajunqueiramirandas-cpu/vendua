@@ -15,13 +15,20 @@ import {
   XCircle,
 } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type Alerts, type Session } from '../../lib/api.ts';
 import { ago, phone, when } from '../../lib/format.ts';
 import { setSoundOn } from '../../lib/live.ts';
 import { optimistic, qk, useMutation } from '../../lib/query.ts';
 import { can, ROLE_LABEL, useSession } from '../../lib/session.ts';
-import { chimeNewOrder, setVolume } from '../../lib/sound.ts';
+import {
+  chimeNewOrder,
+  DEFAULT_ORDER_SOUND_PLAYS,
+  MAX_ORDER_SOUND_BEEPS,
+  MAX_ORDER_SOUND_PLAYS,
+  ORDER_SOUND_STYLES,
+  type OrderSoundStyle,
+} from '../../lib/sound.ts';
 import { readTheme, setTheme, type ThemePref } from '../../lib/theme.ts';
 import { Button } from '../../ui/Button.tsx';
 import { Card, Section } from '../../ui/Card.tsx';
@@ -35,6 +42,7 @@ import {
   Segmented,
   Field,
   SaveMark,
+  Select,
   Toggle,
   useSaveState,
 } from '../../ui/fields.tsx';
@@ -47,6 +55,12 @@ import { platform } from '../../platform/index.ts';
 import { appPath } from '../../app/paths.ts';
 
 type View = 'voce' | 'avisos' | 'aparelhos';
+
+const soundCounts = (max: number) =>
+  Array.from({ length: max }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
+const beepCounts = soundCounts(MAX_ORDER_SOUND_BEEPS);
+const playCounts = soundCounts(MAX_ORDER_SOUND_PLAYS);
+const soundStyles = Object.entries(ORDER_SOUND_STYLES).map(([value, label]) => ({ value, label }));
 
 // Meu perfil in three views: who you are (and how the panel looks to you), what calls you
 // (sound, push, the WhatsApp fallback, the alerts check) and where you're signed in.
@@ -65,7 +79,17 @@ function ProfileView({ view }: { view: View }) {
   const qc = useQueryClient();
   const save = useSaveState();
   const prefs = s.user.prefs;
-  const [volume, setVol] = useState(prefs.volume ?? 0.8);
+  const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
+  const volume = volumeDraft ?? prefs.volume ?? 0.8;
+  const orderSoundStyle = prefs.orderSoundStyle ?? 'marimba';
+  const orderSoundBeeps = prefs.orderSoundBeeps ?? 1;
+  const preview = useRef<(() => void) | undefined>();
+  useEffect(() => () => preview.current?.(), [view]);
+  const saveVolume = () => {
+    if (volumeDraft === null) return;
+    if (volumeDraft !== (prefs.volume ?? 0.8)) void setPref({ volume: volumeDraft });
+    setVolumeDraft(null);
+  };
   const [theme, setThemeState] = useState<ThemePref>(readTheme());
   const [push, setPush] = useState<'on' | 'off' | 'unsupported' | 'denied'>('off');
   useEffect(() => {
@@ -216,8 +240,34 @@ function ProfileView({ view }: { view: View }) {
                       <SpeakerHigh className="size-5" /> Som
                     </span>
                   }
-                  description="Toca de novo a cada 20 segundos até alguém ver o pedido."
+                  description="O som do painel para ao abrir ou aceitar o pedido, ou quando o WhatsApp confirma a leitura do aviso."
                 />
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field label="Estilo do som" htmlFor="order-sound-style">
+                    <Select
+                      id="order-sound-style"
+                      value={orderSoundStyle}
+                      options={soundStyles}
+                      onChange={(v) => void setPref({ orderSoundStyle: v as OrderSoundStyle })}
+                    />
+                  </Field>
+                  <Field label="Bipes por toque" htmlFor="order-sound-beeps">
+                    <Select
+                      id="order-sound-beeps"
+                      value={String(orderSoundBeeps)}
+                      options={beepCounts}
+                      onChange={(v) => void setPref({ orderSoundBeeps: Number(v) })}
+                    />
+                  </Field>
+                  <Field label="Toques por pedido" htmlFor="order-sound-plays">
+                    <Select
+                      id="order-sound-plays"
+                      value={String(prefs.orderSoundPlays ?? DEFAULT_ORDER_SOUND_PLAYS)}
+                      options={playCounts}
+                      onChange={(v) => void setPref({ orderSoundPlays: Number(v) })}
+                    />
+                  </Field>
+                </div>
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="flex flex-1 items-center gap-3">
                     <span className="t-label shrink-0">Volume</span>
@@ -228,21 +278,22 @@ function ProfileView({ view }: { view: View }) {
                       step={0.05}
                       value={volume}
                       aria-label="volume do som"
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        setVol(v);
-                        setVolume(v);
-                      }}
-                      onPointerUp={() => patch({ prefs: { volume } })}
-                      onKeyUp={() => patch({ prefs: { volume } })}
+                      onChange={(e) => setVolumeDraft(e.currentTarget.valueAsNumber)}
+                      onPointerUp={saveVolume}
+                      onKeyUp={saveVolume}
+                      onBlur={saveVolume}
                       className="h-11 w-full accent-(--primary)"
                     />
+                    <span className="t-caption tabular-nums">{Math.round(volume * 100)}%</span>
                   </label>
                   <Button
                     variant="secondary"
                     size="sm"
                     icon={<BellRinging />}
-                    onClick={() => chimeNewOrder()}
+                    onClick={() => {
+                      preview.current?.();
+                      preview.current = chimeNewOrder(orderSoundStyle, orderSoundBeeps, volume);
+                    }}
                   >
                     testar som
                   </Button>
@@ -275,7 +326,7 @@ function ProfileView({ view }: { view: View }) {
                     }}
                     label={
                       <span className="inline-flex items-center gap-2">
-                        <DeviceMobile className="size-5" /> Avisos no celular
+                        <DeviceMobile className="size-5" /> Avisos neste aparelho
                       </span>
                     }
                     description={
@@ -300,8 +351,12 @@ function ProfileView({ view }: { view: View }) {
                         <WhatsappLogo className="size-5" /> No meu WhatsApp
                       </span>
                     }
-                    description="Cada pedido novo também chega numa mensagem no seu WhatsApp, pelo número da Venduá."
+                    description="Receba novos pedidos e lembretes no seu WhatsApp, pelo número da Venduá."
                   />
+                  <p className="t-caption mt-2 text-muted">
+                    Com os avisos ligados, o navegador e o WhatsApp enviam até três lembretes de
+                    pedidos não vistos, com intervalos de 1, 2 e 4 minutos.
+                  </p>
                 </div>
               </Card>
             </Section>
@@ -541,6 +596,8 @@ const EVENT: Record<string, string> = {
   'order.placed': 'Pedido novo',
   'order.whatsapp': 'Pedido esperando',
   'order.team': 'Pedido novo',
+  'order.reminder': 'Lembrete de pedido',
+  'order.team.reminder': 'Lembrete de pedido',
   'vendedor.waiting': 'Cliente esperando',
   'vendedor.whatsapp': 'Cliente esperando',
   'vendedor.ask': 'Contato novo',

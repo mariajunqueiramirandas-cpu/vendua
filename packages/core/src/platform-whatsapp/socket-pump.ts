@@ -1,4 +1,5 @@
 import { prepareCrmGatewayTx } from '../crm/delivery-policy.ts';
+import { prepareOrderAlertTx } from '../admin/order-alerts.ts';
 import { sendWhatsApp } from '../crm/channels/whatsapp.ts';
 import { controlTx } from '../modules/control.ts';
 import { getIntegration } from '../modules/integrations.ts';
@@ -39,6 +40,7 @@ export async function pumpSocketOnce(sql: Sql, limit = 20): Promise<number> {
         limit 1 for update skip locked`;
       if (!next) return null;
       if ((await prepareCrmGatewayTx(tx, next)) !== 'ready') return 'settled' as const;
+      if (!(await prepareOrderAlertTx(tx, next))) return 'settled' as const;
       const [claimed] = await tx<Row[]>`
         update platform_wa_outbox set status = 'sending', attempts = attempts + 1,
           lease_until = now() + interval '2 minutes'

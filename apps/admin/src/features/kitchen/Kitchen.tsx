@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, type KitchenItem, type KitchenTicket } from '../../lib/api.ts';
 import { haptic } from '../../lib/haptics.ts';
-import { markOrdersSeen } from '../../lib/live.ts';
+import { useVisibleOrderAlerts } from '../../lib/live.ts';
 import { useStoreQuery } from '../store/StatusPill.tsx';
 import { isPlanRequired, useCan, useFeature } from '../../lib/session.ts';
 import { chimeLate, chimeTicket } from '../../lib/sound.ts';
@@ -230,10 +230,10 @@ function KitchenBoard() {
     return () => clearInterval(t);
   }, [data]);
 
-  // on screen = seen: Pedidos' new-order chime stops repeating
-  useEffect(() => {
-    if (incoming.length && document.visibilityState === 'visible') markOrdersSeen();
-  }, [incoming.length, data]);
+  useVisibleOrderAlerts(
+    incoming.map((t) => t.id),
+    false,
+  );
   useEffect(() => () => hush(), []);
 
   // ── actions (stable, so the memoized tickets don't re-render on every tick) ──

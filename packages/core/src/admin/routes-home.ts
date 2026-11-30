@@ -432,11 +432,11 @@ async function platformAttention(
       where o.tenant_id = ${tenantId} and o.placed_at > now() - interval '24 hours'
         and exists (
           select 1 from push_attempts a where a.tenant_id = o.tenant_id and a.channel = 'push'
-            and a.event = 'order.placed' and a.ref = o.id::text
+            and a.event in ('order.placed', 'order.reminder') and a.ref = o.id::text
         )
         and not exists (
           select 1 from push_attempts a where a.tenant_id = o.tenant_id and a.channel = 'push'
-            and a.event = 'order.placed' and a.ref = o.id::text and a.result = 'ok'
+            and a.event in ('order.placed', 'order.reminder') and a.ref = o.id::text and a.result = 'ok'
         )
     `,
     tx<{ title: string; body: string | null }[]>`

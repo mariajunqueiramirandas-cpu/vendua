@@ -74,7 +74,7 @@ export function transitionOptions(): MutationOptions<{ order: Order }, Error, Mo
         v.idem,
       ),
     onMutate: async (v) => {
-      markOrdersSeen();
+      if (v.order.state === 'placed') markOrdersSeen([v.order.id]);
       await Promise.all([
         qc.cancelQueries({ queryKey: qk.board }),
         qc.cancelQueries({ queryKey: qk.order(v.order.id) }),
@@ -267,7 +267,7 @@ export function holdMove(order: Order, target: OrderState, prepMinutes?: number)
     return v;
   });
   haptic.commit();
-  markOrdersSeen();
+  if (from.state === 'placed') markOrdersSeen([order.id]);
   const timer = window.setTimeout(() => void commit(order.id), UNDO_MS);
   const id = toast(DONE_TOAST[target]?.(order) ?? 'Pedido atualizado', {
     undo: () => undo(order.id),

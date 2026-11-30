@@ -5,6 +5,16 @@
 let ctx: AudioContext | null = null;
 let volume = 0.8;
 
+export const ORDER_SOUND_STYLES = {
+  marimba: 'Marimba',
+  bell: 'Sino',
+  beep: 'Bipe',
+} as const;
+export type OrderSoundStyle = keyof typeof ORDER_SOUND_STYLES;
+export const DEFAULT_ORDER_SOUND_PLAYS = 4;
+export const MAX_ORDER_SOUND_BEEPS = 5;
+export const MAX_ORDER_SOUND_PLAYS = 6;
+
 export function setVolume(v: number) {
   if (!Number.isFinite(v)) return;
   volume = Math.max(0, Math.min(1, v));
@@ -36,13 +46,21 @@ export const NEW_ORDER: readonly (readonly [number, number, number, number])[] =
   [1760, 0.32, 0.12, 0.9],
 ];
 
-function note(ac: AudioContext, freq: number, at: number, gain: number, length = 1.1) {
+function note(
+  ac: AudioContext,
+  freq: number,
+  at: number,
+  gain: number,
+  length = 1.1,
+  destination: AudioNode = ac.destination,
+  partials = PARTIALS,
+) {
   const out = ac.createGain();
   out.gain.setValueAtTime(0.0001, at);
   out.gain.exponentialRampToValueAtTime(gain, at + 0.008);
   out.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  out.connect(ac.destination);
-  for (const [mult, g] of PARTIALS) {
+  out.connect(destination);
+  for (const [mult, g] of partials) {
     const osc = ac.createOscillator();
     const pg = ac.createGain();
     osc.type = 'sine';
@@ -56,12 +74,35 @@ function note(ac: AudioContext, freq: number, at: number, gain: number, length =
   }
 }
 
-/** Rising E5 → A5, then a soft octave echo. Loud enough for a kitchen at volume 1. */
-export function chimeNewOrder() {
+const ORDER_TONES = {
+  marimba: { notes: NEW_ORDER, interval: 0.68, partials: PARTIALS },
+  bell: {
+    notes: [[1046.5, 0, 0.5, 0.95]],
+    interval: 0.5,
+    partials: [
+      [1, 1],
+      [2.76, 0.23],
+    ],
+  },
+  beep: { notes: [[784, 0, 0.5, 0.24]], interval: 0.3, partials: [[1, 1]] },
+} as const;
+
+export function chimeNewOrder(style: OrderSoundStyle = 'marimba', beeps = 1, level = volume) {
   const ac = audio();
-  if (!ac || volume === 0) return;
+  if (!ac || level === 0) return;
+  const tone = ORDER_TONES[style] ?? ORDER_TONES.marimba;
+  const out = ac.createGain();
+  out.connect(ac.destination);
   const t = ac.currentTime + 0.02;
-  for (const [freq, at, gain, length] of NEW_ORDER) note(ac, freq, t + at, gain * volume, length);
+  for (let i = 0; i < beeps; i++)
+    for (const [freq, at, gain, length] of tone.notes)
+      note(ac, freq, t + i * tone.interval + at, gain * level, length, out, tone.partials);
+  const end = t + (beeps - 1) * tone.interval + Math.max(...tone.notes.map((n) => n[1] + n[3]));
+  const cleanup = setTimeout(() => out.disconnect(), (end - ac.currentTime + 0.1) * 1000);
+  return () => {
+    clearTimeout(cleanup);
+    out.disconnect();
+  };
 }
 
 export function chimePaid() {

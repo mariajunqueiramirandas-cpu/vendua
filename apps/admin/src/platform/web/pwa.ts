@@ -46,9 +46,8 @@ export function setBadge(n: number) {
   void (n > 0 ? nav.setAppBadge?.(n) : nav.clearAppBadge?.())?.catch(() => undefined);
 }
 
-/** The board is on screen: the order notifications on this device have done their job. */
-export function ordersSeen() {
-  navigator.serviceWorker?.controller?.postMessage({ type: 'ORDERS_SEEN' });
+export function ordersSeen(orderIds: readonly string[]) {
+  navigator.serviceWorker?.controller?.postMessage({ type: 'ORDERS_SEEN', orderIds });
 }
 
 let waiting: ServiceWorker | null = null;

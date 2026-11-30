@@ -70,6 +70,8 @@ export interface WhatsAppNotifyOpts {
   purpose?: 'otp' | 'notice';
   /** one per logical message, so a retried caller doesn't send it twice */
   dedupeKey?: string;
+  /** An order alert is rechecked before delivery and can be acknowledged by a read receipt. */
+  orderAlert?: { tenantId: string; orderId: string };
   /** wait this long for the gateway to send it; anything but sent throws */
   waitMs?: number;
   /** how long it is still worth sending (default: the purpose's) */

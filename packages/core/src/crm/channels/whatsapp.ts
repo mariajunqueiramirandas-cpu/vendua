@@ -17,6 +17,7 @@ import {
   type WaStatusUpdate,
 } from '../../store-whatsapp/session.ts';
 import { recordMessageSeen } from '../message-seen.ts';
+import { recordOrderAlertReceiptsTx } from '../../admin/order-alerts.ts';
 
 const waLog = log.child({ mod: 'whatsapp' });
 
@@ -501,10 +502,14 @@ async function startSocket(sql: Sql, integration: IntegrationRow): Promise<Baile
     const ids = outboundReceipts(updates)
       .filter((r) => r.status === 'read')
       .map((r) => r.waId);
-    if (ids.length)
+    if (ids.length) {
       void recordMessageSeen(sql, 'whatsapp', ids).catch((err) =>
         waLog.warn({ err }, 'read receipts not saved'),
       );
+      void controlTx(sql, (tx) => recordOrderAlertReceiptsTx(tx, VENDUA_SESSION, ids)).catch(
+        (err) => waLog.warn({ err }, 'order alert read receipts not saved'),
+      );
+    }
   });
   sock.ev.on('connection.update', (u) => {
     if (socket !== sock) return; // stale socket — a replacement owns globals

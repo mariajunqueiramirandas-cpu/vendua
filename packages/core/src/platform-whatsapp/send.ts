@@ -19,9 +19,11 @@ export async function sendPlatformText(
     dedupeKey?: string;
     ref?: string;
     ttlMs?: number;
+    /** Use the outbox even in socket mode when delivery depends on stored state. */
+    queue?: boolean;
   },
 ): Promise<{ id: string | null; queued: boolean }> {
-  if (wa.driver === 'log' || platformTransport() === 'socket')
+  if (wa.driver === 'log' || (!m.queue && platformTransport() === 'socket'))
     return { id: await sendWhatsApp(sql, wa, m.to, m.text), queued: false };
   const { id } = await enqueuePlatformWa(sql, {
     to: m.to,

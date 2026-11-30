@@ -261,7 +261,9 @@ export const platform: Platform = {
     installed: () => true,
   },
   badge: (n) => quiet(Shell.setBadge({ count: Math.max(0, n) })),
-  ordersSeen: () => quiet(Shell.clearAlerts({ prefix: 'order-' })),
+  ordersSeen: (orderIds) => {
+    for (const id of orderIds) quiet(Shell.clearAlerts({ prefix: `order-${id}` }));
+  },
   // the share target is the PWA's for now (ADR 0044, phase 5)
   takeSharedPhoto: async () => null,
 };

@@ -10,6 +10,7 @@ export const ADMIN_CHANNEL = 'vendua_admin';
 export type AdminTopic =
   | 'order.placed'
   | 'order.changed'
+  | 'order.alert_seen'
   | 'catalog'
   | 'store'
   | 'marketing'

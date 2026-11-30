@@ -1112,6 +1112,9 @@ export function fold(s: string) {
 const PREF_KEYS: Record<string, 'boolean' | 'number' | 'string' | 'list'> = {
   sound: 'boolean',
   volume: 'number',
+  orderSoundStyle: 'string',
+  orderSoundBeeps: 'number',
+  orderSoundPlays: 'number',
   push: 'boolean',
   pushPayments: 'boolean',
   pushWaiting: 'boolean',
@@ -1142,6 +1145,15 @@ function pickPrefs(p: Record<string, unknown>) {
     if (typeof v === want) out[k] = v;
   }
   if (typeof out.volume === 'number') out.volume = Math.max(0, Math.min(1, out.volume as number));
+  if (!['marimba', 'bell', 'beep'].includes(out.orderSoundStyle as string))
+    delete out.orderSoundStyle;
+  for (const [key, max] of [
+    ['orderSoundBeeps', 5],
+    ['orderSoundPlays', 6],
+  ] as const) {
+    const n = out[key];
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > max) delete out[key];
+  }
   if (out.theme !== undefined && !['creme', 'noite', 'system'].includes(out.theme as string))
     delete out.theme;
   return out;

@@ -19,6 +19,7 @@ import { audit } from './audit.ts';
 import { DEMAND_DEFAULT_MINUTES } from './routes-store.ts';
 import { sendPushResult, vapidConfig, vapidPublicKey, type PushResult } from './webpush.ts';
 import { nativePushConfigured, sendNativeResult, type NativeMessage } from './nativepush.ts';
+import { orderAlertPendingTx } from './order-alerts.ts';
 
 const workLog = log.child({ mod: 'admin-workers' });
 
@@ -470,41 +471,50 @@ export async function pushAsk(sql: Sql, tenantId: string, threadId: string) {
   );
 }
 
-export async function pushOrder(sql: Sql, tenantId: string, orderId: string) {
+export async function pushOrder(sql: Sql, tenantId: string, orderId: string, reminder = false) {
   const job = await withTenant(sql, tenantId, async (tx) => {
-    const won = await tx`
-      insert into push_deliveries (tenant_id, key) values (${tenantId}, ${`order.placed:${orderId}`})
-      on conflict do nothing returning key
-    `;
-    if (!won[0]) return null;
+    if (!reminder) {
+      const won = await tx`
+        insert into push_deliveries (tenant_id, key) values (${tenantId}, ${`order.placed:${orderId}`})
+        on conflict do nothing returning key
+      `;
+      if (!won[0]) return null;
+    }
     const order = (
       await tx<{ number: number; name: string; total: number; mode: string }[]>`
         select number, customer ->> 'name' as name, total_cents as total, delivery ->> 'mode' as mode
         from orders where tenant_id = ${tenantId} and id = ${orderId}
+          and state = 'placed' and merchant_alert_seen_at is null
       `
     )[0];
+    if (!order) return null;
     const subs = await alertTargets(
       tx,
       tenantId,
       tx`u.status = 'active' and coalesce((u.prefs ->> 'push')::boolean, true)`,
     );
-    return order ? { order, subs } : null;
+    return { order, subs: reminder ? subs.filter((t) => t.kind === 'web') : subs };
   });
   if (!job) return;
   const { order, subs } = job;
+  if (
+    !subs.length ||
+    !(await withTenant(sql, tenantId, (tx) => orderAlertPendingTx(tx, tenantId, orderId)))
+  )
+    return;
   await fanOut(
     sql,
     tenantId,
     subs,
     {
-      title: `Pedido #${order.number} chegou`,
+      title: reminder ? `Pedido #${order.number} aguarda aceite` : `Pedido #${order.number} chegou`,
       body: `${order.name.split(' ')[0]} · ${brl(order.total)} · ${order.mode === 'delivery' ? 'entrega' : 'retirada'}`,
       tag: `order-${orderId}`,
       url: `/admin/pedidos/${orderId}`,
       orderId,
       actions: [{ action: 'accept', title: 'aceitar' }],
     },
-    'order.placed',
+    reminder ? 'order.reminder' : 'order.placed',
     orderId,
   );
 }
@@ -550,8 +560,9 @@ export async function pushPayment(sql: Sql, tenantId: string, orderId: string) {
   );
 }
 
-/** a sale alert this late is old news: the board already shows the order */
-const TEAM_WA_TTL_MS = 30 * 60_000;
+/** If WhatsApp reconnects, an older round should expire before the next reminder goes out. */
+const TEAM_WA_TTL_MS = 60_000;
+const FALLBACK_WA_TTL_MS = 30 * 60_000;
 /** per store: one store's runaway mustn't flood the number that sends every store's sign-in codes */
 const TEAM_WA_PER_HOUR = 300;
 /** the sweep sends what the live event missed (a restart between commit and notify) this far back */
@@ -571,7 +582,7 @@ export function teamOrderText(
     items: number;
     scheduled: string | null;
   },
-  opts: { link: string | null; first: boolean },
+  opts: { link: string | null; first: boolean; reminder?: boolean },
 ): string {
   const day = o.scheduled ? /^\d{4}-(\d{2})-(\d{2})/.exec(o.scheduled) : null;
   const bits = [
@@ -584,21 +595,31 @@ export function teamOrderText(
   const footer = opts.first
     ? '\n\n_Este aviso está ligado para você na equipe da loja. Para parar, desligue em Perfil › Avisos no painel._'
     : '';
-  return `Venduá · ${o.store}: pedido #${o.number} chegou. ${bits.join(' · ')}.\n${link}${footer}`;
+  const status = opts.reminder ? 'ainda aguarda aceite' : 'chegou';
+  return `Venduá · ${o.store}: pedido #${o.number} ${status}. ${bits.join(' · ')}.\n${link}${footer}`;
 }
 
 /** "Pedido novo no WhatsApp": every order the store receives also goes, from Venduá's number,
  *  to each person who has it on (in Perfil, or the owner in Equipe). One replica wins each order
  *  (push_deliveries); the outbox dedupes per person. The shopper stays out of the message. */
-export async function whatsappOrder(sql: Sql, tenantId: string, orderId: string, opts: AlertOpts) {
+export async function whatsappOrder(
+  sql: Sql,
+  tenantId: string,
+  orderId: string,
+  opts: AlertOpts,
+  round = 0,
+) {
   const notify = opts.notify;
   if (!notify) return;
+  const event = round ? 'order.team.reminder' : 'order.team';
   const job = await withTenant(sql, tenantId, async (tx) => {
-    const won = await tx`
-      insert into push_deliveries (tenant_id, key) values (${tenantId}, ${`order.team:${orderId}`})
-      on conflict do nothing returning key
-    `;
-    if (!won[0]) return null;
+    if (!round) {
+      const won = await tx`
+        insert into push_deliveries (tenant_id, key) values (${tenantId}, ${`order.team:${orderId}`})
+        on conflict do nothing returning key
+      `;
+      if (!won[0]) return null;
+    }
     // a PDV sale was made by the team itself: nothing arrived
     const order = (
       await tx<
@@ -617,6 +638,7 @@ export async function whatsappOrder(sql: Sql, tenantId: string, orderId: string,
                  where i.tenant_id = o.tenant_id and i.order_id = o.id) as items
         from orders o join tenants t on t.id = o.tenant_id
         where o.tenant_id = ${tenantId} and o.id = ${orderId} and o.source <> 'pdv'
+          and o.state = 'placed' and o.merchant_alert_seen_at is null
       `
     )[0];
     if (!order) return null;
@@ -624,7 +646,7 @@ export async function whatsappOrder(sql: Sql, tenantId: string, orderId: string,
       select u.id, u.phone, not exists (
                select 1 from push_attempts a
                where a.tenant_id = u.tenant_id and a.user_id = u.id
-                 and a.event = 'order.team' and a.result = 'ok') as first
+                 and a.event in ('order.team', 'order.team.reminder') and a.result = 'ok') as first
       from merchant_users u
       where u.tenant_id = ${tenantId} and u.status = 'active'
         and coalesce((u.prefs ->> 'whatsappOrders')::boolean, false)
@@ -634,7 +656,8 @@ export async function whatsappOrder(sql: Sql, tenantId: string, orderId: string,
     const sent = (
       await tx<{ n: number }[]>`
         select count(*)::int as n from push_attempts
-        where tenant_id = ${tenantId} and event = 'order.team' and at > now() - interval '1 hour'
+        where tenant_id = ${tenantId} and event in ('order.team', 'order.team.reminder')
+          and at > now() - interval '1 hour'
       `
     )[0]!.n;
     return { order, people, full: sent + people.length > TEAM_WA_PER_HOUR };
@@ -647,10 +670,17 @@ export async function whatsappOrder(sql: Sql, tenantId: string, orderId: string,
   else
     for (const p of people) {
       try {
-        await notify.whatsapp(p.phone, teamOrderText(order, { link, first: p.first }), {
-          dedupeKey: `order.team:${orderId}:${p.id}`,
-          ttlMs: TEAM_WA_TTL_MS,
-        });
+        await notify.whatsapp(
+          p.phone,
+          teamOrderText(order, { link, first: p.first, reminder: round > 0 }),
+          {
+            dedupeKey: round
+              ? `${event}:${orderId}:${round}:${p.id}`
+              : `${event}:${orderId}:${p.id}`,
+            ttlMs: TEAM_WA_TTL_MS,
+            orderAlert: { tenantId, orderId },
+          },
+        );
         results.push({ userId: p.id, r: { result: 'ok', detail: null } });
       } catch (err) {
         results.push({
@@ -664,7 +694,7 @@ export async function whatsappOrder(sql: Sql, tenantId: string, orderId: string,
       await recordPushAttempt(tx, tenantId, {
         subscriptionId: null,
         userId,
-        event: 'order.team',
+        event,
         ref: orderId,
         channel: 'whatsapp',
         ...r,
@@ -682,6 +712,8 @@ async function whatsappOrderCatchUp(sql: Sql, tenantId: string, opts: AlertOpts)
     (tx) => tx<{ id: string }[]>`
       select o.id from orders o
       where o.tenant_id = ${tenantId} and o.source <> 'pdv'
+        and o.state = 'placed' and o.merchant_alert_seen_at is null
+        and o.merchant_alert_reminders = 0
         and o.placed_at > now() - ${TEAM_WA_CATCH_UP}::interval
         and exists (
           select 1 from merchant_users u
@@ -710,11 +742,12 @@ async function whatsappFallback(sql: Sql, tenantId: string, opts: AlertOpts) {
       from orders o join tenants t on t.id = o.tenant_id
         left join store_settings s on s.tenant_id = o.tenant_id
       where o.tenant_id = ${tenantId} and o.state = 'placed'
+        and o.merchant_alert_seen_at is null and o.source <> 'pdv'
         and o.placed_at > now() - ${FALLBACK_WINDOW}::interval
         and o.placed_at < now() - make_interval(mins => coalesce(s.accept_target_minutes, 5))
         and not exists (
           select 1 from push_attempts a
-          where a.tenant_id = o.tenant_id and a.event = 'order.placed' and a.ref = o.id::text
+          where a.tenant_id = o.tenant_id and a.event in ('order.placed', 'order.reminder') and a.ref = o.id::text
             and a.channel = 'push' and a.result = 'ok'
         )
         and not exists (
@@ -732,7 +765,7 @@ async function whatsappFallback(sql: Sql, tenantId: string, opts: AlertOpts) {
     // whoever already got the order itself on WhatsApp heard of it there
     const told = await tx<{ ref: string; user_id: string }[]>`
       select ref, user_id from push_attempts
-      where tenant_id = ${tenantId} and event = 'order.team' and result = 'ok'
+      where tenant_id = ${tenantId} and event in ('order.team', 'order.team.reminder') and result = 'ok'
         and ref = any(${due.map((o) => o.id)}::text[])
     `;
     const out: {
@@ -753,6 +786,8 @@ async function whatsappFallback(sql: Sql, tenantId: string, opts: AlertOpts) {
     return out;
   });
   for (const { order, people, heard } of jobs) {
+    if (!(await withTenant(sql, tenantId, (tx) => orderAlertPendingTx(tx, tenantId, order.id))))
+      continue;
     const link = opts.adminOrigin
       ? `Aceite em ${opts.adminOrigin}/admin/pedidos/${order.id}`
       : 'Abra o painel da Venduá para aceitar.';
@@ -760,7 +795,11 @@ async function whatsappFallback(sql: Sql, tenantId: string, opts: AlertOpts) {
     const results: { userId: string; r: PushResult }[] = [];
     for (const p of people) {
       try {
-        await notify.whatsapp(p.phone, text);
+        await notify.whatsapp(p.phone, text, {
+          dedupeKey: `order.whatsapp:${order.id}:${p.id}`,
+          ttlMs: FALLBACK_WA_TTL_MS,
+          orderAlert: { tenantId, orderId: order.id },
+        });
         results.push({ userId: p.id, r: { result: 'ok', detail: null } });
       } catch (err) {
         results.push({
@@ -794,6 +833,45 @@ async function whatsappFallback(sql: Sql, tenantId: string, opts: AlertOpts) {
   }
 }
 
+/** Advance one round per sweep. After an interruption the next delay starts from the actual round. */
+async function remindNewOrders(sql: Sql, tenantId: string, opts: AlertOpts) {
+  const webPush = !!vapidPublicKey();
+  if (!webPush && !opts.notify) return;
+  const due = await withTenant(
+    sql,
+    tenantId,
+    (tx) => tx<{ id: string; round: number }[]>`
+    with due as (
+      select id from orders
+      where tenant_id = ${tenantId} and state = 'placed' and source <> 'pdv'
+        and merchant_alert_seen_at is null and merchant_alert_reminders < 3
+        and placed_at > now() - interval '15 minutes'
+        and coalesce(merchant_alert_reminded_at, placed_at) + case merchant_alert_reminders
+          when 0 then interval '1 minute'
+          when 1 then interval '2 minutes'
+          else interval '4 minutes'
+        end <= now()
+      order by placed_at, id limit 20
+      for no key update skip locked
+    )
+    update orders o set merchant_alert_reminders = o.merchant_alert_reminders + 1,
+      merchant_alert_reminded_at = now()
+    from due where o.tenant_id = ${tenantId} and o.id = due.id
+    returning o.id, o.merchant_alert_reminders as round
+  `,
+  );
+  for (const { id, round } of due) {
+    await Promise.allSettled([
+      webPush && pushOrder(sql, tenantId, id, true),
+      whatsappOrder(sql, tenantId, id, opts, round),
+    ]).then((results) => {
+      for (const r of results)
+        if (r.status === 'rejected')
+          workLog.warn({ err: r.reason, tenantId, orderId: id }, 'order alert reminder failed');
+    });
+  }
+}
+
 /** Once a minute: "esgotado hoje" ends at midnight, a timed pause clears its row, "muitos
  *  pedidos agora" ends, a missed new-order alert falls back to WhatsApp; hourly, retention. */
 export async function sweepAdmin(sql: Sql, opts: AlertOpts = {}) {
@@ -807,6 +885,9 @@ export async function sweepAdmin(sql: Sql, opts: AlertOpts = {}) {
     } catch (err) {
       workLog.warn({ err, tenantId: t.id }, 'admin sweep failed for tenant');
     }
+    await remindNewOrders(sql, t.id, opts).catch((err) =>
+      workLog.warn({ err, tenantId: t.id }, 'order alert reminders failed'),
+    );
     await whatsappOrderCatchUp(sql, t.id, opts).catch((err) =>
       workLog.warn({ err, tenantId: t.id }, 'team whatsapp catch-up failed'),
     );
