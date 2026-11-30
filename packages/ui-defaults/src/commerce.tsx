@@ -396,18 +396,19 @@ export function OrderStatusPage({
               ) : null}
             </dd>
           </div>
-          <div>
-            <dt>Total</dt>
-            <dd className="v-num">{formatCents(order.totalCents, currency)}</dd>
-          </div>
+          {!d.quoteStatus ? (
+            <div>
+              <dt>Total</dt>
+              <dd className="v-num">{formatCents(order.totalCents, currency)}</dd>
+            </div>
+          ) : null}
         </dl>
       </div>
     </section>
   );
 }
 
-/** Kernel 1.21 — the order through the link in the store's WhatsApp: where it stands and what
- *  was ordered. Nothing personal reaches this page, and no money. */
+/** The order's progress and items from the store's signed WhatsApp link. */
 export function OrderTrackingPage({
   order,
   timeline,
@@ -503,8 +504,8 @@ export function OrderTrackingPage({
             )}
           </dl>
           <p className="v-muted v-tracking-privacy" data-part="privacy">
-            Este link mostra o andamento do pedido. Endereço e pagamento ficam só no aparelho em que
-            ele foi feito.
+            Este link mostra o andamento do pedido. O endereço fica no aparelho em que o pedido foi
+            feito.
           </p>
         </div>
       </div>

@@ -40,6 +40,7 @@ import { deliveryWindow, freioConfig, promiseZoneOf } from './freio.ts';
 import { newSinal, sinalApplies, sinalRule } from './sinal.ts';
 import { deriveStatus, pickupMinOrderCents, type StoreSettingsRow } from './store.ts';
 import { vehicleFeeCents, vehicleFor, type Vehicle } from './vehicles.ts';
+import { deliveryPolicyFor, type DeliveryPolicy } from './delivery-policy.ts';
 
 /**
  * Server-side carts (non-negotiable — docs/architecture/01-core.md): all
@@ -112,6 +113,7 @@ interface ItemRow {
   /** 0159 */
   preorder_when_sold_out?: boolean;
   delivery_vehicle?: Vehicle | null;
+  delivery_policy?: DeliveryPolicy;
   image_url: string | null;
   availability_schedule: AvailabilitySchedule | null;
 }
@@ -160,6 +162,7 @@ export interface PricedItem {
   preorderWhenSoldOut?: boolean;
   /** 0159: the vehicle the line needs to travel (its own or a kit pick's); null = any */
   deliveryVehicle?: Vehicle | null;
+  deliveryPolicy?: DeliveryPolicy;
 }
 
 export interface AppliedCoupon {
@@ -241,6 +244,7 @@ export interface CartView {
   sinal?: { percent: number; policy: string | null } | null;
   /** 0159: the vehicle a delivery of these items needs (vehicles.ts); null = the usual one */
   vehicle?: Vehicle | null;
+  deliveryPolicy?: DeliveryPolicy;
 }
 
 export interface GroupPicks {
@@ -583,7 +587,7 @@ function loadItemRows(tx: Sql, tenantId: string, cartId: string) {
            ci.modifier_snapshot, ci.combo_selections, ci.combo_snapshot,
            p.name, p.slug, p.status as product_status, p.stock_quantity,
            p.requires_preorder, p.preorder_lead_days, p.preorder_when_sold_out, p.delivery_vehicle,
-           p.availability_schedule,
+           p.availability_schedule, p.delivery_policy,
            (select m.url from product_media m where m.product_id = p.id order by m.sort, m.id limit 1) as image_url
     from cart_items ci join products p on p.id = ci.product_id
     where ci.tenant_id = ${tenantId} and ci.cart_id = ${cartId}
@@ -623,9 +627,10 @@ async function priceItems(
             stock_quantity: number | null;
             availability_schedule: AvailabilitySchedule | null;
             delivery_vehicle: Vehicle | null;
+            delivery_policy: DeliveryPolicy;
           }[]
         >`
-          select id, status, stock_quantity, availability_schedule, delivery_vehicle from products
+          select id, status, stock_quantity, availability_schedule, delivery_vehicle, delivery_policy from products
           where tenant_id = ${tenantId} and id = any(${pickIds}::uuid[])
         `
       : [],
@@ -645,6 +650,7 @@ async function priceItems(
   };
   const pickStock = new Map(picks.map((p) => [p.id, p.stock_quantity]));
   const pickVehicle = new Map(picks.map((p) => [p.id, p.delivery_vehicle]));
+  const pickPolicy = new Map(picks.map((p) => [p.id, p.delivery_policy]));
   const livePick = new Map(
     picks.map((p) => {
       const st = liveStatus(p.status, p.stock_quantity);
@@ -687,6 +693,10 @@ async function priceItems(
     deliveryVehicle: vehicleFor([
       item.delivery_vehicle,
       ...item.combo_snapshot.map((c) => pickVehicle.get(c.productId)),
+    ]),
+    deliveryPolicy: deliveryPolicyFor([
+      item.delivery_policy,
+      ...item.combo_snapshot.map((c) => pickPolicy.get(c.productId)),
     ]),
   }));
 }
@@ -845,25 +855,29 @@ export async function loadCartView(
     cart.coupon_code ? loadCoupon(tx, tenantId, cart.coupon_code) : null,
   ]);
   const subtotal = items.reduce((s, i) => s + i.lineTotalCents, 0);
+  const deliveryPolicy = deliveryPolicyFor(items.map((i) => i.deliveryPolicy));
 
   let deliveryFee = 0;
   // delivery's minimum is the store's and the zone's; pickup has its own (0133); a table's none.
   // Before a mode is picked the cart reads as delivery when the store delivers.
   const storeMin = settings?.min_order_cents ?? 0;
   const pickupMin = pickupMinOrderCents(settings);
-  const deliveryOn = settings?.delivery_enabled ?? true;
+  const deliveryOn =
+    deliveryPolicy === 'pickup_or_quote' ||
+    (deliveryPolicy === 'store_default' && (settings?.delivery_enabled ?? true));
   const pickupOn = settings?.pickup_enabled ?? true;
   let effectiveMinOrder =
     delivery?.mode === 'dine_in'
       ? 0
-      : delivery?.mode === 'pickup' || (!delivery?.mode && !deliveryOn)
+      : delivery?.mode === 'pickup' ||
+          (!deliveryOn && (!delivery?.mode || (pickupOn && deliveryPolicy === 'pickup_only')))
         ? pickupMin
         : storeMin;
   let match: ZoneMatch<ZoneRow | DistanceZone> | null = null;
   // 0159: the vehicle the items need adds its extra to a matched delivery, past free delivery
   const vehicle = vehicleFor(items.map((i) => i.deliveryVehicle));
   let vehicleFee = 0;
-  if (delivery?.mode === 'delivery') {
+  if (delivery?.mode === 'delivery' && deliveryPolicy === 'store_default') {
     match = resolveDelivery(
       zones,
       {
@@ -1010,6 +1024,7 @@ export async function loadCartView(
     plan,
     sinal: sinal ? { percent: rule!.bps / 100, policy: rule!.policy } : null,
     vehicle,
+    deliveryPolicy,
   };
 }
 

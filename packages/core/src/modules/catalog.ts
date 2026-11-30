@@ -3,6 +3,7 @@ import { HttpError } from '../platform/http.ts';
 import { localParts, type LocalParts } from '../platform/tz.ts';
 import { fromPriceCents } from './cart.ts';
 import type { ComboSlot, ComboSlotItem } from './combos.ts';
+import type { DeliveryPolicy } from './delivery-policy.ts';
 import { preorderPastStock } from './preorder.ts';
 
 /** a kit pick outside its own schedule reads sold out and carries the label */
@@ -188,6 +189,7 @@ export interface ProductSummary {
   /** 0159: sold from stock, and by encomenda once it runs out — the stock is then no cap for the
    *  shopper (stockQuantity reads null) and `requiresPreorder` turns on at zero */
   preorderWhenSoldOut?: boolean;
+  deliveryPolicy?: DeliveryPolicy;
   /** a combo, or a product with modifier groups: the card must open the product page */
   needsChoices: boolean;
   /** set only while outside its availability schedule (status then reads 'sold_out') */
@@ -273,6 +275,7 @@ interface ProductRow {
   preorder_lead_days: number;
   /** 0159: by encomenda once the stock runs out */
   preorder_when_sold_out?: boolean;
+  delivery_policy?: DeliveryPolicy;
   needs_choices: boolean;
   availability_schedule: AvailabilitySchedule | null;
   promo_schedule: PromoSchedule | null;
@@ -430,6 +433,7 @@ function toSummary(
       (pastStock && row.stock_quantity !== null && row.stock_quantity <= 0),
     preorderLeadDays: row.preorder_lead_days,
     preorderWhenSoldOut: pastStock,
+    deliveryPolicy: row.delivery_policy ?? 'store_default',
     needsChoices: row.needs_choices,
     ...(off && status === 'active' ? { availabilityLabel: off.label } : {}),
     dietary: row.dietary ?? [],
@@ -440,7 +444,7 @@ const productColumns = (tx: Sql) => tx`
   p.id, p.category_id, p.slug, p.name, p.description, p.base_price_cents, p.compare_at_price_cents,
   p.status, p.figure_variant,
   p.tags, p.kind, p.stock_quantity, p.low_stock_threshold, p.requires_preorder, p.preorder_lead_days,
-  p.preorder_when_sold_out, p.availability_schedule, p.promo_schedule, p.dietary,
+  p.preorder_when_sold_out, p.delivery_policy, p.availability_schedule, p.promo_schedule, p.dietary,
   (select m.url from product_media m where m.product_id = p.id order by m.sort, m.id limit 1) as image_url,
   (p.kind = 'combo' or exists (select 1 from modifier_groups g where g.product_id = p.id)) as needs_choices
 `;

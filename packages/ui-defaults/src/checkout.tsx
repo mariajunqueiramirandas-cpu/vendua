@@ -60,6 +60,8 @@ export function CheckoutSummary({
   const adjustment = t.paymentAdjustmentCents ?? 0;
   const adjustKind = adjustmentKind({ fixedCents: adjustment });
   const count = cart.items.reduce((n, i) => n + i.qty, 0);
+  const manualQuote =
+    cart.delivery?.mode === 'delivery' && cart.deliveryPolicy === 'pickup_or_quote';
   return (
     <section
       className="v-summary"
@@ -99,7 +101,7 @@ export function CheckoutSummary({
             {formatCents(t.subtotalCents, currency)}
           </dd>
         </div>
-        {cart.delivery?.mode === 'delivery' ? (
+        {cart.delivery?.mode === 'delivery' && cart.deliveryPolicy !== 'pickup_only' ? (
           <div>
             <dt>
               {cart.vehicle === 'car'
@@ -110,7 +112,11 @@ export function CheckoutSummary({
               {cart.delivery.neighborhood ? ` · ${cart.delivery.neighborhood}` : ''}
             </dt>
             <dd className="v-num" data-vendua="delivery-fee">
-              {t.deliveryFeeCents > 0 ? formatCents(t.deliveryFeeCents, currency) : 'grátis'}
+              {manualQuote
+                ? 'A cotar'
+                : t.deliveryFeeCents > 0
+                  ? formatCents(t.deliveryFeeCents, currency)
+                  : 'grátis'}
             </dd>
           </div>
         ) : null}
@@ -135,7 +141,7 @@ export function CheckoutSummary({
           </div>
         ) : null}
         <div className="v-summary-total">
-          <dt>Total</dt>
+          <dt>{manualQuote ? 'Total sem frete' : 'Total'}</dt>
           <dd className="v-num" data-vendua="total">
             {formatCents(t.totalCents, currency)}
           </dd>

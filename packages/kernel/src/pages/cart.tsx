@@ -445,7 +445,15 @@ export function CartContents({
       summary={
         <>
           <Slot name="checkout.Summary" cart={cart} currency={currency} vocabulary={vocabulary} />
-          <DeliveryEstimate cart={cart} currency={currency} />
+          {!atTable && cart.deliveryPolicy === 'pickup_only' ? (
+            <p className="v-note">Esta sacola está disponível somente para retirada.</p>
+          ) : !atTable && cart.deliveryPolicy === 'pickup_or_quote' ? (
+            <p className="v-note">
+              Escolha retirada ou solicite uma cotação de entrega ao finalizar.
+            </p>
+          ) : (
+            <DeliveryEstimate cart={cart} currency={currency} />
+          )}
           <Coupon currency={currency} />
           <ShareCart />
         </>
@@ -454,7 +462,9 @@ export function CartContents({
         <>
           <CheckoutButton asChild>
             <button type="button" className="v-btn v-btn-accent v-btn-block">
-              Ir para o pagamento
+              {!atTable && cart.deliveryPolicy === 'pickup_or_quote'
+                ? 'Continuar pedido'
+                : 'Ir para o pagamento'}
             </button>
           </CheckoutButton>
           {closed ? (

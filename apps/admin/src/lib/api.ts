@@ -202,6 +202,7 @@ export interface PaymentAdjustment {
 }
 export type PaymentAdjustments = Partial<Record<MethodId, PaymentAdjustment>>;
 export type PaymentStatus =
+  | 'awaiting_delivery_quote'
   | 'pending'
   | 'paid'
   | 'failed'
@@ -310,6 +311,7 @@ export interface Order {
     zoneName?: string | null;
     distanceKm?: number | null;
     feeCents?: number;
+    quoteStatus?: 'pending' | 'quoted';
     etaMin?: number | null;
     etaMax?: number | null;
     promisedFrom?: string | null;
@@ -528,6 +530,7 @@ export interface Product {
   preorderLeadDays: number;
   /** 0159: sold from stock, by encomenda once it runs out (requiresPreorder off) */
   preorderWhenSoldOut?: boolean;
+  deliveryPolicy?: 'store_default' | 'pickup_only' | 'pickup_or_quote';
   /** 0159: travels only by this vehicle; null = any */
   deliveryVehicle?: Vehicle | null;
   sort: number;
@@ -3120,6 +3123,8 @@ export const api = {
       status,
       ...(charge ? { charge } : {}),
     }),
+  quoteDelivery: (id: string, feeCents: number) =>
+    send<{ order: Order }>('POST', `/orders/${id}/delivery-quote`, { feeCents }),
   /** "atrasou": the promise moves later; the shopper hears the new time on WhatsApp */
   delay: (id: string, minutes: number, idem: string, opts: { keepalive?: boolean } = {}) =>
     req<{ order: Order; notified: boolean }>(`/orders/${id}/delay`, {

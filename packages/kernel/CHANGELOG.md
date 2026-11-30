@@ -3,6 +3,11 @@
 Semver, per docs/architecture/11-backward-compatibility.md: minors and patches
 never need a storefront edit; a major only ships with a Contract major.
 
+## 1.34.0
+
+Products can be limited to pickup or offered for pickup and delivery by quote. Checkout
+requests the quote, and the order page updates with the quoted fee and payment.
+
 ## 1.33.0
 
 A store's own payment methods (a city's social currency, a local voucher) — additive, no

@@ -17,6 +17,7 @@ import {
   askForPin,
   briefText,
   cartBrief,
+  cartDeliveryIssue,
   checkPaymentGuards,
   core,
   ensureCart,
@@ -260,7 +261,10 @@ export const setFulfillmentTool = defineTool<
       if (!pack(ctx).fulfilment.pickup) throw new ToolError('Esta loja não tem retirada.');
       delivery = { mode: 'pickup' };
     } else {
-      if (!pack(ctx).fulfilment.delivery) throw new ToolError('Esta loja não faz entrega.');
+      if (!pack(ctx).fulfilment.delivery) {
+        const issue = cartDeliveryIssue(await viewCart(ctx, { ...t, cartId }));
+        throw new ToolError(issue ?? 'Esta loja não faz entrega.');
+      }
       delivery = { mode: 'delivery' };
       if (input.saved_address) {
         if (!t.phone) throw new ToolError('Sem endereços anteriores para este cliente.');
@@ -312,6 +316,10 @@ export const setFulfillmentTool = defineTool<
       }
     }
     const cart = await core(() => setDeliveryTx(ctx.tx, ctx.tenantId, cartId, delivery, null));
+    if (delivery.mode === 'delivery') {
+      const issue = cartDeliveryIssue(cart);
+      if (issue) throw new ToolError(issue);
+    }
     let scheduledFor = t.checkout.scheduledFor ?? null;
     if (input.scheduled_for !== undefined) {
       if (!cart.schedule.dates.includes(input.scheduled_for))

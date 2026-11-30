@@ -507,6 +507,14 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
                   : ''}
             </p>
           ) : null}
+          {product.deliveryPolicy === 'pickup_only' ||
+          product.deliveryPolicy === 'pickup_or_quote' ? (
+            <p className="v-note" data-part="delivery-policy">
+              {product.deliveryPolicy === 'pickup_only'
+                ? 'Somente retirada'
+                : 'Retirada ou entrega sob cotação da loja'}
+            </p>
+          ) : null}
           <BlockArea name="after-price" className="v-pp-area" />
           {settings.showDescription && product.description ? (
             <p className="v-pp-desc" data-part="description">

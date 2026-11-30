@@ -19,6 +19,10 @@ export const ERROR_COPY: Record<string, { title: string; body?: string }> = {
     body: 'Adicione mais itens para continuar.',
   },
   DELIVERY_UNAVAILABLE: { title: 'Entrega indisponível agora', body: 'Escolha retirada.' },
+  PICKUP_ONLY: { title: 'Este pedido é somente para retirada' },
+  DELIVERY_QUOTE_REQUIRED: { title: 'A loja precisa cotar a entrega deste pedido' },
+  DELIVERY_QUOTE_UNAVAILABLE: { title: 'Cotação de entrega indisponível agora' },
+  DELIVERY_QUOTE_PENDING: { title: 'Aguardando a loja cotar o frete' },
   // Kernel 1.26 — the kitchen is full (Freio): details.until
   DELIVERY_PAUSED: {
     title: 'A cozinha está cheia agora',
