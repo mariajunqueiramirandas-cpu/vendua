@@ -222,7 +222,7 @@ export async function setDeliveryTx(
 }
 
 export type DeliveryQuote =
-  | { eligible: false; reason: 'OUT_OF_ZONE' }
+  | { eligible: false; reason: 'OUT_OF_ZONE' | 'PICKUP_ONLY' | 'DELIVERY_QUOTE_REQUIRED' }
   | {
       eligible: true;
       zoneId: string;
@@ -268,6 +268,23 @@ export async function quoteDeliveryTx(
     storeCoords(settings),
     deliveryPricing(settings, leg),
   );
+  const view =
+    cartId && cart
+      ? await loadCartView(tx, tenantId, cartId, new Date(), {
+          paymentMethod: opts.paymentMethod ?? null,
+          delivery: {
+            mode: 'delivery',
+            neighborhood,
+            lat: coords?.lat ?? null,
+            lng: coords?.lng ?? null,
+          },
+          route: leg,
+          have: { cart, settings, zones },
+        })
+      : null;
+  if (view?.deliveryPolicy === 'pickup_only') return { eligible: false, reason: 'PICKUP_ONLY' };
+  if (view?.deliveryPolicy === 'pickup_or_quote')
+    return { eligible: false, reason: 'DELIVERY_QUOTE_REQUIRED' };
   // Relatórios' zone conversion: who asked for delivery where (server-side, like order_placed);
   // a quote without a cart session still answers, it just isn't counted
   const counted = cartId
@@ -280,27 +297,10 @@ export async function quoteDeliveryTx(
         })})
       `.execute()
     : null;
+  await counted;
   if (!match) {
-    await counted;
     return { eligible: false, reason: 'OUT_OF_ZONE' };
   }
-  // the cart's totals go out with the event's insert, priced on the rows read above
-  const [, totals] = await Promise.all([
-    counted,
-    cartId && cart
-      ? loadCartView(tx, tenantId, cartId, new Date(), {
-          paymentMethod: opts.paymentMethod ?? null,
-          delivery: {
-            mode: 'delivery',
-            neighborhood,
-            lat: coords?.lat ?? null,
-            lng: coords?.lng ?? null,
-          },
-          route: leg,
-          have: { cart, settings, zones },
-        }).then((v) => v.totals)
-      : null,
-  ]);
   return {
     eligible: true,
     zoneId: match.zone.id,
@@ -313,7 +313,7 @@ export async function quoteDeliveryTx(
     distanceSource: match.distanceSource ?? null,
     minOrderCents: Math.max(settings?.min_order_cents ?? 0, match.zone.min_order_cents),
     freeDeliveryOverCents: match.zone.free_delivery_over_cents,
-    ...(totals ? { totals } : {}),
+    ...(view ? { totals: view.totals } : {}),
   };
 }
 

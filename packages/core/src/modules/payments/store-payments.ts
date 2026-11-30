@@ -7,6 +7,7 @@ import { storeOrigin } from '../../platform/store-origin.ts';
 import { ORDER_CHANNEL, loadOrderView, recordOrderStep, type OrderView } from '../orders.ts';
 import {
   customMethod,
+  methodsForDeliveryQuote,
   methodsForMode,
   offeredMethods,
   readCustomMethods,
@@ -161,13 +162,19 @@ export function storePaymentsPublic(
   provider: PaymentProvider,
   settings: Pick<
     StoreSettingsRow,
-    'payment_methods' | 'payment_methods_off' | 'payment_adjustments' | 'custom_payment_methods'
+    | 'payment_methods'
+    | 'payment_methods_off'
+    | 'payment_adjustments'
+    | 'custom_payment_methods'
+    | 'pix_key'
+    | 'pix_key_type'
   > | null,
 ): {
   onlinePayments: { pix: boolean; card: boolean };
   paymentMethods: string[];
   /** what each mode takes (0133): `paymentMethods` less the ones off for it, never empty */
   paymentMethodsByMode: { delivery: string[]; pickup: string[] };
+  deliveryQuotePaymentMethods: string[];
   /** offered methods with a discount/surcharge only — labels; Core computes the cents */
   paymentAdjustments: Record<string, PaymentAdjustment>;
   /** Kernel 1.33 (0160): the store's own methods it takes, by id — their names and a line */
@@ -187,6 +194,7 @@ export function storePaymentsPublic(
       delivery: methodsForMode(settings, 'delivery', online),
       pickup: methodsForMode(settings, 'pickup', online),
     },
+    deliveryQuotePaymentMethods: methodsForDeliveryQuote(settings, online),
     paymentAdjustments: Object.fromEntries(
       Object.entries(adjustments).filter(
         (e): e is [string, PaymentAdjustment] => !!e[1] && paymentMethods.includes(e[0]),
@@ -639,6 +647,8 @@ async function planPayment(
     `
   )[0];
   if (!order) throw new HttpError(404, 'ORDER_NOT_FOUND', 'order not found');
+  if (order.payment.status === 'awaiting_delivery_quote')
+    throw new HttpError(409, 'DELIVERY_QUOTE_PENDING', 'the delivery fee has not been quoted');
   if (!order.payment.online)
     throw new HttpError(409, 'PAYMENT_NOT_REQUIRED', 'this order is paid offline', {
       reason: 'offline',
@@ -1129,6 +1139,8 @@ async function planCard(
     `
   )[0];
   if (!order) throw new HttpError(404, 'ORDER_NOT_FOUND', 'order not found');
+  if (order.payment.status === 'awaiting_delivery_quote')
+    throw new HttpError(409, 'DELIVERY_QUOTE_PENDING', 'the delivery fee has not been quoted');
   if (!order.payment.online)
     throw new HttpError(409, 'PAYMENT_NOT_REQUIRED', 'this order is paid offline', {
       reason: 'offline',

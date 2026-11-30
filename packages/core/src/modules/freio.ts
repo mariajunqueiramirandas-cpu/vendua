@@ -106,6 +106,7 @@ export async function queueTx(
              as touched_at
     from orders o
     where o.tenant_id = ${tenantId} and o.state in ('placed', 'confirmed', 'preparing')
+      and not (o.state = 'placed' and o.delivery ? 'quoteStatus')
       and (o.scheduled_for is null
            or o.scheduled_for <= (${now}::timestamptz at time zone ${tz})::date)
     order by o.placed_at

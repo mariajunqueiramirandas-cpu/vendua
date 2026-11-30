@@ -1,11 +1,18 @@
-import { CalendarBlank, ClockClockwise, DotsThree, NotePencil, Timer } from '@phosphor-icons/react';
+import {
+  Calculator,
+  CalendarBlank,
+  ClockClockwise,
+  DotsThree,
+  NotePencil,
+  Timer,
+} from '@phosphor-icons/react';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Order } from '../lib/api.ts';
 import { dateShort, minutesSince, money } from '../lib/format.ts';
 import { haptic } from '../lib/haptics.ts';
 import { reducedMotion, SPRING, springEasing } from '../lib/spring.ts';
 import { cn } from './cn.ts';
-import { modeOf } from './orderMode.ts';
+import { deliveryQuoteAction, modeOf } from './orderMode.ts';
 import { PaymentChip } from './PaymentChip.tsx';
 import { nextStep, STATE_META, StateChip } from './StateChip.tsx';
 
@@ -104,9 +111,10 @@ export function OrderCard({
   const back = useRef<number>();
   // a long press or a swipe ends in a click on whatever is under the finger: swallow it
   const swallowUntil = useRef(0);
-  const next = nextStep(order.state, order.delivery.mode);
+  const quoteAction = deliveryQuoteAction(order);
+  const next = quoteAction ? null : nextStep(order.state, order.delivery.mode);
   const age = minutesSince(order.placedAt, now);
-  const late = order.state === 'placed' && age >= acceptTarget;
+  const late = order.state === 'placed' && !quoteAction && age >= acceptTarget;
   const first = order.customer.name.trim().split(/\s+/)[0];
   const items = order.items.map((i) => `${i.qty}× ${i.name}`);
   const nextMeta = next ? STATE_META[next.to] : null;
@@ -280,7 +288,8 @@ export function OrderCard({
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.target !== e.currentTarget) return;
-    if ((e.key === 'a' || e.key === 'A') && order.state === 'placed') onAdvance(order, prep);
+    if ((e.key === 'a' || e.key === 'A') && order.state === 'placed' && next)
+      onAdvance(order, prep);
     else if (e.key === 'ArrowRight' && next) advance();
     else if (e.key === 'ArrowLeft') onMore(order);
     else if (e.key === 'Enter') onOpen(order);
@@ -401,7 +410,10 @@ export function OrderCard({
             </ul>
           ) : null}
           <div className="t-body mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted">
-            <span className="tnum font-semibold text-ink">{money(order.totalCents)}</span>
+            <span className="tnum font-semibold text-ink">
+              {money(order.totalCents)}
+              {quoteAction === 'quote' ? ' sem frete' : ''}
+            </span>
             <PaymentChip payment={order.payment} quiet className="h-6 px-2" />
             <span className="inline-flex items-center gap-1">
               <mode.Icon className="size-4" />
@@ -429,7 +441,7 @@ export function OrderCard({
             ) : null}
           </div>
         </button>
-        {order.state === 'placed' ? (
+        {order.state === 'placed' && next ? (
           <div className="mt-4" role="radiogroup" aria-label="tempo de preparo">
             <p className="t-caption mb-1.5 text-muted">Fica pronto em (minutos)</p>
             <div className="grid grid-cols-4 gap-1.5">
@@ -457,7 +469,15 @@ export function OrderCard({
             </div>
           </div>
         ) : null}
-        {next ? (
+        {quoteAction === 'quote' ? (
+          <button
+            type="button"
+            onClick={() => onOpen(order)}
+            className="press t-label mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-md bg-primary text-on-primary depth-1"
+          >
+            <Calculator weight="bold" className="size-5" /> Cotar entrega
+          </button>
+        ) : next ? (
           <button
             type="button"
             onClick={advance}

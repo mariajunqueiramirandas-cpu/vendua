@@ -76,6 +76,17 @@ Hooks never compute prices or eligibility; every read exposes `refetch`. Since 1
 reads behind `useCatalog`, `useProduct`, `useStore`, `useDeliveryZones` and `useNotices` also refresh by
 themselves when Core's live stream says they changed (no API change).
 
+**Kernel 1.34 (delivery quotes)**
+
+- `CatalogProduct.deliveryPolicy` and `Cart.deliveryPolicy` are `store_default`, `pickup_only` or
+  `pickup_or_quote`. A cart uses the most restrictive policy among its products and kit picks.
+- `CheckoutInput.delivery.quote` requests a manual fee for an eligible delivery.
+  `StoreProfile.deliveryQuotePaymentMethods` lists the ways to pay once the fee is set.
+- `Order.delivery.quoteStatus` and `OrderTracking.delivery.quoteStatus` show whether the fee is
+  `pending` or `quoted`. Quoted orders show the fee and total on the order page and signed link.
+- `api.payTracked` can request a card form for a quoted order using `{ cardForm: true }`.
+  `api.payTrackedCard(id, input)` submits it using the same signed link and returns the tracking view.
+
 **Kernel 1.2 (commerce completeness, roadmap Phase 2)** — all additive:
 
 | Hook / change                | What it does                                                                                                                                                                                                                                                                                                                 |
@@ -374,7 +385,7 @@ payer: { email, identification }, deviceId }` (since 1.32.1 a `deviceId` that do
   into an iframe in the page; https only, a relative URL is Core's own) and `declined`
   (`reason`). `none` after a card answer = approved, or in review (`payment.status` `pending`,
   shown as `processing` until the live order settles it).
-- Kernel 1.34 sends `cardInstallments: true` with `{ card: 'form' }`. A `card` response can
+- Kernel 1.35 sends `cardInstallments: true` with `{ card: 'form' }`. A `card` response can
   include `maxInstallments` for the store (the Kernel uses 12 if absent). Core rejects a card
   submission above the current limit with `INVALID_PAYMENT` and `details.maxInstallments`.
 - New type `DeclineReason`: `card_data`, `insufficient_funds`, `call_for_authorize`,

@@ -1,5 +1,5 @@
 import { Bag, ForkKnife, Moped, type Icon } from '@phosphor-icons/react';
-import type { OrderMode } from '../lib/api.ts';
+import type { Order, OrderMode } from '../lib/api.ts';
 
 /** The Kernel's order path has two shapes: a dine-in order walks the pickup one (never "saiu"). */
 export const pathMode = (mode: OrderMode): 'pickup' | 'delivery' =>
@@ -7,6 +7,19 @@ export const pathMode = (mode: OrderMode): 'pickup' | 'delivery' =>
 
 /** "Mesa 5" for a bare number, the label as the store wrote it otherwise. */
 export const tableName = (label: string) => (/^\d+$/.test(label.trim()) ? `Mesa ${label}` : label);
+
+export function deliveryQuoteAction(order: Pick<Order, 'state' | 'delivery' | 'payment'>) {
+  if (order.state !== 'placed') return null;
+  if (order.delivery.quoteStatus === 'pending') return 'quote';
+  if (
+    order.delivery.quoteStatus === 'quoted' &&
+    order.payment.status !== 'paid' &&
+    order.payment.status !== 'partially_refunded' &&
+    !order.payment.sinal?.depositPaidAt
+  )
+    return 'wait_for_payment';
+  return null;
+}
 
 /** How the order reaches the customer, in a word and an icon: Entrega, Retirada, Mesa 5, No local. */
 export function modeOf(d: { mode: OrderMode; table?: string | null | undefined }): {

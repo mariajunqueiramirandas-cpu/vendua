@@ -3,10 +3,15 @@
 Semver, per docs/architecture/11-backward-compatibility.md: minors and patches
 never need a storefront edit; a major only ships with a Contract major.
 
-## 1.34.0
+## 1.35.0
 
 - Online card checkout uses the store's `PaymentNext.maxInstallments` when Core supplies it.
   If the owner lowers the limit while the form is open, it reloads with the new options.
+
+## 1.34.0
+
+Products can be limited to pickup or offered for pickup and delivery by quote. Checkout
+requests the quote, and the order page updates with the quoted fee and payment.
 
 ## 1.33.0
 

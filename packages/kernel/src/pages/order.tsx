@@ -85,7 +85,10 @@ function announce(report: ImportReport, v: Vocabulary) {
     );
 }
 
-function whatsappHref(store: StoreProfile | undefined, order: Order): string | null {
+function whatsappHref(
+  store: StoreProfile | undefined,
+  order: Pick<Order, 'number'>,
+): string | null {
   return whatsappUrl(store?.whatsapp, `Oi! Quero combinar o pagamento do pedido #${order.number}.`);
 }
 
@@ -98,15 +101,26 @@ type CardView =
   | { kind: 'form'; cfg: CardConfig; declined: { title: string; body?: string } | null }
   | { kind: 'challenge'; cfg: CardConfig; url: string; creq: string };
 
+type PaymentOrder = Pick<Order, 'id' | 'number' | 'state' | 'totalCents'> & {
+  payment: Pick<
+    Order['payment'],
+    'method' | 'status' | 'online' | 'sinal' | 'pix' | 'refundedCents'
+  >;
+};
+
 /** Kernel 1.7 — the order's online payment (card, online Pix): asks Core for the Pix or, since
  *  1.19, the in-page card form; takes the card's token to Core; and turns the payment's state
  *  into what `checkout.PaymentStatus` / `checkout.CardPayment` show. Offline orders: none. */
 function useOnlinePayment(
-  order: Order | undefined,
+  order: PaymentOrder | undefined,
   store: StoreProfile | undefined,
   params: URLSearchParams,
+  tracked: boolean,
 ) {
   const { api } = useKernel();
+  const payOrder = tracked ? api.payTracked : api.payOrder;
+  const payCard = tracked ? api.payTrackedCard : api.payCard;
+  const queryKey = `${tracked ? 'order-status' : 'order'}:${order?.id ?? ''}`;
   const [work, setWork] = useState<'sync' | 'redirect' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [next, setNext] = useState<PaymentNext | null>(null);
@@ -128,7 +142,8 @@ function useOnlinePayment(
 
   const pay = order?.payment;
   const card = pay?.method === 'card_online';
-  const isOnline = !!order && (pay?.online === true || card);
+  const isOnline =
+    !!order && pay?.status !== 'awaiting_delivery_quote' && (pay?.online === true || card);
   const method: 'pix' | 'card_online' = card ? 'card_online' : 'pix';
   const status = pay?.status;
   const currency = store?.currency ?? 'BRL';
@@ -172,8 +187,8 @@ function useOnlinePayment(
       // for briefly; the card sends its own with the token
       const deviceId = card ? null : await mpDeviceId();
       if (!alive.current) return;
-      const r = await api.payOrder(order.id, { cardForm: true, deviceId });
-      invalidateQuery(`order:${order.id}`, r.order);
+      const r = await payOrder(order.id, { cardForm: true, deviceId });
+      invalidateQuery(queryKey, r.order);
       if (!alive.current) return;
       apply(r.next, null);
       if (mode === 'redirect' && r.next.kind === 'redirect') {
@@ -184,7 +199,7 @@ function useOnlinePayment(
       if (!alive.current) return;
       const code = errorCode(err);
       // paid meanwhile (or never online): the order read has the answer
-      if (code === 'PAYMENT_NOT_REQUIRED') invalidateQuery(`order:${order.id}`);
+      if (code === 'PAYMENT_NOT_REQUIRED') invalidateQuery(queryKey);
       else setFailure(code);
     }
     if (alive.current) setWork(null);
@@ -204,14 +219,14 @@ function useOnlinePayment(
     later.current = setTimeout(async () => {
       if (!alive.current) return;
       try {
-        const r = await api.payOrder(order.id, { cardForm: true, challengeDone: true });
-        invalidateQuery(`order:${order.id}`, r.order);
+        const r = await payOrder(order.id, { cardForm: true, challengeDone: true });
+        invalidateQuery(queryKey, r.order);
         if (!alive.current) return;
         if (r.order.payment?.status !== 'pending' || r.next.kind !== 'none')
           return apply(r.next, null);
       } catch (err) {
         if (!alive.current) return;
-        if (errorCode(err) === 'PAYMENT_NOT_REQUIRED') return invalidateQuery(`order:${order.id}`);
+        if (errorCode(err) === 'PAYMENT_NOT_REQUIRED') return invalidateQuery(queryKey);
       }
       if (alive.current) afterChallenge(i + 1);
     }, CHALLENGE_POLL_MS[i]);
@@ -221,8 +236,8 @@ function useOnlinePayment(
   const submitCard = async (cfg: CardConfig, input: CardPaymentInput) => {
     if (!order) return;
     try {
-      const r = await api.payCard(order.id, input);
-      invalidateQuery(`order:${order.id}`, r.order);
+      const r = await payCard(order.id, input);
+      invalidateQuery(queryKey, r.order);
       if (!alive.current) return;
       apply(r.next, cfg);
     } catch (err) {
@@ -243,7 +258,7 @@ function useOnlinePayment(
         later.current = setTimeout(() => void run('sync'), 5000);
       } else if (code === 'PAYMENT_NOT_REQUIRED') {
         setNext({ kind: 'none' });
-        invalidateQuery(`order:${order.id}`);
+        invalidateQuery(queryKey);
       } else setFailure(code);
     }
   };
@@ -441,7 +456,7 @@ function TrackingPay({
   const [failed, setFailed] = useState<string | null>(null);
   const p = order.payment;
   const expired = usePixTimer(p?.pix?.expiresAt ?? null).expired;
-  if (!p || order.state === 'cancelled') return null;
+  if (!p || p.method === 'card_online' || order.state === 'cancelled') return null;
   const card = p.sinal ? (
     <SinalCard sinal={p.sinal} mode={order.delivery.mode} currency={currency} />
   ) : null;
@@ -501,6 +516,45 @@ function TrackingPay({
 const dueOf = (s: OrderSinal) =>
   !s.depositPaidAt ? s.depositCents : !s.balancePaidAt ? s.balanceCents : 0;
 
+function DeliveryQuoteNotice({
+  order,
+  currency,
+}: {
+  order: Order | OrderTracking;
+  currency: string;
+}) {
+  if (!order.delivery.quoteStatus || order.state === 'cancelled') return null;
+  const pending = order.delivery.quoteStatus === 'pending';
+  return (
+    <section className="v-panel v-sinal" data-vendua="delivery-quote" aria-live="polite">
+      <h2 className="v-panel-title">
+        {pending ? 'Aguardando cotação de entrega' : 'Entrega cotada pela loja'}
+      </h2>
+      {pending ? (
+        <p className="v-note">
+          A loja vai informar o valor do frete. Você poderá pagar por aqui assim que a cotação
+          estiver pronta.
+        </p>
+      ) : (
+        <dl>
+          <div className="v-sinal-row">
+            <dt>Frete</dt>
+            <dd>{formatCents(order.delivery.feeCents ?? 0, currency)}</dd>
+          </div>
+          {order.totalCents !== undefined ? (
+            <div className="v-sinal-row">
+              <dt>Total do pedido</dt>
+              <dd>
+                <strong>{formatCents(order.totalCents, currency)}</strong>
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      )}
+    </section>
+  );
+}
+
 export function OrderPage() {
   const { id = '' } = useParams();
   // /pedido/a → /pedido/b reuses the route element: a fresh view keeps A's Pix, card form and
@@ -528,7 +582,23 @@ function OrderView({ id }: { id: string }) {
   const talk = shown ? whatsappUrl(store?.whatsapp, `Oi! Sobre o pedido #${shown.number}.`) : null;
   const params = new URLSearchParams(search);
   const isNew = params.has('novo');
-  const online = useOnlinePayment(order, store, params);
+  const trackedCard = tracking?.payment?.method === 'card_online' ? tracking.payment : null;
+  const paymentOrder: PaymentOrder | undefined =
+    order ??
+    (tracking && trackedCard
+      ? {
+          id: tracking.id,
+          number: tracking.number,
+          state: tracking.state,
+          totalCents: tracking.totalCents ?? trackedCard.dueCents,
+          payment: {
+            method: 'card_online',
+            status: trackedCard.status,
+            online: trackedCard.online,
+          },
+        }
+      : undefined);
+  const online = useOnlinePayment(paymentOrder, store, params, !order && !!trackedCard);
   const pix = online.pix ?? order?.payment.pix;
   const payPix =
     order &&
@@ -537,6 +607,9 @@ function OrderView({ id }: { id: string }) {
     order.payment.method === 'pix' &&
     order.payment.status === 'pending' &&
     order.state !== 'cancelled';
+  const trackingPay = tracking ? (
+    <TrackingPay order={tracking} currency={currency} {...time} />
+  ) : null;
 
   return (
     <main id="main" className="v-page" data-vendua-page="order">
@@ -544,6 +617,10 @@ function OrderView({ id }: { id: string }) {
         <OrderSkeleton />
       ) : tracking && !order ? (
         <>
+          <DeliveryQuoteNotice order={tracking} currency={currency} />
+          {online.panel ? <Slot name="checkout.PaymentStatus" {...online.panel} /> : null}
+          {online.cardPanel ? <Slot name="checkout.CardPayment" {...online.cardPanel} /> : null}
+          {tracking.delivery.quoteStatus ? trackingPay : null}
           <Slot
             name="order.TrackingPage"
             order={tracking}
@@ -567,7 +644,7 @@ function OrderView({ id }: { id: string }) {
               ? { pickup: store.pickup }
               : {})}
           />
-          <TrackingPay order={tracking} currency={currency} {...time} />
+          {!tracking.delivery.quoteStatus ? trackingPay : null}
           <p className="v-section-cta v-order-actions" data-part="actions">
             {talk ? (
               <a
@@ -600,9 +677,10 @@ function OrderView({ id }: { id: string }) {
         />
       ) : (
         <>
-          {isNew ? (
+          {isNew && !order.delivery.quoteStatus ? (
             <Slot name="checkout.SuccessPage" order={order} currency={currency} {...time} />
           ) : null}
+          <DeliveryQuoteNotice order={order} currency={currency} />
           {online.panel ? <Slot name="checkout.PaymentStatus" {...online.panel} /> : null}
           {online.cardPanel ? <Slot name="checkout.CardPayment" {...online.cardPanel} /> : null}
           {payPix ? (

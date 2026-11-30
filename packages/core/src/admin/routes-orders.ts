@@ -4,6 +4,8 @@ import { loadSettings } from './routes-store.ts';
 import { enqueueOrderMessageTx, enqueueSinalPaidTx } from '../store-whatsapp/messages.ts';
 import { sinalOf, sinalPaid, type OrderSinal } from '../modules/sinal.ts';
 import { isCustomMethodId } from '../modules/payment-adjustments.ts';
+import { quoteOrderDeliveryTx } from '../modules/delivery-quotes.ts';
+import { MAX_ORDER_CENTS } from '../modules/place-order.ts';
 import type { Context } from 'hono';
 import { withTenant, type Sql } from '../platform/db.ts';
 import { HttpError, UUID_RE, bodyJson, uuidParam } from '../platform/http.ts';
@@ -580,7 +582,8 @@ export function mountOrders(d: AdminDeps) {
           select id from (
             (select id, placed_at from orders
              where tenant_id = ${t.id} and state = any(${ACTIVE})
-               and (scheduled_for is null or scheduled_for <= (now() at time zone ${tz})::date)
+               and (scheduled_for is null or scheduled_for <= (now() at time zone ${tz})::date
+                    or delivery ->> 'quoteStatus' = 'pending')
              order by placed_at desc limit ${BOARD_ACTIVE_MAX})
             union all
             (select id, placed_at from orders
@@ -891,7 +894,12 @@ export function mountOrders(d: AdminDeps) {
       const before = await loadOrderView(tx, t.id, id);
       // the new promise lands before the step, so the shopper's "aceito" message carries it; an
       // invalid step still throws below and rolls this back with it
-      if (to === 'confirmed' && prep && before.state === 'placed') {
+      if (
+        to === 'confirmed' &&
+        prep &&
+        before.state === 'placed' &&
+        before.delivery.quoteStatus !== 'quoted'
+      ) {
         // accepting with a prep time re-promises the window the customer sees
         // Freio (0125): the merchant's prep for this order after the tickets placed before it,
         // plus the drive (a distance order) or no earlier than its zone's ETA. An older distance
@@ -986,6 +994,24 @@ export function mountOrders(d: AdminDeps) {
     return res;
   });
 
+  admin.post(
+    '/orders/:id/delivery-quote',
+    write('attendant', async (tx, t, m, c) => {
+      const id = uuidParam(c, 'id');
+      const body = await bodyJson(c);
+      const feeCents = int(body.feeCents, 'feeCents', 0, MAX_ORDER_CENTS);
+      const { number, totalCents } = await quoteOrderDeliveryTx(tx, t.id, id, feeCents, d.provider);
+      await audit(tx, t.id, m, {
+        action: 'order.delivery_quote',
+        entity: 'order',
+        entityId: id,
+        summary: `cotou a entrega do pedido #${number} em ${brl(feeCents)}`,
+        after: { feeCents, totalCents },
+      });
+      return { status: 200, body: { order: await loadOrderView(tx, t.id, id) } };
+    }),
+  );
+
   // Pix without a PSP: the merchant confirms the money arrived. Mercado Pago (A3)
   // replaces this with a webhook; the button stays for cash and card on delivery.
   admin.post(
@@ -1008,6 +1034,8 @@ export function mountOrders(d: AdminDeps) {
         `
       )[0];
       if (!cur) throw new HttpError(404, 'ORDER_NOT_FOUND', 'order not found');
+      if (cur.payment.status === 'awaiting_delivery_quote')
+        throw new HttpError(409, 'DELIVERY_QUOTE_PENDING', 'the delivery fee has not been quoted');
       if (cur.payment.online)
         throw new HttpError(409, 'PAYMENT_ONLINE', 'Mercado Pago confirms this payment');
       // the caixa holds it (ADR 0035): it changes there, by cancelling or voiding
@@ -1031,9 +1059,10 @@ export function mountOrders(d: AdminDeps) {
           ? { status, paidAt: new Date().toISOString(), confirmedBy: m.name }
           : { status, paidAt: null, confirmedBy: null };
       await tx`
-        update orders set payment = payment || ${tx.json(patch as never)}, updated_at = now()
+        update orders set payment = payment || ${tx.json(patch as never)}, rev = rev + 1, updated_at = now()
         where tenant_id = ${t.id} and id = ${id}
       `;
+      await tx`select pg_notify(${ORDER_CHANNEL}, ${id})`;
       if (status === 'paid') {
         await recordOrderStep(tx, t.id, { id, number: cur.number }, 'paid', 'merchant');
         // the Pix the store confirmed by hand tells the shopper too (once per order: unique)

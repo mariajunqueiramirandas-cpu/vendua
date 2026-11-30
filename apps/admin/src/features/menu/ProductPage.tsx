@@ -21,6 +21,7 @@ import {
   SealPercent,
   SlidersHorizontal,
   Stack,
+  Storefront,
   Trash,
   TrendUp,
   Truck,
@@ -219,6 +220,7 @@ function Editor({
       : 'ready';
   // the vehicles' extras, to say what picking one costs the shopper
   const store = useStoreQuery().data;
+  const deliveryPolicy = p.deliveryPolicy ?? 'store_default';
   const promo = p.promoSchedule ?? null;
   // the storefront's own summary (Core's): which price form, the badge, the schedule's words
   const sf = p.storefront;
@@ -628,6 +630,44 @@ function Editor({
                 />
               </Field>
             ) : null}
+          </Disclosure>
+
+          <Disclosure
+            title="Entrega e retirada"
+            icon={<Storefront />}
+            summary={
+              deliveryPolicy === 'pickup_only'
+                ? 'Somente retirada'
+                : deliveryPolicy === 'pickup_or_quote'
+                  ? 'Retirada ou entrega sob cotação'
+                  : 'Configuração da loja'
+            }
+          >
+            <ChoiceCards
+              label="Como o cliente recebe o produto"
+              value={deliveryPolicy}
+              onChange={(v) => void patch({ deliveryPolicy: v })}
+              options={[
+                {
+                  value: 'store_default',
+                  Icon: Truck,
+                  title: 'Configuração da loja',
+                  hint: 'Segue as opções e as taxas de entrega da loja.',
+                },
+                {
+                  value: 'pickup_only',
+                  Icon: Storefront,
+                  title: 'Somente retirada',
+                  hint: 'Pedidos com este produto são retirados na loja.',
+                },
+                {
+                  value: 'pickup_or_quote',
+                  Icon: Calculator,
+                  title: 'Retirada ou entrega sob cotação',
+                  hint: 'A loja informa o frete no pedido. Depois, o cliente pode pagar pelo site.',
+                },
+              ]}
+            />
           </Disclosure>
 
           <Disclosure

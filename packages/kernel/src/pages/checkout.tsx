@@ -244,7 +244,7 @@ function validate(step: StepId, d: CustomerDraft, mode: DeliveryOption['mode'], 
 }
 
 export function CheckoutPage() {
-  const { cart, loading, mutations } = useCart();
+  const { cart, loading, mutations, refetch: refetchCart } = useCart();
   const { store } = useStore();
   // re-reads the store when it opens or closes, so the closed note comes and goes by itself
   useStoreStatus();
@@ -333,10 +333,17 @@ export function CheckoutPage() {
     scheduledFor || encomenda
       ? null
       : (deliveryWords(summary, store?.currency, store?.hours.timezone)?.paused ?? null);
-  const deliveryOk = store?.deliveryEnabled !== false && !pausedWords;
+  const pickupOnly = cart?.deliveryPolicy === 'pickup_only';
+  const quoteEligible = cart?.deliveryPolicy === 'pickup_or_quote';
+  const quoteMethods = store?.deliveryQuotePaymentMethods;
+  const quoteUnavailable = quoteEligible && !!store && !quoteMethods?.length;
+  const deliveryOk =
+    !pickupOnly &&
+    !pausedWords &&
+    (quoteEligible ? !quoteUnavailable : store?.deliveryEnabled !== false);
   const pickupOk = store?.pickupEnabled !== false;
   // Kernel 1.15 (ADR 0024): Core prices the confirmed pin by road distance
-  const byDistance = deliveryOk ? (store?.distancePricing ?? null) : null;
+  const byDistance = deliveryOk && !quoteEligible ? (store?.distancePricing ?? null) : null;
   // where the pin map is centred — the typed address once Core placed it
   const [mapAt, setMapAt] = useState<{ center: LatLng; precision: GeoPoint['precision'] } | null>(
     null,
@@ -364,10 +371,12 @@ export function CheckoutPage() {
         : 'pickup',
   );
   const deliveryMode: DeliveryOption['mode'] = atTable ? 'dine_in' : mode;
-  // chosen before the store was read: a pickup-only store starts on Retirada once it is
+  const manualQuote = deliveryMode === 'delivery' && quoteEligible;
+  const noHandover = !atTable && !deliveryOk && !pickupOk;
   useEffect(() => {
-    if (!deliveryOk && mode === 'delivery') setMode('pickup');
-  }, [deliveryOk, mode]);
+    if (!deliveryOk && pickupOk && mode === 'delivery') setMode('pickup');
+    if (!pickupOk && deliveryOk && mode === 'pickup') setMode('delivery');
+  }, [deliveryOk, pickupOk, mode]);
   const [pay, setPay] = useState<PaymentMethod['id']>(
     () => restored?.pay ?? (currentTable() ? 'tab' : 'pix'),
   );
@@ -484,6 +493,7 @@ export function CheckoutPage() {
   const neighborhoods = useMemo(() => zones.flatMap((z) => z.neighborhoods), [zones]);
   // distance-priced and drawn (polygon) zones both resolve from the shopper's location
   const canLocate =
+    !quoteEligible &&
     typeof navigator !== 'undefined' &&
     'geolocation' in navigator &&
     zones.some((z) => z.kind === 'radius' || z.kind === 'polygon');
@@ -507,7 +517,11 @@ export function CheckoutPage() {
       : '';
   // the store's own list (Kernel 1.4), for this mode (1.27); absent on an older Core = the three
   // offline ones
-  const forMode = atTable ? undefined : store?.paymentMethodsByMode?.[mode];
+  const forMode = atTable
+    ? undefined
+    : manualQuote
+      ? quoteMethods
+      : store?.paymentMethodsByMode?.[mode];
   const accepted = (forMode ?? store?.paymentMethods)?.join(',') ?? '';
   const online = store?.onlinePayments;
   const pixOnline = online?.pix === true;
@@ -525,18 +539,22 @@ export function CheckoutPage() {
           ...(m.instructions ? { detail: m.instructions } : {}),
         })),
       ]
-        .filter((m) => (accepted ? accepted.split(',') : LEGACY_METHODS).includes(m.id))
+        .filter((m) =>
+          (manualQuote || accepted ? accepted.split(',') : LEGACY_METHODS).includes(m.id),
+        )
         .filter((m) => m.id !== 'card_online' || cardOnline)
         .map((m) =>
-          m.id === 'pix' && pixOnline
-            ? { ...m, detail: 'QR Code na próxima tela · confirma na hora' }
-            : m,
+          manualQuote
+            ? { ...m, detail: 'Disponível depois que a loja cotar o frete' }
+            : m.id === 'pix' && pixOnline
+              ? { ...m, detail: 'QR Code na próxima tela · confirma na hora' }
+              : m,
         )
         .map((m) => {
           const adjustment = adjustments?.[m.id] && adjustmentLabel(adjustments[m.id]!, currency);
           return adjustment ? { ...m, adjustment } : m;
         }),
-    [accepted, own, cardOnline, pixOnline, adjustments, currency],
+    [accepted, own, cardOnline, pixOnline, adjustments, currency, manualQuote],
   );
   // at a table: "Pagar na mesa" (the comanda) and only the methods paid online right now
   const cardPaidOnline = online?.card === true;
@@ -615,6 +633,11 @@ export function CheckoutPage() {
         ? `a partir de ${money(byDistance.fromFeeCents)}`
         : 'calculada pela distância'
       : feeWords;
+  const quoteDetail =
+    pausedWords ??
+    (quoteUnavailable
+      ? 'Indisponível agora'
+      : 'A loja informa o valor do frete para você revisar e pagar.');
   const options: DeliveryOption[] = atTable
     ? [
         {
@@ -624,12 +647,20 @@ export function CheckoutPage() {
         },
       ]
     : [
-        {
-          mode: 'delivery',
-          label: 'Entrega',
-          ...(deliveryDetail ? { detail: deliveryDetail } : {}),
-          disabled: !deliveryOk,
-        },
+        ...(!pickupOnly
+          ? [
+              {
+                mode: 'delivery' as const,
+                label: quoteEligible ? 'Entrega sob cotação' : 'Entrega',
+                ...(quoteEligible
+                  ? { detail: quoteDetail }
+                  : deliveryDetail
+                    ? { detail: deliveryDetail }
+                    : {}),
+                disabled: !deliveryOk,
+              },
+            ]
+          : []),
         {
           mode: 'pickup',
           label: 'Retirada',
@@ -781,7 +812,7 @@ export function CheckoutPage() {
 
   const patch = (p: Partial<CustomerDraft>) => {
     // a new street, number or CEP is a new door: the confirmed pin no longer stands
-    if (coords && byDistance && ('street' in p || 'number' in p || 'cep' in p)) {
+    if (coords && (byDistance || manualQuote) && ('street' in p || 'number' in p || 'cep' in p)) {
       setCoords(null);
       setPinHint(undefined);
       setPinStatus('idle');
@@ -850,7 +881,7 @@ export function CheckoutPage() {
     const a = r.address;
     setCepPlace({ city: a.city, state: a.state });
     // under distance pricing the pin, not the bairro, decides the fee
-    if (byDistance) {
+    if (byDistance || manualQuote) {
       setDraft((d) => ({
         ...d,
         street: d.street.trim() ? d.street : (a.street ?? ''),
@@ -907,7 +938,7 @@ export function CheckoutPage() {
     deliveryMode !== 'delivery'
       ? { mode: deliveryMode }
       : {
-          mode,
+          mode: 'delivery' as const,
           ...(draft.neighborhood.trim() ? { neighborhood: draft.neighborhood.trim() } : {}),
           street: draft.street.trim(),
           number: draft.number.trim(),
@@ -936,6 +967,7 @@ export function CheckoutPage() {
   };
 
   const advance = async () => {
+    if (step === 'entrega' && noHandover) return;
     const e = validate(step, draft, deliveryMode, coords !== null);
     setErrors(e);
     const needPin = step === 'entrega' && deliveryMode === 'delivery' && !!byDistance && !coords;
@@ -968,7 +1000,15 @@ export function CheckoutPage() {
   };
 
   const place = async () => {
-    if (submitting.current || pending || pricing || closedNow) return;
+    if (
+      submitting.current ||
+      pending ||
+      pricing ||
+      closedNow ||
+      noHandover ||
+      (manualQuote && !methods.some((m) => m.id === pay))
+    )
+      return;
     if (encomenda && !atTable && !scheduledFor) {
       setScheduleError('Escolha a data da encomenda.');
       return;
@@ -981,7 +1021,12 @@ export function CheckoutPage() {
         customer: atTable
           ? { name: draft.name.trim().slice(0, NAME_MAX) }
           : { name: draft.name.trim(), phone: digitsOf(draft.phone) },
-        delivery: atTable ? { mode: 'dine_in', table: table!.token } : deliveryPayload(),
+        delivery: atTable
+          ? { mode: 'dine_in', table: table!.token }
+          : {
+              ...deliveryPayload(),
+              ...(manualQuote ? { quote: true } : {}),
+            },
         payment: {
           method: pay,
           ...(pay === 'cash' &&
@@ -993,7 +1038,7 @@ export function CheckoutPage() {
         },
         ...(notes.trim() ? { notes: notes.trim().slice(0, NOTES_MAX) } : {}),
         ...(scheduledFor && !atTable ? { scheduledFor } : {}),
-        ...(cart.plan && !atTable && subscribe ? { subscribe: true } : {}),
+        ...(cart.plan && !atTable && !manualQuote && subscribe ? { subscribe: true } : {}),
         // the total on the button (Core's for this method, else the cart's while that loads): Core
         // refuses (409 PRICES_CHANGED) an order whose total moved since. Not when the delivery
         // didn't sync: the cart's fee is stale
@@ -1056,6 +1101,14 @@ export function CheckoutPage() {
       if (code === 'PRICES_CHANGED') {
         setPriced(null);
         setPriceTry((n) => n + 1);
+      }
+      if (
+        code === 'PICKUP_ONLY' ||
+        code === 'DELIVERY_QUOTE_REQUIRED' ||
+        code === 'DELIVERY_QUOTE_UNAVAILABLE'
+      ) {
+        refetchCart();
+        setStep('entrega');
       }
       if (isCouponError(code))
         setCouponError(
@@ -1151,7 +1204,7 @@ export function CheckoutPage() {
                     value={draft}
                     onChange={patch}
                     errors={errors}
-                    neighborhoods={neighborhoods}
+                    neighborhoods={manualQuote ? [] : neighborhoods}
                     onCep={(cep) => void onCep(cep)}
                     streetSuggestions={places.map((s, i) => ({
                       id: String(i),
@@ -1171,7 +1224,7 @@ export function CheckoutPage() {
                               : 'idle'
                     }
                     {...(canLocate && !byDistance ? { onLocate, locateStatus } : {})}
-                    {...(zoneHint && !byDistance ? { zoneHint } : {})}
+                    {...(zoneHint && !byDistance && !manualQuote ? { zoneHint } : {})}
                     {...(saved.length
                       ? {
                           savedAddresses: saved.map((a, i) => ({
@@ -1221,7 +1274,7 @@ export function CheckoutPage() {
                     {...(scheduleError ? { error: scheduleError } : {})}
                   />
                 ) : null}
-                {cart.plan && !atTable ? (
+                {cart.plan && !atTable && !manualQuote ? (
                   <label className="v-check v-plan-consent" data-vendua="plan-subscribe">
                     <input
                       type="checkbox"
@@ -1238,7 +1291,13 @@ export function CheckoutPage() {
                     encerrar.
                   </label>
                 ) : null}
-                {sinalNow && cart.sinal && sinalTotals?.depositCents ? (
+                {manualQuote ? (
+                  <p className="v-note">
+                    A loja vai calcular o frete. Você poderá conferir o total e pagar na página do
+                    pedido.
+                  </p>
+                ) : null}
+                {!manualQuote && sinalNow && cart.sinal && sinalTotals?.depositCents ? (
                   <div className="v-panel v-sinal" data-vendua="checkout-sinal">
                     <p className="v-sinal-row">
                       <span>Sinal hoje, por Pix</span>
@@ -1282,7 +1341,11 @@ export function CheckoutPage() {
                       }
                     : {})}
                 />
-                {encomenda && !atTable && methods.length < byStore.length ? (
+                {manualQuote && !methods.length && store ? (
+                  <p className="v-alert" role="status">
+                    Nenhuma forma de pagamento está disponível para cotar esta entrega.
+                  </p>
+                ) : encomenda && !atTable && methods.length < byStore.length ? (
                   <p className="v-muted" data-part="payment-note">
                     Encomendas aceitam: {methods.map((m) => m.label).join(', ')}.
                   </p>
@@ -1323,6 +1386,11 @@ export function CheckoutPage() {
                 {closedNow}
               </p>
             ) : null}
+            {noHandover ? (
+              <p className="v-alert" role="status">
+                Nenhuma opção de entrega ou retirada está disponível para esta sacola agora.
+              </p>
+            ) : null}
             <div className="v-form-actions" data-part="actions">
               {step !== 'dados' ? (
                 <button
@@ -1338,19 +1406,31 @@ export function CheckoutPage() {
                 <button
                   type="submit"
                   className="v-btn v-btn-accent"
-                  disabled={pending || pricing || !!closedNow}
+                  disabled={
+                    pending ||
+                    pricing ||
+                    !!closedNow ||
+                    noHandover ||
+                    (manualQuote && !methods.some((m) => m.id === pay))
+                  }
                   aria-busy={pending || undefined}
                 >
                   {pending
                     ? 'Enviando…'
-                    : sinalNow && sinalTotals?.depositCents && !pricing
-                      ? `Confirmar · sinal de ${money(sinalTotals.depositCents)}`
-                      : `${pay === 'card_online' ? 'Ir para o pagamento' : 'Confirmar pedido'}${
-                          pricing ? '' : ` · ${money((pricedTotals ?? cart.totals).totalCents)}`
-                        }`}
+                    : manualQuote
+                      ? 'Solicitar cotação'
+                      : sinalNow && sinalTotals?.depositCents && !pricing
+                        ? `Confirmar · sinal de ${money(sinalTotals.depositCents)}`
+                        : `${pay === 'card_online' ? 'Ir para o pagamento' : 'Confirmar pedido'}${
+                            pricing ? '' : ` · ${money((pricedTotals ?? cart.totals).totalCents)}`
+                          }`}
                 </button>
               ) : (
-                <button type="submit" className="v-btn v-btn-accent" disabled={syncing}>
+                <button
+                  type="submit"
+                  className="v-btn v-btn-accent"
+                  disabled={syncing || (step === 'entrega' && noHandover)}
+                >
                   Continuar
                 </button>
               )}

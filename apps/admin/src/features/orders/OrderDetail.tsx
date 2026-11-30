@@ -1,6 +1,7 @@
 import {
   ArrowClockwise,
   ArrowSquareOut,
+  Calculator,
   CalendarBlank,
   Car,
   CaretDown,
@@ -16,21 +17,31 @@ import {
   WhatsappLogo,
   XCircle,
 } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Order, OrderPayment, OrderPrintJob, OrderState } from '../../lib/api.ts';
+import {
+  api,
+  type Order,
+  type OrderPayment,
+  type OrderPrintJob,
+  type OrderState,
+} from '../../lib/api.ts';
 import { clock, dateShort, money, phone, when } from '../../lib/format.ts';
 import { useVisibleOrderAlerts } from '../../lib/live.ts';
+import { parseMoney } from '../../lib/parse.ts';
+import { qk, useMutation } from '../../lib/query.ts';
 import { can, featureOpen, useCan, useSession } from '../../lib/session.ts';
 import { Button } from '../../ui/Button.tsx';
 import { Card } from '../../ui/Card.tsx';
 import { cn } from '../../ui/cn.ts';
-import { Chips, Field, TextArea } from '../../ui/fields.tsx';
+import { Chips, Field, TextArea, TextInput } from '../../ui/fields.tsx';
 import { HoldButton } from '../../ui/HoldButton.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
-import { modeOf } from '../../ui/orderMode.ts';
+import { deliveryQuoteAction, modeOf } from '../../ui/orderMode.ts';
 import { nextStep, STATE_META, StateChip } from '../../ui/StateChip.tsx';
-import { payLabel, PaymentChip } from '../../ui/PaymentChip.tsx';
+import { payError, payLabel, PaymentChip } from '../../ui/PaymentChip.tsx';
+import { toast } from '../../ui/Toast.tsx';
 import {
   CANCEL_REASONS,
   orderWhatsappUrl,
@@ -70,7 +81,8 @@ export function OrderDetail({
   const manager = can(s.user.role, 'manager');
   const online = !!order.payment.online;
   const canRefund = online && manager && paymentTotals(payments).refundable > 0;
-  const next = nextStep(order.state, order.delivery.mode);
+  const quoteAction = deliveryQuoteAction(order);
+  const next = quoteAction ? null : nextStep(order.state, order.delivery.mode);
   const nm = next ? STATE_META[next.to] : null;
   const advance = () =>
     next && holdMove(order, next.to, order.state === 'placed' ? prepDefault : undefined);
@@ -140,6 +152,8 @@ export function OrderDetail({
         </div>
       ) : null}
 
+      {quoteAction === 'quote' ? <DeliveryQuoteForm key={order.id} order={order} /> : null}
+
       <Card className="p-4">
         <ul className="divide-y divide-line">
           {order.items.map((i, k) => (
@@ -183,9 +197,9 @@ export function OrderDetail({
             <dt>Subtotal</dt>
             <dd className="tnum">{money(order.subtotalCents)}</dd>
           </div>
-          {order.deliveryFeeCents ? (
+          {order.deliveryFeeCents || d.quoteStatus === 'quoted' ? (
             <div className="flex justify-between text-muted">
-              <dt>Entrega</dt>
+              <dt>{d.quoteStatus === 'quoted' ? 'Frete cotado' : 'Entrega'}</dt>
               <dd className="tnum">{money(order.deliveryFeeCents)}</dd>
             </div>
           ) : null}
@@ -213,7 +227,7 @@ export function OrderDetail({
             </div>
           ) : null}
           <div className="t-title-2 flex justify-between pt-1">
-            <dt>Total</dt>
+            <dt>{d.quoteStatus === 'pending' ? 'Total sem frete' : 'Total'}</dt>
             <dd className="tnum">{money(order.totalCents)}</dd>
           </div>
         </dl>
@@ -339,12 +353,14 @@ export function OrderDetail({
         ) : null}
       </Card>
 
-      <PaymentSection
-        order={order}
-        payments={payments}
-        canRefund={canRefund}
-        onRefund={() => setRefundOpen(true)}
-      />
+      {d.quoteStatus !== 'pending' ? (
+        <PaymentSection
+          order={order}
+          payments={payments}
+          canRefund={canRefund}
+          onRefund={() => setRefundOpen(true)}
+        />
+      ) : null}
 
       <section aria-label="histórico do pedido">
         <h3 className="t-label mb-2 px-1">Linha do tempo</h3>
@@ -380,7 +396,9 @@ export function OrderDetail({
         </ol>
       </section>
 
-      {printing.available ? <PrintSection order={order} printing={printing} /> : null}
+      {printing.available && !quoteAction ? (
+        <PrintSection order={order} printing={printing} />
+      ) : null}
 
       <div className="flex flex-wrap gap-2">
         {!inPanel ? null : (
@@ -458,6 +476,75 @@ export function OrderDetail({
         />
       ) : null}
     </div>
+  );
+}
+
+function DeliveryQuoteForm({ order }: { order: Order }) {
+  const qc = useQueryClient();
+  const feeId = useId();
+  const [value, setValue] = useState('');
+  const cents = parseMoney(value);
+  const mutation = useMutation({
+    mutationFn: (feeCents: number) => api.quoteDelivery(order.id, feeCents),
+    onSuccess: ({ order: quoted }) => {
+      qc.setQueryData<{ order: Order }>(qk.order(order.id), (current) =>
+        current && current.order.version <= quoted.version
+          ? { ...current, order: quoted }
+          : current,
+      );
+      toast('Cotação enviada ao cliente');
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['orders'] }),
+  });
+  const address = [
+    order.delivery.address,
+    order.delivery.neighborhood,
+    order.delivery.addressParts?.cep,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <Card className="p-4">
+      <h3 className="t-title-2 flex items-center gap-2">
+        <Calculator className="size-5" aria-hidden /> Cotar entrega
+      </h3>
+      {address ? <p className="t-body mt-1 text-muted">{address}</p> : null}
+      <form
+        className="mt-4 space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (cents !== null && !mutation.isPending) mutation.mutate(cents);
+        }}
+      >
+        <Field
+          label="Valor do frete"
+          htmlFor={feeId}
+          helper="O cliente verá o frete e o total na página do pedido."
+        >
+          <TextInput
+            id={feeId}
+            value={value}
+            onChange={(event) => {
+              setValue(event.target.value);
+              mutation.reset();
+            }}
+            lead="R$"
+            placeholder="0,00"
+            inputMode="decimal"
+            maxLength={14}
+            disabled={mutation.isPending}
+          />
+        </Field>
+        {mutation.error ? (
+          <p className="t-body text-danger" role="alert">
+            {payError(mutation.error)}
+          </p>
+        ) : null}
+        <Button type="submit" loading={mutation.isPending} disabled={cents === null}>
+          Enviar cotação
+        </Button>
+      </form>
+    </Card>
   );
 }
 

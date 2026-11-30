@@ -86,6 +86,13 @@ export interface CartBrief {
   empty: boolean;
 }
 
+export function cartDeliveryIssue(cart: Pick<CartView, 'deliveryPolicy'> | null): string | null {
+  if (cart?.deliveryPolicy === 'pickup_only') return 'Esta sacola é somente para retirada.';
+  if (cart?.deliveryPolicy === 'pickup_or_quote')
+    return 'A loja cota a entrega pelo site. Use send_link para o cliente solicitar a cotação com a sacola pronta.';
+  return null;
+}
+
 /** CARRINHO and FALTA (sales-agent.md §4.6): what makes small models reliable. */
 export function cartBrief(ctx: Ctx, cart: CartView | null, t: Thread): CartBrief {
   if (!cart || !cart.items.length)
@@ -96,13 +103,14 @@ export function cartBrief(ctx: Ctx, cart: CartView | null, t: Thread): CartBrief
     total: brl(i.lineTotalCents),
   }));
   const tt = cart.totals;
+  const deliveryIssue = cartDeliveryIssue(cart);
   ctx.figure('cart.subtotal', {
     value: tt.subtotalCents,
     text: brl(tt.subtotalCents),
     kind: 'money',
   });
   ctx.figure('cart.total', { value: tt.totalCents, text: brl(tt.totalCents), kind: 'money' });
-  if (cart.delivery?.mode === 'delivery')
+  if (cart.delivery?.mode === 'delivery' && !deliveryIssue)
     ctx.figure('cart.fee', {
       value: tt.deliveryFeeCents,
       text: tt.deliveryFeeCents ? brl(tt.deliveryFeeCents) : 'grátis',
@@ -132,8 +140,12 @@ export function cartBrief(ctx: Ctx, cart: CartView | null, t: Thread): CartBrief
   const missing: string[] = [];
   const hints: string[] = [];
   const d = cart.delivery;
-  if (!d) missing.push('entrega ou retirada');
-  else if (d.mode === 'delivery' && !d.zoneId) missing.push('endereço de entrega dentro da área');
+  if (!d) {
+    missing.push('entrega ou retirada');
+    if (deliveryIssue) hints.push(deliveryIssue);
+  } else if (d.mode === 'delivery' && (deliveryIssue || !d.zoneId)) {
+    missing.push(deliveryIssue ?? 'endereço de entrega dentro da área');
+  }
   if (!t.checkout.payment) missing.push('forma de pagamento');
   if (!t.checkout.name) missing.push('nome para o pedido');
   if (!t.phone && !t.checkout.phone && t.channel !== 'test')

@@ -10,7 +10,16 @@ import { paymentLine } from '../../../vendedor/pack.ts';
 import { vendedorDeps } from '../../../vendedor/deps.ts';
 import { findAnswers, fold, queueQuestion } from '../../../vendedor/knowledge.ts';
 import { loadStoreSettings, storeStatus } from '../../../vendedor/threads.ts';
-import { askForPin, core, pack, productIdOf, thread, type Ctx } from './shared.ts';
+import {
+  askForPin,
+  cartDeliveryIssue,
+  core,
+  pack,
+  productIdOf,
+  thread,
+  viewCart,
+  type Ctx,
+} from './shared.ts';
 
 const DIETARY_LABEL: Record<string, string> = {
   sem_gluten: 'sem glúten',
@@ -77,6 +86,9 @@ export const getProductTool = defineTool<{ product: string }, Sql>({
     const out = [
       `${p.slug} · {{${p.slug}.name}} · base {{${base}}} · ${statusWord(p.status, p.availabilityLabel)}`,
     ];
+    if (p.deliveryPolicy === 'pickup_only') out.push('Somente retirada.');
+    if (p.deliveryPolicy === 'pickup_or_quote')
+      out.push('Retirada ou entrega sob cotação pelo site.');
     if (p.description) out.push(`Descrição (dados da loja): ${p.description.slice(0, 400)}`);
     const dietary = (p as unknown as { dietary?: string[] }).dietary ?? [];
     if (dietary.length) {
@@ -225,6 +237,8 @@ export const quoteDeliveryTool = defineTool<
   }),
   run: async (ctx: Ctx, input) => {
     const t = await thread(ctx);
+    const issue = cartDeliveryIssue(await viewCart(ctx, t));
+    if (issue) return { content: issue };
     let lat: number | undefined;
     let lng: number | undefined;
     if (input.use_pin) {

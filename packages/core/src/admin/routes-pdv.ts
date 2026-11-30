@@ -526,6 +526,8 @@ export function mountPdv(d: AdminDeps) {
       const sinal = cur.deposit_cents ? sinalOf(cur.payment) : null;
       const due = sinal ? dueCharge(sinal) : null;
       const rest = due?.charge === 'balance';
+      if (cur.payment.status === 'awaiting_delivery_quote')
+        throw new HttpError(409, 'DELIVERY_QUOTE_PENDING', 'the delivery fee has not been quoted');
       if (cur.payment.online && !rest)
         throw new HttpError(409, 'PAYMENT_ONLINE', 'Mercado Pago confirms this payment');
       if (cur.tab_id)
