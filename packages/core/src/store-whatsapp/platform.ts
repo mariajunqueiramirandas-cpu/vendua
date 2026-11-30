@@ -1,5 +1,6 @@
 import { prepareCrmGatewayTx } from '../crm/delivery-policy.ts';
 import { CRM_SEEN_SUFFIX, recordMessageSeenTx } from '../crm/message-seen.ts';
+import { prepareOrderAlertTx, recordOrderAlertReceiptsTx } from '../admin/order-alerts.ts';
 import { AUDIO_NOT_FETCHED } from '../platform-whatsapp/dua-text.ts';
 import { hostname } from 'node:os';
 import type { Logger } from 'pino';
@@ -376,6 +377,7 @@ export class PlatformGateway {
           void controlTx(sql, async (tx) => {
             await heldPlatformTx(tx, name, fence, 'share');
             const threads = await recordMessageSeenTx(tx, 'whatsapp', ids);
+            await recordOrderAlertReceiptsTx(tx, name, ids);
             if (threads.length) {
               await tx`select pg_notify('vendua_platform_wa_out', id || ${CRM_SEEN_SUFFIX})
                 from unnest(${threads}::text[]) as seen(id)`;
@@ -700,6 +702,7 @@ export class PlatformGateway {
       )[0];
       if (!next) return null;
       if ((await prepareCrmGatewayTx(tx, next)) !== 'ready') return 'settled';
+      if (!(await prepareOrderAlertTx(tx, next))) return 'settled';
       const r = (
         await tx<Claimed[]>`
           update platform_wa_outbox set status = 'sending', attempts = attempts + 1,

@@ -44,7 +44,7 @@ self.addEventListener('message', (e) => {
   if (d.type === 'SKIP_WAITING') void self.skipWaiting();
   if (d.type === 'HAS' && e.ports[0])
     e.waitUntil(has(d.urls).then((r) => e.ports[0].postMessage(r)));
-  if (d.type === 'ORDERS_SEEN') e.waitUntil(clearOrderAlerts());
+  if (d.type === 'ORDERS_SEEN') e.waitUntil(clearOrderAlerts(d.orderIds));
 });
 
 const ours = (urls) =>
@@ -63,9 +63,13 @@ async function has(urls) {
   return { page: ours(urls), current: served.length === 0 || ours(served) };
 }
 
-async function clearOrderAlerts() {
+async function clearOrderAlerts(ids) {
   const list = await self.registration.getNotifications();
-  list.filter((n) => (n.tag || '').startsWith('order-')).forEach((n) => n.close());
+  const tags = Array.isArray(ids) ? new Set(ids.map((id) => `order-${id}`)) : null;
+  list
+    .filter((n) => (tags ? tags.has(n.tag) : (n.tag || '').startsWith('order-')))
+    .forEach((n) => n.close());
+  await setBadge();
 }
 
 async function fromShell(req) {
@@ -178,7 +182,7 @@ self.addEventListener('push', (e) => {
         data: { url: data.url || '/admin/pedidos', orderId: data.orderId, threadId: data.threadId },
         actions: data.threadId
           ? takeActions(data.actions)
-          : data.orderId
+          : data.orderId && data.tag === `order-${data.orderId}`
             ? [{ action: 'accept', title: 'Aceitar' }]
             : [],
       })
@@ -199,6 +203,7 @@ self.addEventListener('notificationclose', (e) => e.waitUntil(setBadge()));
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const { url, orderId, threadId } = e.notification.data || {};
+  const isOrderAlert = orderId && e.notification.tag === `order-${orderId}`;
   const open = async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const win = wins.find((w) => new URL(w.url).pathname.startsWith('/admin'));
@@ -257,5 +262,17 @@ self.addEventListener('notificationclick', (e) => {
     );
     return;
   }
-  e.waitUntil(open().then(setBadge));
+  const seen = isOrderAlert
+    ? fetch('/admin/v1/orders/alerts/seen', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'content-type': 'application/json',
+          'x-vendua-admin': '1',
+          'idempotency-key': `push-seen-${orderId}-${e.notification.timestamp || Date.now()}`,
+        },
+        body: JSON.stringify({ orderIds: [orderId] }),
+      }).catch(() => undefined)
+    : undefined;
+  e.waitUntil(Promise.all([open(), seen]).then(setBadge));
 });

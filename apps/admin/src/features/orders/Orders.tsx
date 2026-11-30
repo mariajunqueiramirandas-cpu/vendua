@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type Board, type Order, type OrderState } from '../../lib/api.ts';
-import { markOrdersSeen, usePollWhenOffline } from '../../lib/live.ts';
+import { usePollWhenOffline, useVisibleOrderAlerts } from '../../lib/live.ts';
 import { useWakeLock, wakeLockSupported } from '../../lib/wakeLock.ts';
 import { qk } from '../../lib/query.ts';
 import { can, useSession } from '../../lib/session.ts';
@@ -115,10 +115,7 @@ export default function Orders() {
     return fresh;
   }, [data, orders]);
 
-  // on screen = seen: the chime stops repeating
-  useEffect(() => {
-    if (document.visibilityState === 'visible') markOrdersSeen();
-  }, [data]);
+  useVisibleOrderAlerts(lane === 'novos' ? byLane.novos.map((o) => o.id) : [], false);
   // Novos is the default lane whenever anything waits (§8 Pedidos)
   useEffect(() => {
     if (byLane.novos.length && lane !== 'novos' && arriving.size) setLane('novos');

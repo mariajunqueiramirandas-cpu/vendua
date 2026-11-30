@@ -5,7 +5,15 @@ import { join } from 'node:path';
 import postgres from 'postgres';
 import { createApp } from '../src/app.ts';
 import type { MerchantNotify } from '../src/admin/context.ts';
+import {
+  orderAlertRef,
+  prepareOrderAlertTx,
+  recordOrderAlertReceiptsTx,
+} from '../src/admin/order-alerts.ts';
 import { pushOrder, pushPayment, sweepAdmin, whatsappOrder } from '../src/admin/workers.ts';
+import { controlTx } from '../src/modules/control.ts';
+import { enqueuePlatformWa } from '../src/platform-whatsapp/outbox.ts';
+import { VENDUA_SESSION } from '../src/platform-whatsapp/transport.ts';
 import {
   availabilityLabel,
   parseAvailabilitySchedule,
@@ -177,6 +185,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('merchant admin, Track A (db)', 
   // fake push service: endpoints under /ok/ accept, /gone/ are unsubscribed, the rest fail
   const realFetch = globalThis.fetch;
   const pushHits: string[] = [];
+  let pushAvailable = true;
   const saved = {
     pub: process.env.VAPID_PUBLIC_KEY,
     priv: process.env.VAPID_PRIVATE_KEY,
@@ -269,7 +278,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('merchant admin, Track A (db)', 
       if (!url.startsWith('https://fcm.googleapis.com/ta/')) return realFetch(input as never, init);
       pushHits.push(url);
       const kind = new URL(url).pathname.split('/')[2];
-      return new Response(null, { status: kind === 'ok' ? 201 : kind === 'gone' ? 410 : 500 });
+      return new Response(null, {
+        status: kind === 'ok' && pushAvailable ? 201 : kind === 'gone' ? 410 : 500,
+      });
     }) as typeof fetch;
   });
 
@@ -620,7 +631,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('merchant admin, Track A (db)', 
     // still waiting with no push: the fallback skips Bruno, who already has it on WhatsApp
     await sql`update orders set placed_at = now() - interval '9 minutes' where id = ${first.order.id}`;
     const late = whatsapps.length;
-    await sweepAdmin(appSql, { notify, adminOrigin: null });
+    pushAvailable = false;
+    try {
+      await sweepAdmin(appSql, { notify, adminOrigin: null });
+    } finally {
+      pushAvailable = true;
+    }
     const nudges = whatsapps
       .slice(late)
       .filter((w) => w.text.includes(`#${first.order.number} da`));
@@ -632,6 +648,115 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('merchant admin, Track A (db)', 
     const quiet = whatsapps.length;
     await whatsappOrder(appSql, tenantId, third.order.id, { notify, adminOrigin: null });
     expect(whatsapps.length).toBe(quiet);
+  });
+
+  test('unseen orders back off across web and WhatsApp and stop when acknowledged', async () => {
+    await owner('PATCH', '/me', { prefs: { whatsappOrders: true } });
+    const { order } = await checkout();
+    const opts = { notify, adminOrigin: 'https://admin.ta.test' };
+    const reminders = async () => {
+      const rows = await sql<{ event: string; channel: string }[]>`
+        select distinct event, channel from push_attempts where tenant_id = ${tenantId}
+          and ref = ${order.id} and event in ('order.reminder', 'order.team.reminder') order by channel`;
+      return [...rows];
+    };
+    const rounds = async () =>
+      (
+        await sql<{ n: number }[]>`
+      select merchant_alert_reminders as n from orders where id = ${order.id}`
+      )[0]!.n;
+    try {
+      await sweepAdmin(appSql, opts);
+      expect(await reminders()).toEqual([]);
+      await sql`update orders set placed_at = now() - interval '1 minute' where id = ${order.id}`;
+      await Promise.all([sweepAdmin(appSql, opts), sweepAdmin(appSql, opts)]);
+      expect(await rounds()).toBe(1);
+      expect(await reminders()).toEqual([
+        { channel: 'push', event: 'order.reminder' },
+        { channel: 'whatsapp', event: 'order.team.reminder' },
+      ]);
+      expect(
+        whatsapps.filter((w) => w.text.includes(`#${order.number} ainda aguarda aceite`)),
+      ).toHaveLength(1);
+
+      const setLast = (age: string) =>
+        sql`update orders set merchant_alert_reminded_at = now() - ${age}::interval where id = ${order.id}`;
+      await setLast('1 minute');
+      await sweepAdmin(appSql, opts);
+      expect(await rounds()).toBe(1);
+      await setLast('2 minutes');
+      await sweepAdmin(appSql, opts);
+      expect(await rounds()).toBe(2);
+      await setLast('3 minutes');
+      await sweepAdmin(appSql, opts);
+      expect(await rounds()).toBe(2);
+
+      const key = crypto.randomUUID();
+      const ack = { orderIds: [order.id] };
+      expect((await owner('GET', `/orders/${order.id}/alert`)).body.pending).toBe(true);
+      expect(
+        (await owner('POST', '/orders/alerts/seen', ack, { 'idempotency-key': key })).status,
+      ).toBe(200);
+      expect(
+        (await owner('POST', '/orders/alerts/seen', ack, { 'idempotency-key': key })).headers.get(
+          'x-idempotent-replay',
+        ),
+      ).toBe('true');
+      expect((await owner('GET', `/orders/${order.id}/alert`)).body.pending).toBe(false);
+      await setLast('4 minutes');
+      await sweepAdmin(appSql, opts);
+      expect(await rounds()).toBe(2);
+      expect((await owner('GET', `/orders/${order.id}`)).body.order.state).toBe('placed');
+
+      const capped = (await checkout()).order;
+      await sql`update orders set placed_at = now() - interval '8 minutes',
+        merchant_alert_reminders = 2, merchant_alert_reminded_at = now() - interval '4 minutes'
+        where id = ${capped.id}`;
+      await sweepAdmin(appSql, opts);
+      await sql`update orders set merchant_alert_reminded_at = now() - interval '4 minutes'
+        where id = ${capped.id}`;
+      await sweepAdmin(appSql, opts);
+      expect(
+        (await sql`select merchant_alert_reminders as n from orders where id = ${capped.id}`)[0]?.n,
+      ).toBe(3);
+    } finally {
+      await owner('PATCH', '/me', { prefs: { whatsappOrders: false } });
+    }
+  });
+
+  test('WhatsApp read receipts acknowledge the order and suppress queued alerts', async () => {
+    const { order } = await checkout();
+    const ref = orderAlertRef(tenantId, order.id);
+    const waId = crypto.randomUUID();
+    const sent = await enqueuePlatformWa(appSql, {
+      to: `55${ownerPhone}`,
+      body: 'Pedido novo',
+      purpose: 'notice',
+      ref,
+      dedupeKey: `${waId}:sent`,
+    });
+    const queued = await enqueuePlatformWa(appSql, {
+      to: `55${ownerPhone}`,
+      body: 'Lembrete',
+      purpose: 'notice',
+      ref,
+      dedupeKey: `${waId}:queued`,
+    });
+    try {
+      await sql`update platform_wa_outbox set wa_id = ${waId}, status = 'sent' where id = ${sent.id}`;
+      await controlTx(appSql, (tx) => recordOrderAlertReceiptsTx(tx, VENDUA_SESSION, [waId]));
+      expect((await owner('GET', `/orders/${order.id}/alert`)).body.pending).toBe(false);
+      expect(
+        await controlTx(appSql, (tx) =>
+          prepareOrderAlertTx(tx, { ...queued, ref, purpose: 'notice' }),
+        ),
+      ).toBe(false);
+      expect(
+        (await sql`select status from platform_wa_outbox where id = ${queued.id}`)[0]?.status,
+      ).toBe('expired');
+    } finally {
+      await sql`delete from platform_wa_outbox where id in (${sent.id}, ${queued.id})`;
+    }
   });
 
   test('media: EXIF/GPS stripped, upright, capped, variants and ?w=', async () => {
@@ -1149,13 +1274,34 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('merchant admin, Track A (db)', 
 
   test('prefs keep the alert and invoice switches', async () => {
     const r = await owner('PATCH', '/me', {
-      prefs: { pushPayments: false, whatsappAlerts: false, emailInvoices: true, junk: 1 },
+      prefs: {
+        pushPayments: false,
+        whatsappAlerts: false,
+        emailInvoices: true,
+        junk: 1,
+        orderSoundStyle: 'bell',
+        orderSoundBeeps: 3,
+        orderSoundPlays: 5,
+        volume: 0.4,
+      },
     });
     expect(r.body.user.prefs).toMatchObject({
       pushPayments: false,
       whatsappAlerts: false,
       emailInvoices: true,
+      orderSoundStyle: 'bell',
+      orderSoundBeeps: 3,
+      orderSoundPlays: 5,
+      volume: 0.4,
     });
     expect(r.body.user.prefs.junk).toBeUndefined();
+    const invalid = await owner('PATCH', '/me', {
+      prefs: { orderSoundStyle: 'other', orderSoundBeeps: 3.5, orderSoundPlays: 99 },
+    });
+    expect(invalid.body.user.prefs).toMatchObject({
+      orderSoundStyle: 'bell',
+      orderSoundBeeps: 3,
+      orderSoundPlays: 5,
+    });
   });
 });

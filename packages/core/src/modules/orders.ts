@@ -570,6 +570,7 @@ export async function transitionOrder(
     tx`select pg_notify(${ORDER_CHANNEL}, ${orderId})`.execute(),
     emitAdminTx(tx, tenantId, 'order.changed', orderId),
   ]);
+  if (order.state === 'placed') await emitAdminTx(tx, tenantId, 'order.alert_seen', orderId);
   if (to === 'cancelled') {
     await restoreStock(tx, tenantId, orderId);
     await restoreInsumos(tx, tenantId, orderId);

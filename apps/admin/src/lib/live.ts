@@ -1,6 +1,11 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { queryClient, qk } from './query.ts';
-import { chimeNewOrder, chimePaid } from './sound.ts';
+import {
+  chimeNewOrder,
+  chimePaid,
+  DEFAULT_ORDER_SOUND_PLAYS,
+  type OrderSoundStyle,
+} from './sound.ts';
 import { haptic } from './haptics.ts';
 import { platform } from '../platform/index.ts';
 import type { Board, Order } from './api.ts';
@@ -8,11 +13,12 @@ import { money } from './format.ts';
 
 // One stream per signed-in tab (Core: GET /admin/v1/events, read by platform.stream). Each change
 // invalidates what shows it; a new order also rings: chime + double vibration +
-// a live-region announcement, repeating every 20 s until someone looks (§5.2, §6.3).
+// a live-region announcement, with a bounded number of repeats until someone looks.
 
 type Topic =
   | 'order.placed'
   | 'order.changed'
+  | 'order.alert_seen'
   | 'catalog'
   | 'store'
   | 'marketing'
@@ -45,6 +51,7 @@ const TOPIC_KEYS: Record<Topic, readonly (readonly unknown[])[]> = {
     qk.activity,
     ['pdv'],
   ],
+  'order.alert_seen': [],
   catalog: [['catalog'], qk.home, qk.share, qk.activity],
   store: [qk.store, qk.home, qk.payments, qk.activity, qk.session],
   marketing: [qk.marketing, qk.home, qk.activity],
@@ -140,8 +147,19 @@ export function useLiveState(): LiveState {
 }
 
 let soundOn = true;
+let orderSound = {
+  style: 'marimba' as OrderSoundStyle,
+  beeps: 1,
+  plays: DEFAULT_ORDER_SOUND_PLAYS,
+};
 export function setSoundOn(v: boolean) {
   soundOn = v;
+  if (!v) stopChime();
+}
+
+export function setOrderSound(style: OrderSoundStyle, beeps: number, plays: number) {
+  orderSound = { style, beeps, plays };
+  scheduleRepeat();
 }
 
 let announce: (text: string) => void = () => {};
@@ -149,34 +167,120 @@ export function setAnnouncer(fn: (text: string) => void) {
   announce = fn;
 }
 
-function ring() {
-  if (soundOn) chimeNewOrder();
-  haptic.newOrder();
+const orderRepeats = new Map<string, { played: number; at: number }>();
+const acknowledging = new Set<string>();
+let repeat: ReturnType<typeof setTimeout> | undefined;
+let ringing = new Set<string>();
+let cancelChime: (() => void) | undefined;
+
+function stopChime() {
+  cancelChime?.();
+  cancelChime = undefined;
+  ringing.clear();
 }
 
-/** The board calls this when it's on screen — the merchant has seen them. */
-export function markOrdersSeen() {
-  platform.ordersSeen();
-  if (state.unseen.length) set({ unseen: [] });
+function playOrders(ids: string[]) {
+  if (!soundOn) return;
+  stopChime();
+  ringing = new Set(ids);
+  cancelChime = chimeNewOrder(orderSound.style, orderSound.beeps);
 }
 
-let repeat: ReturnType<typeof setInterval> | null = null;
 function scheduleRepeat() {
-  if (repeat) return;
-  repeat = setInterval(() => {
-    if (!state.unseen.length) {
-      clearInterval(repeat!);
-      repeat = null;
-      return;
-    }
-    ring();
-  }, 20_000);
+  clearTimeout(repeat);
+  for (const [id, r] of orderRepeats) if (r.played >= orderSound.plays) orderRepeats.delete(id);
+  if (!orderRepeats.size) return;
+  const at = Math.min(...Array.from(orderRepeats.values(), (r) => r.at));
+  repeat = setTimeout(
+    () => {
+      const now = Date.now();
+      const due: string[] = [];
+      for (const [id, r] of orderRepeats) {
+        if (r.at > now) continue;
+        due.push(id);
+        r.played++;
+        r.at = now + Math.min(120_000, 20_000 * 2 ** (r.played - 1));
+      }
+      if (due.length) playOrders(due);
+      scheduleRepeat();
+    },
+    Math.max(0, at - Date.now()),
+  );
+}
+
+function stopOrderAlerts(ids: readonly string[]) {
+  for (const id of ids) {
+    orderRepeats.delete(id);
+    ringing.delete(id);
+  }
+  if (!ringing.size) stopChime();
+  const unseen = state.unseen.filter((id) => !ids.includes(id));
+  if (unseen.length !== state.unseen.length) set({ unseen });
+  scheduleRepeat();
+  platform.ordersSeen(ids);
+}
+
+/** A visible order or an action on it acknowledges this order for the whole team. */
+export function markOrdersSeen(ids: readonly string[]) {
+  const batch = [...new Set(ids)].filter((id) => !acknowledging.has(id));
+  if (!batch.length) return;
+  stopOrderAlerts(batch);
+  const generation = liveGeneration;
+  for (let i = 0; i < batch.length; i += 50) {
+    const orders = batch.slice(i, i + 50);
+    orders.forEach((id) => acknowledging.add(id));
+    void import('./api.ts')
+      .then(({ api }) => api.seeOrderAlerts(orders))
+      .catch(() => undefined)
+      .finally(() => {
+        if (generation === liveGeneration) orders.forEach((id) => acknowledging.delete(id));
+      });
+  }
+}
+
+export function useVisibleOrderAlerts(ids: readonly string[], acknowledge: boolean) {
+  const key = ids.join(',');
+  useEffect(() => {
+    if (!key) return;
+    const orderIds = key.split(',');
+    const seen = () => {
+      if (document.visibilityState === 'visible') {
+        if (acknowledge) markOrdersSeen(orderIds);
+        else stopOrderAlerts(orderIds);
+      }
+    };
+    seen();
+    document.addEventListener('visibilitychange', seen);
+    window.addEventListener('online', seen);
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      window.removeEventListener('online', seen);
+    };
+  }, [key, acknowledge]);
+}
+
+function recheckOrderAlerts() {
+  if (!orderRepeats.size) return;
+  const generation = liveGeneration;
+  void import('./api.ts').then(({ api }) => {
+    if (generation !== liveGeneration) return;
+    for (const id of orderRepeats.keys())
+      void api
+        .orderAlert(id)
+        .then(({ pending }) => {
+          if (!pending && generation === liveGeneration) stopOrderAlerts([id]);
+        })
+        .catch(() => undefined);
+  });
 }
 
 async function onPlaced(orderId: string) {
+  if (state.unseen.includes(orderId) || acknowledging.has(orderId)) return;
   const generation = liveGeneration;
-  set({ unseen: [...new Set([...state.unseen, orderId])] });
-  ring();
+  set({ unseen: [...state.unseen, orderId] });
+  playOrders([orderId]);
+  haptic.newOrder();
+  orderRepeats.set(orderId, { played: 1, at: Date.now() + 20_000 });
   scheduleRepeat();
   try {
     const { api } = await import('./api.ts');
@@ -205,7 +309,10 @@ async function onShopperWaiting(threadId: string) {
       // the desktop inbox keeps the open conversation in ?c=
       (loc.pathname.endsWith('/vendedor/conversas') &&
         new URLSearchParams(loc.search).get('c') === threadId));
-  if (!here) ring();
+  if (!here) {
+    if (soundOn) chimeNewOrder();
+    haptic.newOrder();
+  }
   try {
     const { api } = await import('./api.ts');
     const { thread } = await api.vendedor.thread(threadId);
@@ -235,9 +342,12 @@ export function resetLive() {
   liveGeneration++;
   disconnect?.();
   disconnect = undefined;
-  if (repeat) clearInterval(repeat);
+  clearTimeout(repeat);
+  stopChime();
+  orderRepeats.clear();
+  acknowledging.clear();
   if (flushTimer) clearTimeout(flushTimer);
-  repeat = null;
+  repeat = undefined;
   flushTimer = null;
   dirty.clear();
   paidWatch.clear();
@@ -319,6 +429,7 @@ export function useLiveStream(enabled: boolean) {
         // up, and a Core that went away may have been a deploy: look for the new app version
         if (hellos++ > 0) {
           queueInvalidate('all');
+          recheckOrderAlerts();
           platform.updates.check();
         }
         set({ streaming: true });
@@ -345,11 +456,15 @@ export function useLiveStream(enabled: boolean) {
         } catch {
           return queueInvalidate('all');
         }
-        if (e.id === 'resync') return queueInvalidate('all');
+        if (e.id === 'resync') {
+          recheckOrderAlerts();
+          return queueInvalidate('all');
+        }
         queueInvalidate(TOPIC_KEYS[e.topic] ?? []);
         if (e.topic === 'order.changed' && e.id && knows(e.id) && !isPaid(e.id))
           paidWatch.add(e.id);
         if (e.topic === 'order.placed' && e.id) void onPlaced(e.id);
+        if (e.topic === 'order.alert_seen' && e.id) stopOrderAlerts([e.id]);
         if (e.topic === 'vendedor.waiting' && e.id) void onShopperWaiting(e.id);
       }
     };

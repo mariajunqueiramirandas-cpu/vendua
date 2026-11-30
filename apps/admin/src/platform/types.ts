@@ -108,8 +108,8 @@ export interface Platform {
   };
   /** the app icon's count of waiting orders */
   badge(n: number): void;
-  /** the board is on screen: this device's order notifications did their job */
-  ordersSeen(): void;
+  /** Clear notifications for acknowledged orders on this device. */
+  ordersSeen(orderIds: readonly string[]): void;
   /** a photo shared into the app from the gallery, once */
   takeSharedPhoto(): Promise<File | null>;
 }

@@ -5,6 +5,7 @@ import { sendPlatformText } from '../platform-whatsapp/send.ts';
 import type { Sql } from '../platform/db.ts';
 import { log } from '../platform/log.ts';
 import type { MerchantNotify } from './context.ts';
+import { orderAlertRef } from './order-alerts.ts';
 
 const notifyLog = log.child({ mod: 'merchant-notify' });
 
@@ -28,6 +29,9 @@ export function platformNotify(sql: Sql): MerchantNotify {
         purpose: opts?.purpose ?? 'notice',
         ...(opts?.dedupeKey ? { dedupeKey: opts.dedupeKey } : {}),
         ...(opts?.ttlMs ? { ttlMs: opts.ttlMs } : {}),
+        ...(opts?.orderAlert
+          ? { ref: orderAlertRef(opts.orderAlert.tenantId, opts.orderAlert.orderId), queue: true }
+          : {}),
       });
       if (sent.queued && sent.id && opts?.waitMs) {
         const outcome = await waitForSent(sql, sent.id, opts.waitMs);

@@ -153,7 +153,7 @@ export function useStep() {
       ),
     onMutate: async (v) => {
       haptic.commit();
-      markOrdersSeen();
+      if (v.ticket.state === 'placed') markOrdersSeen([v.ticket.id]);
       await hold();
       const at = new Date().toISOString();
       put(v.ticket.id, (t) =>
