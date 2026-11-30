@@ -865,8 +865,8 @@ export interface LinePicks {
 
 /** Kernel 1.7 — what `POST /orders/:id/pay` asks the shopper to do next. Kernel 1.19 adds
  *  the in-page card: `card` (mount the card form), and from `POST /orders/:id/card`
- *  `challenge` (the bank's 3-D Secure, in an iframe) and `declined`. `redirect` is what a Core
- *  asked without `{ card: 'form' }` answers. */
+ *  `challenge` (the bank's 3-D Secure, in an iframe) and `declined`. `redirect` starts a hosted
+ *  checkout when the storefront can't configure the in-page form. */
 export type PaymentNext =
   | { kind: 'pix'; copyPaste: string; expiresAt: string | null }
   | { kind: 'redirect'; url: string }
@@ -876,6 +876,8 @@ export type PaymentNext =
       provider: 'mercadopago' | 'fake';
       publicKey: string;
       amountCents: number;
+      /** The store's checkout limit. Older Core responses omit it. */
+      maxInstallments?: number;
       /** why the last attempt was refused (shown above a fresh form) */
       declined: DeclineReason | null;
     }
@@ -1882,7 +1884,7 @@ export function createApi(baseUrl = '') {
           ...(opts?.cardForm || deviceId
             ? {
                 body: JSON.stringify({
-                  ...(opts?.cardForm ? { card: 'form' } : {}),
+                  ...(opts?.cardForm ? { card: 'form', cardInstallments: true } : {}),
                   ...(opts?.cardForm && opts.challengeDone ? { challenge: 'complete' } : {}),
                   ...(deviceId ? { deviceId } : {}),
                 }),

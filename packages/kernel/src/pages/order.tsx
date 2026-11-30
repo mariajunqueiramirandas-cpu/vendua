@@ -30,14 +30,15 @@ import { KLink } from '../sdk/sections.tsx';
 import { KERNEL_PATHS, resolvePaths } from '../config.ts';
 import { errorCode, errorCopy, showError, showInfo } from '../errors.ts';
 import { useNavigateTo } from '../primitives.tsx';
-import type {
-  CardPaymentInput,
-  ImportReport,
-  Order,
-  OrderSinal,
-  OrderTracking,
-  PaymentNext,
-  StoreProfile,
+import {
+  ApiError,
+  type CardPaymentInput,
+  type ImportReport,
+  type Order,
+  type OrderSinal,
+  type OrderTracking,
+  type PaymentNext,
+  type StoreProfile,
 } from '../api.ts';
 import { CardFields, ChallengeFrame, declineCopy } from '../card-payment.tsx';
 import { mpDeviceId } from '../mp-device.ts';
@@ -227,7 +228,14 @@ function useOnlinePayment(
     } catch (err) {
       if (!alive.current) return;
       const code = errorCode(err);
-      if (code === 'INVALID_PAYMENT') return showForm(cfg, 'card_data');
+      if (code === 'INVALID_PAYMENT') {
+        const maxInstallments = err instanceof ApiError ? err.details?.maxInstallments : undefined;
+        if (typeof maxInstallments === 'number') {
+          showForm({ ...cfg, maxInstallments }, null);
+          showInfo('card-installments', 'As opções de parcelamento mudaram. Tente de novo.');
+        } else showForm(cfg, 'card_data');
+        return;
+      }
       setCardView(null);
       if (code === 'PAYMENT_IN_PROGRESS') {
         // an earlier submit is still with the bank: wait for it, then ask again
@@ -347,6 +355,7 @@ function useOnlinePayment(
             provider={cfg.provider}
             publicKey={cfg.publicKey}
             amountCents={cfg.amountCents}
+            maxInstallments={cfg.maxInstallments ?? 12}
             submitLabel={`Pagar ${formatCents(cfg.amountCents, currency)}`}
             onReady={() => setFields('ready')}
             onError={() => setFields('unavailable')}

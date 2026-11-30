@@ -109,6 +109,7 @@ interface CardFieldsProps {
   provider: 'mercadopago' | 'fake';
   publicKey: string;
   amountCents: number;
+  maxInstallments: number;
   submitLabel: string;
   onReady: () => void;
   onError: () => void;
@@ -141,7 +142,7 @@ export function CardFields(p: CardFieldsProps) {
               style: brickStyle(),
               texts: { formSubmit: p.submitLabel },
             },
-            paymentMethods: { maxInstallments: 12 },
+            paymentMethods: { minInstallments: 1, maxInstallments: p.maxInstallments },
           },
           callbacks: {
             onReady: () => live && props.current.onReady(),

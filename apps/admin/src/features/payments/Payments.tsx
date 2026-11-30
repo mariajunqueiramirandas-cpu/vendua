@@ -34,7 +34,7 @@ import { Card, Section } from '../../ui/Card.tsx';
 import { RankBars } from '../../ui/charts.tsx';
 import { DuaNote, encomendaConflictText, ErrorState, messageOf } from '../../ui/feedback.tsx';
 import { cn } from '../../ui/cn.ts';
-import { Chips, Field, TextInput, Toggle } from '../../ui/fields.tsx';
+import { Chips, Field, Select, TextInput, Toggle } from '../../ui/fields.tsx';
 import { Notice } from '../../ui/Notice.tsx';
 import { PageBody, PageHeader } from '../../ui/Page.tsx';
 import { payError, payLabel, REVIEW } from '../../ui/PaymentChip.tsx';
@@ -393,6 +393,13 @@ function Methods({ data, canEdit }: { data: PaymentsData; canEdit: boolean }) {
       toast.error(payError(e));
     },
   });
+  const saveInstallments = useMutation({
+    mutationFn: (cardMaxInstallments: number) => api.updatePayments({ cardMaxInstallments }),
+    onSuccess: ({ cardMaxInstallments }) =>
+      qc.setQueryData<PaymentsData>(qk.payments, (d) => d && { ...d, cardMaxInstallments }),
+    onError: (e) => toast.error(payError(e)),
+  });
+  const saving = save.isPending || saveOff.isPending || saveInstallments.isPending;
   const live = mpLive(data.mercadoPago);
   const effectiveMethods = live ? data.methods : data.methods.filter((m) => m !== 'card_online');
   const on = (m: MethodId) => effectiveMethods.includes(m);
@@ -481,13 +488,7 @@ function Methods({ data, canEdit }: { data: PaymentsData; canEdit: boolean }) {
             <div className="min-w-0 flex-1">
               <Toggle
                 checked={on(r.id)}
-                disabled={
-                  !canEdit ||
-                  save.isPending ||
-                  saveOff.isPending ||
-                  r.locked ||
-                  (on(r.id) && lastFor(r.id))
-                }
+                disabled={!canEdit || saving || r.locked || (on(r.id) && lastFor(r.id))}
                 onChange={(v) =>
                   save.mutate(
                     v ? [...effectiveMethods, r.id] : effectiveMethods.filter((x) => x !== r.id),
@@ -504,7 +505,7 @@ function Methods({ data, canEdit }: { data: PaymentsData; canEdit: boolean }) {
                     !isOwnMethod(r.id) && builtIn(takes(mode, effectiveMethods)).length === 1
                   }
                   lock={(mode) => lockFor(r.id, mode)}
-                  canEdit={canEdit && !save.isPending && !saveOff.isPending}
+                  canEdit={canEdit && !saving}
                   onToggle={(mode) => {
                     const off = data.methodsOff[mode];
                     saveOff.mutate({
@@ -513,6 +514,35 @@ function Methods({ data, canEdit }: { data: PaymentsData; canEdit: boolean }) {
                     });
                   }}
                 />
+              ) : null}
+              {r.id === 'card_online' && on(r.id) && data.cardInstallmentBounds ? (
+                <fieldset disabled={!canEdit || saving} className="mb-2 mt-1 max-w-xs">
+                  <Field
+                    label="Máximo de parcelas"
+                    htmlFor="card-max-installments"
+                    state={
+                      saveInstallments.isPending
+                        ? 'saving'
+                        : saveInstallments.isSuccess
+                          ? 'saved'
+                          : 'idle'
+                    }
+                  >
+                    <Select
+                      id="card-max-installments"
+                      value={String(
+                        saveInstallments.isPending
+                          ? saveInstallments.variables
+                          : data.cardMaxInstallments,
+                      )}
+                      onChange={(value) => saveInstallments.mutate(Number(value))}
+                      options={Array.from({ length: data.cardInstallmentBounds.max }, (_, i) => ({
+                        value: String(i + 1),
+                        label: i === 0 ? 'À vista (1x)' : `Até ${i + 1}x`,
+                      }))}
+                    />
+                  </Field>
+                </fieldset>
               ) : null}
               {on(r.id) || (r.own && canEdit) ? (
                 <div className="flex flex-wrap items-start gap-x-2">

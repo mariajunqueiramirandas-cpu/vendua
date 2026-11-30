@@ -495,7 +495,7 @@ export function mountCommerce(d: Deps) {
     ).length > 0;
 
   // The order page asks how to pay: the live Pix QR, the card form (Kernel 1.19+ sends
-  // `{"card":"form"}`; older Kernels get the hosted checkout), or nothing left to do. Also the
+  // `{"card":"form"}` when it wants the in-page form), a hosted checkout, or nothing left to do. Also the
   // card's sync point (a hosted return, a finished 3DS challenge) — it asks MP before the webhook.
   // per IP: shoppers behind one NAT (a shared wifi) pay at the same time
   checkout.use('/orders/:id/pay', limiter(60));
@@ -530,6 +530,7 @@ export function mountCommerce(d: Deps) {
           cartId,
           {
             ...payCtx(c, cardForm, cardForm && body.challenge === 'complete'),
+            cardInstallments: cardForm && body.cardInstallments === true,
             deviceId: deviceIdOr(body.deviceId),
           },
         );

@@ -209,7 +209,7 @@ describe('checkout — online methods and pickup', () => {
     expect(assigned).toEqual([]);
     const pay = c.calls.filter((x) => x.path === `/checkout/v1/orders/${ORDER_ID}/pay`);
     expect(pay).toHaveLength(1);
-    expect(pay[0]?.body).toEqual({ card: 'form' });
+    expect(pay[0]?.body).toEqual({ card: 'form', cardInstallments: true });
     expect($('[data-vendua="checkout-success"]')).not.toBeNull();
     expect($('[data-vendua="card-payment"]')?.getAttribute('data-phase')).toBe('ready');
     expect($('[data-vendua="payment-status"]')).toBeNull();
@@ -483,7 +483,10 @@ describe('order page — the card in the page (Kernel 1.19)', () => {
     );
     m = await mount({ path: `/pedido/${ORDER_ID}` });
     await flush(10);
-    expect(c.calls.find((x) => x.path.endsWith('/pay'))?.body).toEqual({ card: 'form' });
+    expect(c.calls.find((x) => x.path.endsWith('/pay'))?.body).toEqual({
+      card: 'form',
+      cardInstallments: true,
+    });
     expect(phase()).toBe('ready');
     expect(text('[data-vendua="card-payment"]')).toContain('vão direto para o Mercado Pago');
     expect(text('[data-vendua="card-payment"] [data-part="amount"]')).toMatch(/R\$\s47,00/);
@@ -583,7 +586,11 @@ describe('order page — the card in the page (Kernel 1.19)', () => {
       // MP hasn't settled it yet: processing, never a fresh card form
       const pays = c.calls.filter((x) => x.path.endsWith('/pay'));
       expect(pays).toHaveLength(2);
-      expect(pays[1]?.body).toEqual({ card: 'form', challenge: 'complete' });
+      expect(pays[1]?.body).toEqual({
+        card: 'form',
+        cardInstallments: true,
+        challenge: 'complete',
+      });
       expect($('[data-vendua="card-challenge"]')).toBeNull();
       expect($('[data-vendua="card-fields"]')).toBeNull();
       expect($('[data-vendua="payment-status"]')?.getAttribute('data-status')).toBe('processing');
@@ -640,7 +647,7 @@ describe('order page — the card in the page (Kernel 1.19)', () => {
       expect($('[data-part="retry"]')).not.toBeNull();
     });
 
-    test('loads the SDK once and mounts the Brick with the amount and the store’s colours', async () => {
+    test('loads the SDK once and mounts the Brick with the amount, store colours and installment limit', async () => {
       const created: { brick: string; id: string; settings: Record<string, any> }[] = [];
       const unmounted: number[] = [];
       class FakeMP {
@@ -673,7 +680,7 @@ describe('order page — the card in the page (Kernel 1.19)', () => {
             order: order(3, { method: 'card_online', status: 'paid' }),
             next: { kind: 'none' },
           }),
-        MP,
+        { ...MP, maxInstallments: 3 },
       );
       m = await mount({ path: `/pedido/${ORDER_ID}` });
       await flush(10);
@@ -689,7 +696,10 @@ describe('order page — the card in the page (Kernel 1.19)', () => {
       expect(b!.settings.customization.visual.texts.formSubmit).toMatch(/^Pagar R\$\s47,00$/);
       expect(b!.settings.customization.visual.style.theme).toBe('default');
       expect(b!.settings.customization.visual.style.customVariables.baseColor).toBe('#224466');
-      expect(b!.settings.customization.paymentMethods.maxInstallments).toBe(12);
+      expect(b!.settings.customization.paymentMethods).toEqual({
+        minInstallments: 1,
+        maxInstallments: 3,
+      });
       expect(phase()).toBe('loading');
       await act(async () => b!.settings.callbacks.onReady());
       expect(phase()).toBe('ready');
@@ -716,6 +726,47 @@ describe('order page — the card in the page (Kernel 1.19)', () => {
       });
       expect($('[data-vendua="payment-status"]')?.getAttribute('data-status')).toBe('paid');
       expect(unmounted).toHaveLength(1);
+    });
+
+    test('a lower limit returned at submit remounts the Brick with the new options', async () => {
+      const created: Record<string, any>[] = [];
+      (globalThis as { MercadoPago?: unknown }).MercadoPago = class {
+        bricks() {
+          return {
+            create: async (_brick: string, _id: string, cfg: Record<string, any>) => {
+              created.push(cfg);
+              cfg.callbacks.onReady();
+              return { unmount: () => {} };
+            },
+          };
+        }
+      };
+      cardCore(
+        () =>
+          json(422, {
+            error: {
+              code: 'INVALID_PAYMENT',
+              message: 'installments exceed the store limit',
+              details: { field: 'installments', maxInstallments: 1 },
+            },
+          }),
+        MP,
+      );
+      m = await mount({ path: `/pedido/${ORDER_ID}` });
+      await flush(10);
+      expect(created[0]?.customization.paymentMethods.maxInstallments).toBe(12);
+      await act(async () => {
+        await created[0]!.callbacks.onSubmit({
+          token: 'mp-token-1',
+          payment_method_id: 'master',
+          installments: 3,
+          payer: { email: 'ana@example.com' },
+        });
+      });
+      await flush(6);
+      expect(created).toHaveLength(2);
+      expect(created[1]?.customization.paymentMethods.maxInstallments).toBe(1);
+      expect(phase()).toBe('ready');
     });
   });
 });
@@ -774,7 +825,11 @@ describe("online Pix — Mercado Pago's device id (Kernel 1.20)", () => {
     await wait(150);
     await flush(6);
     expect(pays(c)).toHaveLength(1);
-    expect(pays(c)[0]?.body).toEqual({ card: 'form', deviceId: 'armor.0fa5c2f8b4fb1c2d' });
+    expect(pays(c)[0]?.body).toEqual({
+      card: 'form',
+      cardInstallments: true,
+      deviceId: 'armor.0fa5c2f8b4fb1c2d',
+    });
     expect(pixCode()).toBe(QR);
     // re-renders and the order's refresh never inject it again
     expect(scripts()).toHaveLength(1);
@@ -790,7 +845,7 @@ describe("online Pix — Mercado Pago's device id (Kernel 1.20)", () => {
     await wait(MP_DEVICE_WAIT_MS);
     await flush(6);
     expect(pays(c)).toHaveLength(1);
-    expect(pays(c)[0]?.body).toEqual({ card: 'form' });
+    expect(pays(c)[0]?.body).toEqual({ card: 'form', cardInstallments: true });
     expect(pixCode()).toBe(QR);
     expect(Date.now() - t0).toBeLessThan(MP_DEVICE_WAIT_MS + 1000);
   });
@@ -800,7 +855,7 @@ describe("online Pix — Mercado Pago's device id (Kernel 1.20)", () => {
     const t0 = Date.now();
     m = await mount({ path: `/pedido/${ORDER_ID}` });
     await flush(10);
-    expect(pays(c)[0]?.body).toEqual({ card: 'form' });
+    expect(pays(c)[0]?.body).toEqual({ card: 'form', cardInstallments: true });
     expect(pixCode()).toBe(QR);
     expect(Date.now() - t0).toBeLessThan(MP_DEVICE_WAIT_MS);
     expect(scripts()).toHaveLength(0);
@@ -811,7 +866,11 @@ describe("online Pix — Mercado Pago's device id (Kernel 1.20)", () => {
     const c = pixCore();
     m = await mount({ path: `/pedido/${ORDER_ID}` });
     await flush(10);
-    expect(pays(c)[0]?.body).toEqual({ card: 'form', deviceId: 'armor.from-the-sdk' });
+    expect(pays(c)[0]?.body).toEqual({
+      card: 'form',
+      cardInstallments: true,
+      deviceId: 'armor.from-the-sdk',
+    });
     expect(scripts()).toHaveLength(0);
   });
 
@@ -830,7 +889,7 @@ describe("online Pix — Mercado Pago's device id (Kernel 1.20)", () => {
     });
     m = await mount({ path: `/pedido/${ORDER_ID}` });
     await flush(10);
-    expect(pays(c)[0]?.body).toEqual({ card: 'form' });
+    expect(pays(c)[0]?.body).toEqual({ card: 'form', cardInstallments: true });
     expect($('[data-vendua="card-payment"]')?.getAttribute('data-phase')).toBe('ready');
     expect(scripts()).toHaveLength(0);
   });
@@ -1103,13 +1162,16 @@ describe('payOrder / payCard — the Kernel 1.19 calls', () => {
     deviceId: null,
   };
 
-  test('payOrder sends { card: "form" } only when asked', async () => {
+  test('payOrder requests the card form with installment support only when asked', async () => {
     answer({ kind: 'none' });
     const api = createApi('https://api.test');
     await api.payOrder(ORDER_ID);
     expect(seen[0]?.init?.body).toBeUndefined();
     await api.payOrder(ORDER_ID, { cardForm: true });
-    expect(JSON.parse(String(seen[1]?.init?.body))).toEqual({ card: 'form' });
+    expect(JSON.parse(String(seen[1]?.init?.body))).toEqual({
+      card: 'form',
+      cardInstallments: true,
+    });
   });
 
   test('payOrder sends deviceId (Kernel 1.20) only when it is one Core takes', async () => {
@@ -1117,11 +1179,15 @@ describe('payOrder / payCard — the Kernel 1.19 calls', () => {
     const api = createApi('https://api.test');
     const body = (i: number) => seen[i]?.init?.body;
     await api.payOrder(ORDER_ID, { cardForm: true, deviceId: 'armor.a1:b_2-c' });
-    expect(JSON.parse(String(body(0)))).toEqual({ card: 'form', deviceId: 'armor.a1:b_2-c' });
+    expect(JSON.parse(String(body(0)))).toEqual({
+      card: 'form',
+      cardInstallments: true,
+      deviceId: 'armor.a1:b_2-c',
+    });
     await api.payOrder(ORDER_ID, { deviceId: 'armor.1' });
     expect(JSON.parse(String(body(1)))).toEqual({ deviceId: 'armor.1' });
     await api.payOrder(ORDER_ID, { cardForm: true, deviceId: null });
-    expect(JSON.parse(String(body(2)))).toEqual({ card: 'form' });
+    expect(JSON.parse(String(body(2)))).toEqual({ card: 'form', cardInstallments: true });
     // MercadoPago.js's id today: 231 characters
     const armor = `armor.${'9008e679'.repeat(24)}.${'e118d3f3'.repeat(4)}`;
     await api.payOrder(ORDER_ID, { deviceId: armor });

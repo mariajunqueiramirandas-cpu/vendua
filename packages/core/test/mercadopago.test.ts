@@ -342,6 +342,7 @@ describe('mercado pago adapter', () => {
       notificationUrl: 'https://painel.x/hook',
       backUrl: 'https://doces.vendua.com.br/pedido/order-1?pagamento=retorno',
       applicationFeeCents: 0,
+      maxInstallments: 3,
       statementDescriptor: 'Doces da Praia',
       expiresAt: new Date('2026-09-30T17:00:00.000Z'),
     });
@@ -364,6 +365,8 @@ describe('mercado pago adapter', () => {
       expiration_date_to: '2026-09-30T14:00:00.000-03:00',
       payment_methods: {
         excluded_payment_types: [{ id: 'ticket' }, { id: 'bank_transfer' }, { id: 'atm' }],
+        installments: 3,
+        default_installments: 1,
       },
     });
   });
