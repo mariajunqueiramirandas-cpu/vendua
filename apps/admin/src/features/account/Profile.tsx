@@ -240,7 +240,7 @@ function ProfileView({ view }: { view: View }) {
                       <SpeakerHigh className="size-5" /> Som
                     </span>
                   }
-                  description="O som do painel para ao abrir ou aceitar o pedido, ou quando o WhatsApp confirma a leitura do aviso."
+                  description="O som se repete enquanto o pedido estiver em Novos, até o limite de toques por pedido."
                 />
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Field label="Estilo do som" htmlFor="order-sound-style">

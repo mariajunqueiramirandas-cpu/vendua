@@ -1,15 +1,22 @@
 /// <reference types="bun" />
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { afterEach, expect, spyOn, test } from 'bun:test';
+import { afterEach, expect, jest, spyOn, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { PaySheet } from '../src/features/pdv/PaySheet.tsx';
 import { useTicket, type PickedLine, type Ticket } from '../src/features/pdv/data.ts';
-import { api, type PdvPaymentIn, type Session } from '../src/lib/api.ts';
+import { api, type Order, type PdvPaymentIn, type Session } from '../src/lib/api.ts';
 import { qk } from '../src/lib/query.ts';
-import { resetLive, useLiveState, useLiveStream } from '../src/lib/live.ts';
+import {
+  resetLive,
+  setOrderSound,
+  useLiveState,
+  useLiveStream,
+  useVisibleOrderAlerts,
+} from '../src/lib/live.ts';
 import { SessionCtx } from '../src/lib/session.ts';
+import * as sound from '../src/lib/sound.ts';
 import { platform } from '../src/platform/index.ts';
 
 let root: Root | undefined;
@@ -93,6 +100,76 @@ test('resetLive clears order alerts and disconnects the live stream', async () =
   } finally {
     connect.mockRestore();
     order.mockRestore();
+  }
+});
+
+test('an open Pedidos board rings until acceptance or the configured number of plays', async () => {
+  let stream!: Parameters<typeof platform.stream>[1];
+  const connect = spyOn(platform, 'stream').mockImplementation((_, handlers) => {
+    stream = handlers;
+    return () => {};
+  });
+  const cancelChime = jest.fn();
+  const chime = spyOn(sound, 'chimeNewOrder').mockReturnValue(cancelChime);
+  const order = spyOn(api, 'order').mockImplementation(async (id) => ({
+    order: { id, state: 'placed', number: 1, totalCents: 1000 } as Order,
+    customer: null,
+  }));
+  const status = spyOn(api, 'orderAlert').mockResolvedValue({
+    pending: false,
+    awaitingAcceptance: false,
+  });
+  const notices = spyOn(platform, 'ordersSeen').mockImplementation(() => {});
+  function Board({ ids }: { ids: string[] }) {
+    useLiveStream(true);
+    useVisibleOrderAlerts(ids, false);
+    return null;
+  }
+  const change = (topic: string, id: string) =>
+    act(async () => stream.event('change', JSON.stringify({ topic, id })));
+  const tick = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+
+  jest.useFakeTimers();
+  setOrderSound('beep', 3, 2);
+  try {
+    await render(<Board ids={[]} />);
+    await act(async () => stream.event('hello', '{}'));
+    await change('order.placed', 'accepted');
+    await render(<Board ids={['accepted']} />);
+    expect(notices).toHaveBeenCalledWith(['accepted']);
+    expect(chime.mock.calls).toEqual([['beep', 3]]);
+    expect(cancelChime).not.toHaveBeenCalled();
+    await change('order.changed', 'accepted');
+    expect(status).toHaveBeenCalledWith('accepted');
+    expect(cancelChime).toHaveBeenCalledTimes(1);
+    await tick(20_000);
+    expect(chime).toHaveBeenCalledTimes(1);
+
+    await change('order.placed', 'waiting');
+    await render(<Board ids={['waiting']} />);
+    // Reading elsewhere clears the system notification while the order still needs acceptance.
+    await change('order.alert_seen', 'waiting');
+    status.mockResolvedValueOnce({ pending: false, awaitingAcceptance: true });
+    await act(async () => stream.event('hello', '{}'));
+    expect(status).toHaveBeenLastCalledWith('waiting');
+    await tick(20_000);
+    expect(chime.mock.calls).toEqual([
+      ['beep', 3],
+      ['beep', 3],
+      ['beep', 3],
+    ]);
+    await tick(120_000);
+    await change('order.placed', 'waiting');
+    expect(chime).toHaveBeenCalledTimes(3);
+  } finally {
+    act(resetLive);
+    setOrderSound('marimba', 1, sound.DEFAULT_ORDER_SOUND_PLAYS);
+    jest.useRealTimers();
+    connect.mockRestore();
+    chime.mockRestore();
+    order.mockRestore();
+    status.mockRestore();
+    notices.mockRestore();
   }
 });
 

@@ -11,7 +11,7 @@ import {
   type OrderState,
 } from '../../lib/api.ts';
 import { haptic } from '../../lib/haptics.ts';
-import { markOrdersSeen, usePollWhenOffline } from '../../lib/live.ts';
+import { markOrdersSeen, stopOrderSound, usePollWhenOffline } from '../../lib/live.ts';
 import { qk, useMutation } from '../../lib/query.ts';
 import { messageOf } from '../../ui/feedback.tsx';
 import { toast } from '../../ui/Toast.tsx';
@@ -183,6 +183,9 @@ export function useStep() {
       }
       haptic.error();
       toast.error(messageOf(e));
+    },
+    onSuccess: ({ order }) => {
+      if (order.state !== 'placed') stopOrderSound(order.id);
     },
     onSettled: () => {
       settle();

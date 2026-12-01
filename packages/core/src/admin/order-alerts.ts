@@ -13,12 +13,17 @@ export async function markOrderAlertsSeenTx(tx: Sql, tenantId: string, ids: stri
   return seen;
 }
 
-export async function orderAlertPendingTx(tx: Sql, tenantId: string, id: string) {
-  const [order] = await tx`
-    select 1 from orders where tenant_id = ${tenantId} and id = ${id}
-      and state = 'placed' and merchant_alert_seen_at is null
+export async function orderAlertStatusTx(tx: Sql, tenantId: string, id: string) {
+  const [order] = await tx<{ awaitingAcceptance: boolean; pending: boolean }[]>`
+    select state = 'placed' as "awaitingAcceptance",
+      state = 'placed' and merchant_alert_seen_at is null as pending
+    from orders where tenant_id = ${tenantId} and id = ${id}
   `;
-  return !!order;
+  return order ?? { awaitingAcceptance: false, pending: false };
+}
+
+export async function orderAlertPendingTx(tx: Sql, tenantId: string, id: string) {
+  return (await orderAlertStatusTx(tx, tenantId, id)).pending;
 }
 
 export const orderAlertRef = (tenantId: string, orderId: string) =>

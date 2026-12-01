@@ -4,7 +4,7 @@ import { orderPath } from '@vendua/kernel/rules';
 import { deliveryQuoteAction, pathMode } from '../../ui/orderMode.ts';
 import { api, ApiError, type Board, type Order, type OrderState } from '../../lib/api.ts';
 import { haptic } from '../../lib/haptics.ts';
-import { markOrdersSeen } from '../../lib/live.ts';
+import { markOrdersSeen, stopOrderSound } from '../../lib/live.ts';
 import { qk, queryClient } from '../../lib/query.ts';
 import { payError } from '../../ui/PaymentChip.tsx';
 import { dismiss, toast } from '../../ui/Toast.tsx';
@@ -94,6 +94,7 @@ export function transitionOptions(): MutationOptions<{ order: Order }, Error, Mo
       toast.error(payError(e));
     },
     onSuccess: ({ order }, v) => {
+      if (order.state !== 'placed') stopOrderSound(order.id);
       put(order.id, (o) => (o.version > order.version ? o : order));
       qc.setQueryData<OrderData>(qk.order(order.id), (old) => ({
         customer: old?.customer ?? null,
