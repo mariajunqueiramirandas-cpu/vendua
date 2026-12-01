@@ -24,7 +24,7 @@ import { useAutosave } from '../../lib/autosave.ts';
 import { useLandOnHash } from '../../lib/hash.ts';
 import { dateShort, hhmm, isoDate, maskCep, money, phone, plural } from '../../lib/format.ts';
 import { qk, useMutation } from '../../lib/query.ts';
-import { Button, IconButton } from '../../ui/Button.tsx';
+import { Button, ButtonLink, IconButton } from '../../ui/Button.tsx';
 import { Card, Section } from '../../ui/Card.tsx';
 import { ChoiceCards } from '../../ui/Choice.tsx';
 import { Disclosure, MoreOptions } from '../../ui/Disclosure.tsx';
@@ -841,6 +841,9 @@ function Delivery({
                     />
                   </Field>
                 </MoreOptions>
+                <ButtonLink to="/loja/pagamentos" size="sm" variant="secondary">
+                  Configurar pagamentos da retirada
+                </ButtonLink>
               </div>
             ) : null}
           </Card>

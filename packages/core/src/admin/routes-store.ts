@@ -31,7 +31,12 @@ import {
   type AdminDeps,
 } from './context.ts';
 import { onlineOffer } from '../modules/payments/store-payments.ts';
-import { assertNoEncomendaConflict, readCustomMethods } from '../modules/payment-adjustments.ts';
+import {
+  assertNoEncomendaConflict,
+  isPaymentMethod,
+  PAYMENT_METHODS,
+  readCustomMethods,
+} from '../modules/payment-adjustments.ts';
 import { DEPOSIT_POLICY_MAX } from '../modules/sinal.ts';
 import { bodyOf, handlers } from './handlers.ts';
 import { emitAdminTx } from './live.ts';
@@ -40,9 +45,6 @@ import { log } from '../platform/log.ts';
 import { storeOrigin } from '../platform/store-origin.ts';
 import { normalizeCep, parsePolygon, type LatLng } from '../modules/geo.ts';
 import { PLACE_QUERY_MAX, PLACE_QUERY_MIN, storeNearby } from '../modules/geocode.ts';
-
-/** encomendas: the offline methods a preorder may be limited to, and the store's own (0160) */
-const METHODS = ['pix', 'card_on_delivery', 'cash', 'meal_voucher'] as const;
 
 const storeLog = log.child({ mod: 'admin-store' });
 
@@ -671,8 +673,8 @@ export function mountStore(d: AdminDeps) {
           if (
             !Array.isArray(pm) ||
             pm.length === 0 ||
-            pm.length > METHODS.length + own.length ||
-            !pm.every((x) => (METHODS as readonly unknown[]).includes(x) || own.includes(x))
+            pm.length > PAYMENT_METHODS.length + own.length ||
+            !pm.every((x) => isPaymentMethod(x) || own.includes(x))
           )
             throw new HttpError(422, 'BAD_REQUEST', 'pick at least one payment method', {
               field: 'paymentMethods',

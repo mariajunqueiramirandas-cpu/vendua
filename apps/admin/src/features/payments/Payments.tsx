@@ -61,9 +61,9 @@ const METHOD: Record<PayMethod, { label: string; Icon: typeof PixLogo; hint: str
     hint: 'O cliente paga com cartão no site, na tela do Mercado Pago.',
   },
   card_on_delivery: {
-    label: 'Cartão na entrega',
+    label: 'Cartão na maquininha',
     Icon: CreditCard,
-    hint: 'Na maquininha, na entrega ou retirada.',
+    hint: 'O cliente paga ao receber o pedido ou ao retirar na loja.',
   },
   meal_voucher: {
     label: 'Vale-refeição',
@@ -233,8 +233,8 @@ export function PaymentMethods() {
               title="O que a loja aceita"
               hint={
                 owner
-                  ? 'Só aparecem na loja as que estão ligadas.'
-                  : 'Só quem é dono da loja muda isto.'
+                  ? 'Escolha o que aparece no checkout do site para pedidos com entrega ou retirada.'
+                  : 'Formas exibidas no checkout do site. Só quem é dono da loja pode mudar.'
               }
             >
               <Methods data={d} canEdit={owner} />
@@ -403,8 +403,7 @@ function Methods({ data, canEdit }: { data: PaymentsData; canEdit: boolean }) {
   const live = mpLive(data.mercadoPago);
   const effectiveMethods = live ? data.methods : data.methods.filter((m) => m !== 'card_online');
   const on = (m: MethodId) => effectiveMethods.includes(m);
-  // a split only means something while the store both delivers and hands over at the counter
-  const split = data.modes.delivery && data.modes.pickup;
+  const modes = (['delivery', 'pickup'] as const).filter((mode) => data.modes[mode]);
   const takes = (mode: HandoverMode, methods: MethodId[]) =>
     methods.filter((x) => !data.methodsOff[mode].includes(x));
   // each mode keeps a built-in method (a storefront on an older Kernel offers only those): Core
@@ -490,16 +489,15 @@ function Methods({ data, canEdit }: { data: PaymentsData; canEdit: boolean }) {
                 checked={on(r.id)}
                 disabled={!canEdit || saving || r.locked || (on(r.id) && lastFor(r.id))}
                 onChange={(v) =>
-                  save.mutate(
-                    v ? [...effectiveMethods, r.id] : effectiveMethods.filter((x) => x !== r.id),
-                  )
+                  save.mutate(v ? [...data.methods, r.id] : data.methods.filter((x) => x !== r.id))
                 }
                 label={r.label}
                 description={r.hint}
               />
-              {on(r.id) && split ? (
+              {on(r.id) && modes.length > 0 ? (
                 <ModesLine
                   label={r.label}
+                  modes={modes}
                   takes={(mode) => !data.methodsOff[mode].includes(r.id)}
                   last={(mode) =>
                     !isOwnMethod(r.id) && builtIn(takes(mode, effectiveMethods)).length === 1
@@ -595,11 +593,15 @@ function Methods({ data, canEdit }: { data: PaymentsData; canEdit: boolean }) {
   );
 }
 
-const MODE_WORD: Record<HandoverMode, string> = { delivery: 'Na entrega', pickup: 'Na retirada' };
+const MODE_LABEL: Record<HandoverMode, string> = {
+  delivery: 'Para entrega',
+  pickup: 'Para retirada',
+};
 
 /** Under a method's toggle: whether delivery and pickup each take it. */
 function ModesLine({
   label,
+  modes,
   takes,
   last,
   lock,
@@ -607,6 +609,7 @@ function ModesLine({
   onToggle,
 }: {
   label: string;
+  modes: HandoverMode[];
   takes: (mode: HandoverMode) => boolean;
   /** the mode's only method left: it can't be turned off there */
   last: (mode: HandoverMode) => boolean;
@@ -616,8 +619,12 @@ function ModesLine({
   onToggle: (mode: HandoverMode) => void;
 }) {
   return (
-    <div role="group" aria-label={`${label}: onde aceita`} className="-mt-1 flex gap-2 pb-2">
-      {(['delivery', 'pickup'] as const).map((mode) => {
+    <div
+      role="group"
+      aria-label={`${label} no checkout`}
+      className="-mt-1 flex flex-wrap gap-2 pb-2"
+    >
+      {modes.map((mode) => {
         const yes = takes(mode);
         const why = yes ? lock(mode) : null;
         return (
@@ -629,7 +636,7 @@ function ModesLine({
             // locked by the encomendas: still tappable, to say why instead of switching
             aria-disabled={why ? true : undefined}
             aria-label={
-              why ? `${MODE_WORD[mode]}: fica ligado por causa das encomendas` : undefined
+              why ? `${MODE_LABEL[mode]} (fica ligado por causa das encomendas)` : undefined
             }
             disabled={!canEdit || (yes && last(mode))}
             onClick={() => (why ? toast.error(why) : onToggle(mode))}
@@ -646,7 +653,7 @@ function ModesLine({
             ) : yes ? (
               <Check weight="bold" className="size-3.5" aria-hidden />
             ) : null}
-            {MODE_WORD[mode]}
+            {MODE_LABEL[mode]}
           </button>
         );
       })}
