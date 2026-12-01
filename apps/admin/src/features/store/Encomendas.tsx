@@ -10,6 +10,7 @@ import {
 } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { MethodId, PayMethod, StoreView } from '../../lib/api.ts';
 import { dateShort, isoDate, money } from '../../lib/format.ts';
 import { qk } from '../../lib/query.ts';
@@ -35,7 +36,7 @@ import { toast } from '../../ui/Toast.tsx';
 const WEEK = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 /** a ceiling the merchant turns on starts here */
 const DEFAULT_CAP = 5;
-const PRE_METHODS: PayMethod[] = ['pix', 'card_on_delivery', 'cash', 'meal_voucher'];
+const PRE_METHODS: PayMethod[] = ['pix', 'card_online', 'card_on_delivery', 'cash', 'meal_voucher'];
 /** the share a sinal starts at when the owner turns it on */
 const DEFAULT_SINAL_BPS = 5000;
 const POLICY_MAX = 600;
@@ -84,17 +85,32 @@ export function Encomendas({
             </Field>
             <Field
               label="Pagamento das encomendas"
-              helper="Só estas formas aparecem para encomendas."
+              helper={
+                <>
+                  No checkout, só aparecem as formas selecionadas aqui e ativas para entrega ou
+                  retirada. Para receber cartão no site, conecte o Mercado Pago e ative o cartão em{' '}
+                  <Link
+                    to="/loja/pagamentos"
+                    className="font-semibold underline underline-offset-2"
+                  >
+                    Formas de pagamento
+                  </Link>
+                  .
+                </>
+              }
             >
-              <Chips
+              <Chips<MethodId>
                 multi
                 label="formas de pagamento das encomendas"
                 value={pre.paymentMethods}
                 options={[
-                  ...PRE_METHODS.map((m) => ({ value: m as MethodId, label: METHOD_LABEL[m] })),
+                  ...PRE_METHODS.map((m) => ({
+                    value: m,
+                    label: m === 'card_on_delivery' ? 'Cartão na maquininha' : METHOD_LABEL[m],
+                  })),
                   // the store's own (a social currency): by its name
                   ...(s.customPaymentMethods ?? []).map((o) => ({
-                    value: o.id as MethodId,
+                    value: o.id,
                     label: o.label,
                   })),
                 ]}

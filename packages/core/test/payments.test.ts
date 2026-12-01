@@ -95,12 +95,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
     h?: Record<string, string>,
   ) => ReturnType<typeof call>;
 
-  const shopper = async () => {
+  const shopper = async (id = productId) => {
     const s = await call('POST', '/checkout/v1/session', undefined, { host });
     expect(s.status).toBe(201);
     const auth = { host, authorization: `Bearer ${s.body.sessionToken}` };
     expect(
-      (await call('POST', '/checkout/v1/cart/items', { productId, qty: 2 }, auth)).status,
+      (await call('POST', '/checkout/v1/cart/items', { productId: id, qty: 2 }, auth)).status,
     ).toBe(200);
     return auth;
   };
@@ -262,6 +262,60 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
     const store = await call('GET', '/storefront/v1/store', undefined, { host });
     expect(store.body.onlinePayments).toEqual({ pix: true, card: true });
     expect(store.body.paymentMethods).toContain('card_online');
+  });
+
+  test('scheduled pickup takes online cards when allowed for both encomendas and pickup', async () => {
+    const [preorder] = await sql<{ id: string }[]>`
+      insert into products
+        (tenant_id, category_id, slug, name, base_price_cents, requires_preorder, preorder_lead_days)
+      select tenant_id, category_id, 'pudim-festa', 'Pudim de festa', base_price_cents, true, 1
+      from products where tenant_id = ${tenantId} and id = ${productId}
+      returning id
+    `;
+    const auth = await shopper(preorder!.id);
+    const { body } = await call('GET', '/checkout/v1/cart', undefined, auth);
+    const checkout = () =>
+      call(
+        'POST',
+        '/checkout/v1/checkout',
+        {
+          customer: { name: 'Joana Lima', phone: '(22) 98888-7777' },
+          delivery: { mode: 'pickup' },
+          payment: { method: 'card_online' },
+          scheduledFor: body.cart.schedule.dates[0],
+        },
+        auth,
+      );
+    expect((await checkout()).body.error.code).toBe('PAYMENT_NOT_ALLOWED');
+    try {
+      const pre = await owner('PATCH', '/store', {
+        preorder: { paymentMethods: ['pix', 'card_online'] },
+      });
+      expect(pre.status).toBe(200);
+      expect(pre.body.preorder.paymentMethods).toEqual(['pix', 'card_online']);
+      const cart = await call('GET', '/checkout/v1/cart', undefined, auth);
+      expect(cart.body.cart.schedule.paymentMethods).toEqual(['pix', 'card_online']);
+
+      expect(
+        (await owner('PATCH', '/payments', { methodsOff: { pickup: ['card_online'] } })).status,
+      ).toBe(200);
+      expect((await checkout()).body.error.code).toBe('PAYMENT_METHOD_UNAVAILABLE');
+      expect((await owner('PATCH', '/payments', { methodsOff: {} })).status).toBe(200);
+
+      const placed = await checkout();
+      expect(placed.status).toBe(201);
+      expect(placed.body.order.payment).toMatchObject({
+        method: 'card_online',
+        online: true,
+        status: 'pending',
+      });
+      const started = await pay(placed.body.order.id, auth);
+      expect(started.status).toBe(200);
+      expect(started.body.next.kind).toBe('redirect');
+    } finally {
+      await owner('PATCH', '/payments', { methodsOff: {} });
+      await owner('PATCH', '/store', { preorder: { paymentMethods: ['pix'] } });
+    }
   });
 
   test('concurrent deliveries of one webhook settle it once; a stale fetch keeps the newer details', async () => {
