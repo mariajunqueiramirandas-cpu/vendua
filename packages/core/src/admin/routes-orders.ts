@@ -51,7 +51,7 @@ import {
 } from './context.ts';
 import { handlers } from './handlers.ts';
 import { emitAdminTx } from './live.ts';
-import { markOrderAlertsSeenTx, orderAlertPendingTx } from './order-alerts.ts';
+import { markOrderAlertsSeenTx, orderAlertStatusTx } from './order-alerts.ts';
 
 const refundLog = log.child({ mod: 'refunds' });
 
@@ -767,9 +767,7 @@ export function mountOrders(d: AdminDeps) {
 
   admin.get(
     '/orders/:id/alert',
-    read('attendant', async (tx, t, _m, c) => ({
-      pending: await orderAlertPendingTx(tx, t.id, uuidParam(c, 'id')),
-    })),
+    read('attendant', (tx, t, _m, c) => orderAlertStatusTx(tx, t.id, uuidParam(c, 'id'))),
   );
 
   admin.post(

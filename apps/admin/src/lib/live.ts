@@ -13,7 +13,7 @@ import { money } from './format.ts';
 
 // One stream per signed-in tab (Core: GET /admin/v1/events, read by platform.stream). Each change
 // invalidates what shows it; a new order also rings: chime + double vibration +
-// a live-region announcement, with a bounded number of repeats until someone looks.
+// a live-region announcement, with a bounded number of repeats while it awaits acceptance.
 
 type Topic =
   | 'order.placed'
@@ -168,6 +168,7 @@ export function setAnnouncer(fn: (text: string) => void) {
 }
 
 const orderRepeats = new Map<string, { played: number; at: number }>();
+const recentOrders = new Set<string>();
 const acknowledging = new Set<string>();
 let repeat: ReturnType<typeof setTimeout> | undefined;
 let ringing = new Set<string>();
@@ -208,23 +209,25 @@ function scheduleRepeat() {
   );
 }
 
-function stopOrderAlerts(ids: readonly string[]) {
-  for (const id of ids) {
-    orderRepeats.delete(id);
-    ringing.delete(id);
-  }
+export function stopOrderSound(id: string) {
+  const hadRepeat = orderRepeats.delete(id);
+  const wasRinging = ringing.delete(id);
+  if (!hadRepeat && !wasRinging) return;
   if (!ringing.size) stopChime();
+  scheduleRepeat();
+}
+
+function clearOrderNotices(ids: readonly string[]) {
   const unseen = state.unseen.filter((id) => !ids.includes(id));
   if (unseen.length !== state.unseen.length) set({ unseen });
-  scheduleRepeat();
   platform.ordersSeen(ids);
 }
 
-/** A visible order or an action on it acknowledges this order for the whole team. */
+/** Acknowledges notification delivery for the team. The panel sound follows the order state. */
 export function markOrdersSeen(ids: readonly string[]) {
   const batch = [...new Set(ids)].filter((id) => !acknowledging.has(id));
   if (!batch.length) return;
-  stopOrderAlerts(batch);
+  clearOrderNotices(batch);
   const generation = liveGeneration;
   for (let i = 0; i < batch.length; i += 50) {
     const orders = batch.slice(i, i + 50);
@@ -246,7 +249,7 @@ export function useVisibleOrderAlerts(ids: readonly string[], acknowledge: boole
     const seen = () => {
       if (document.visibilityState === 'visible') {
         if (acknowledge) markOrdersSeen(orderIds);
-        else stopOrderAlerts(orderIds);
+        else clearOrderNotices(orderIds);
       }
     };
     seen();
@@ -259,23 +262,34 @@ export function useVisibleOrderAlerts(ids: readonly string[], acknowledge: boole
   }, [key, acknowledge]);
 }
 
-function recheckOrderAlerts() {
-  if (!orderRepeats.size) return;
+function recheckOrderAlerts(ids = [...new Set([...orderRepeats.keys(), ...ringing])]) {
+  const tracked = ids.filter((id) => orderRepeats.has(id) || ringing.has(id));
+  if (!tracked.length) return;
   const generation = liveGeneration;
   void import('./api.ts').then(({ api }) => {
     if (generation !== liveGeneration) return;
-    for (const id of orderRepeats.keys())
+    for (const id of tracked)
       void api
         .orderAlert(id)
-        .then(({ pending }) => {
-          if (!pending && generation === liveGeneration) stopOrderAlerts([id]);
+        .then(async ({ pending, awaitingAcceptance }) => {
+          // Older Core versions report only whether the notification was seen.
+          const handled =
+            awaitingAcceptance === false ||
+            (awaitingAcceptance === undefined &&
+              !pending &&
+              (await api.order(id)).order.state !== 'placed');
+          if (generation !== liveGeneration) return;
+          if (!pending && state.unseen.includes(id)) clearOrderNotices([id]);
+          if (handled) stopOrderSound(id);
         })
         .catch(() => undefined);
   });
 }
 
 async function onPlaced(orderId: string) {
-  if (state.unseen.includes(orderId) || acknowledging.has(orderId)) return;
+  if (recentOrders.has(orderId) || orderRepeats.has(orderId) || ringing.has(orderId)) return;
+  recentOrders.add(orderId);
+  if (recentOrders.size > 200) recentOrders.delete(recentOrders.values().next().value!);
   const generation = liveGeneration;
   set({ unseen: [...state.unseen, orderId] });
   playOrders([orderId]);
@@ -286,6 +300,7 @@ async function onPlaced(orderId: string) {
     const { api } = await import('./api.ts');
     const { order } = await api.order(orderId);
     if (generation !== liveGeneration) return;
+    if (order.state !== 'placed') stopOrderSound(orderId);
     announce(`Pedido ${order.number} chegou, ${money(order.totalCents)}`);
     window.dispatchEvent(new CustomEvent('vendua:new-order', { detail: order }));
   } catch {
@@ -345,6 +360,7 @@ export function resetLive() {
   clearTimeout(repeat);
   stopChime();
   orderRepeats.clear();
+  recentOrders.clear();
   acknowledging.clear();
   if (flushTimer) clearTimeout(flushTimer);
   repeat = undefined;
@@ -461,10 +477,12 @@ export function useLiveStream(enabled: boolean) {
           return queueInvalidate('all');
         }
         queueInvalidate(TOPIC_KEYS[e.topic] ?? []);
-        if (e.topic === 'order.changed' && e.id && knows(e.id) && !isPaid(e.id))
-          paidWatch.add(e.id);
+        if (e.topic === 'order.changed' && e.id) {
+          recheckOrderAlerts([e.id]);
+          if (knows(e.id) && !isPaid(e.id)) paidWatch.add(e.id);
+        }
         if (e.topic === 'order.placed' && e.id) void onPlaced(e.id);
-        if (e.topic === 'order.alert_seen' && e.id) stopOrderAlerts([e.id]);
+        if (e.topic === 'order.alert_seen' && e.id) clearOrderNotices([e.id]);
         if (e.topic === 'vendedor.waiting' && e.id) void onShopperWaiting(e.id);
       }
     };

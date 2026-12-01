@@ -3071,7 +3071,8 @@ export const api = {
   search: (q: string) => get<SearchResult>(`/search?q=${encodeURIComponent(q)}`),
 
   board: () => get<Board>('/orders/board'),
-  orderAlert: (id: string) => get<{ pending: boolean }>(`/orders/${id}/alert`),
+  orderAlert: (id: string) =>
+    get<{ pending: boolean; awaitingAcceptance?: boolean }>(`/orders/${id}/alert`),
   seeOrderAlerts: (orderIds: string[]) =>
     send<{ ok: boolean }>('POST', '/orders/alerts/seen', { orderIds }),
   orders: (p: {

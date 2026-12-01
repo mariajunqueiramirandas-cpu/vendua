@@ -693,7 +693,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('merchant admin, Track A (db)', 
 
       const key = crypto.randomUUID();
       const ack = { orderIds: [order.id] };
-      expect((await owner('GET', `/orders/${order.id}/alert`)).body.pending).toBe(true);
+      expect((await owner('GET', `/orders/${order.id}/alert`)).body).toEqual({
+        pending: true,
+        awaitingAcceptance: true,
+      });
       expect(
         (await owner('POST', '/orders/alerts/seen', ack, { 'idempotency-key': key })).status,
       ).toBe(200);
@@ -702,11 +705,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('merchant admin, Track A (db)', 
           'x-idempotent-replay',
         ),
       ).toBe('true');
-      expect((await owner('GET', `/orders/${order.id}/alert`)).body.pending).toBe(false);
+      expect((await owner('GET', `/orders/${order.id}/alert`)).body).toEqual({
+        pending: false,
+        awaitingAcceptance: true,
+      });
       await setLast('4 minutes');
       await sweepAdmin(appSql, opts);
       expect(await rounds()).toBe(2);
       expect((await owner('GET', `/orders/${order.id}`)).body.order.state).toBe('placed');
+      expect(
+        (await owner('POST', `/orders/${order.id}/transition`, { to: 'confirmed' })).status,
+      ).toBe(200);
+      expect((await owner('GET', `/orders/${order.id}/alert`)).body).toEqual({
+        pending: false,
+        awaitingAcceptance: false,
+      });
 
       const capped = (await checkout()).order;
       await sql`update orders set placed_at = now() - interval '8 minutes',
