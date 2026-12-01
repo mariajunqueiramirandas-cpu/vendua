@@ -27,6 +27,26 @@ describe('StorefrontRoutes (Contract 2)', () => {
     expect($('.v-footer')).not.toBeNull();
   });
 
+  test('every storefront layout renders the Venduá watermark with a link to vendua.com.br', async () => {
+    mockCore({
+      templates: {
+        layout: {
+          version: 1,
+          page: 'layout',
+          sections: [{ id: 'content', type: 'sdk:page-content' }],
+        },
+      },
+    });
+    m = await mount({ path: '/' });
+    const watermark = $('[data-vendua="watermark"]');
+    expect(watermark).not.toBeNull();
+    expect(watermark?.textContent).toContain('Venduá');
+    const link = watermark?.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('https://vendua.com.br');
+    expect(link?.getAttribute('target')).toBe('_blank');
+    expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
   test('live Core templates win over the build snapshot', async () => {
     const snapshot: TemplateSet = {
       home: {
