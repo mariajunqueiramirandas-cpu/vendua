@@ -125,6 +125,28 @@ function RealNavigationType({ type, children }: { type: NavigationType; children
   );
 }
 
+const VENDUA_SITE_URL = 'https://vendua.com.br';
+
+function VenduaWatermark() {
+  return (
+    <div className="v-watermark" data-vendua="watermark">
+      <div className="v-watermark-inner">
+        <p className="v-watermark-text">
+          Sistema criado pela <strong>Venduá</strong>. Quer uma loja parecida? Acesse{' '}
+          <a
+            className="v-watermark-link"
+            href={VENDUA_SITE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            vendua.com.br
+          </a>
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function Layout({ type }: { type: NavigationType }) {
   const layout = useTemplate('layout');
   if (!layout) return null;
@@ -132,6 +154,7 @@ function Layout({ type }: { type: NavigationType }) {
     <RealNavigationType type={type}>
       <PageContextProvider value={{ page: 'layout', params: {} }}>
         <TemplateView template={layout} />
+        <VenduaWatermark />
       </PageContextProvider>
     </RealNavigationType>
   );

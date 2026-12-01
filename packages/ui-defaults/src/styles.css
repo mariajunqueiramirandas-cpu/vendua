@@ -58,7 +58,8 @@
   .v-card,
   .v-hours,
   .v-mods,
-  .v-notice {
+  .v-notice,
+  .v-watermark {
     box-sizing: border-box;
     font-family: var(--v-font-body, system-ui, sans-serif);
     line-height: 1.5;
@@ -2654,6 +2655,48 @@
   .v-footer .v-hours-today {
     color: inherit;
   }
+  /* platform attribution strip below the store's footer */
+  .v-watermark {
+    --_v-watermark-fg: color-mix(in srgb, var(--v-footer-fg) 72%, var(--v-footer-bg));
+    --_v-watermark-line: color-mix(in srgb, var(--v-footer-fg) 12%, transparent);
+    padding: 14px 0 calc(14px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--_v-watermark-line);
+    background: var(--v-footer-bg);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    color: var(--_v-watermark-fg);
+    text-align: center;
+  }
+  .v-watermark-inner {
+    box-sizing: border-box;
+    max-width: var(--v-page-max);
+    margin: 0 auto;
+    padding-inline: var(--_v-gutter);
+  }
+  .v-watermark-text {
+    margin: 0;
+    text-wrap: balance;
+  }
+  .v-watermark strong {
+    font-weight: 600;
+    color: var(--v-footer-fg);
+  }
+  .v-watermark-link {
+    color: var(--v-footer-fg);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-color: color-mix(in srgb, currentColor 38%, transparent);
+    white-space: nowrap;
+  }
+  .v-watermark-link:hover {
+    text-decoration-color: currentColor;
+  }
+  .v-watermark-link:focus-visible {
+    outline: var(--v-focus);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
   .v-status-card {
     display: grid;
     gap: 12px 32px;
@@ -4721,7 +4764,8 @@
     .v-toast-region,
     .v-bag-bar,
     .v-blocking-overlay,
-    .v-consent {
+    .v-consent,
+    .v-watermark {
       display: none !important;
     }
   }
