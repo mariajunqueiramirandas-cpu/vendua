@@ -285,7 +285,7 @@ export function CheckoutPage() {
   const keyNow = useRef(location.key);
   keyNow.current = location.key;
   const stepHeading = useRef<HTMLHeadingElement>(null);
-  // which way the last step change went: the new step's form slides in from that side
+  // The step direction also marks the first render of a new form for its entry animation.
   const prevStep = useRef(step);
   const stepDir = useRef<'push' | 'pop' | undefined>(undefined);
   if (prevStep.current !== step) {

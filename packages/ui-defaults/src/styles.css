@@ -29,6 +29,7 @@
     --v-focus: 2px solid var(--v-color-accent, #3f5e4e);
     /* private: the page gutter, widened into the notch when the store sets viewport-fit=cover */
     --_v-gutter: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    scrollbar-gutter: stable;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }
@@ -1152,8 +1153,7 @@
   .v-suggest[hidden] {
     display: none;
   }
-  /* the step's entry animation leaves the form a stacking context, and the torn summary (a mask)
-     paints after it: while the list is open the form goes over */
+  /* The torn summary paints over the form while it fades in. Keep the open suggestions above it. */
   form:has(.v-suggest:not([hidden])) {
     position: relative;
     z-index: 3;
@@ -1214,6 +1214,7 @@
   }
   .v-input {
     width: 100%;
+    min-width: 0;
     min-height: 44px;
     padding: 10px 12px;
     border-radius: var(--v-radius-md, 8px);
@@ -1612,9 +1613,10 @@
       border-width: 0 0 2px 2px;
       transform: rotate(45deg);
     }
-    form:has(:is(input:not([type='radio'], [type='checkbox']), textarea, select):focus)
-      .v-form-actions {
-      position: static;
+  }
+  @media (max-width: 719px) and (pointer: coarse) {
+    form:has(:is(input:read-write, textarea:read-write, select):focus) .v-form-actions {
+      bottom: auto;
     }
   }
   .v-checkout-grid,
@@ -4719,43 +4721,18 @@
     line-height: 1.45;
   }
 
-  /* ── on-screen keyboard: while a text field has focus on a touch screen, the screen belongs to
-     the field. Pinned chrome scrolls away (relative, not static: it stays the containing block
-     of its absolute parts) or steps aside, and comes back when the keyboard closes. */
+  /* Keep the header and form layout steady while the browser brings the field into view.
+     Bottom controls yield to the keyboard without changing their layout or replaying entry animations. */
   @media (pointer: coarse) {
-    html:has(
-      :is(
-        input:not(
-          [type='checkbox'],
-          [type='radio'],
-          [type='range'],
-          [type='color'],
-          [type='file'],
-          [type='button'],
-          [type='submit'],
-          [type='reset'],
-          [type='hidden']
-        ),
-        textarea,
-        [contenteditable]:not([contenteditable='false'])
-      ):focus
-    ) {
-      /* a search field in the header keeps it */
-      & .v-header:not(:focus-within) {
-        position: relative;
-      }
-      & .v-pp-buy {
-        position: relative;
-        background: none;
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
-        border-top: 0;
-      }
-      & .v-bag-bar,
-      & .v-consent,
-      & .v-chat-launcher {
-        display: none;
-      }
+    .v-input {
+      transition: none;
+    }
+    html:has(:is(input, textarea, [contenteditable]):read-write:focus) .v-pp-buy {
+      bottom: auto;
+    }
+    html:has(:is(input, textarea, [contenteditable]):read-write:focus)
+      :is(.v-bag-bar, .v-consent, .v-chat-launcher) {
+      visibility: hidden;
     }
   }
 
