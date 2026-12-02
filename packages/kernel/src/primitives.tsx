@@ -20,6 +20,7 @@ import {
   useStoreStatus,
 } from './hooks.ts';
 import { MAX_LINE_QTY } from './rules/card.ts';
+import { hasSeparateOrderMinimums } from './rules/delivery.ts';
 import { takesOrders } from './rules/hours.ts';
 import { mediaSrcSet, plural } from './rules/format.ts';
 import { digitsOf, isValidPhone } from './rules/phone.ts';
@@ -318,8 +319,8 @@ export interface CheckoutButtonProps {
   className?: string;
 }
 
-/** Starts the checkout session; disabled while paused, empty or below the minimum, and while
- *  closed unless the store takes this cart then (`takesOrders`). */
+/** Starts the checkout session. A shared minimum blocks in the bag, and separate minimums
+ *  are checked at the delivery step. */
 export function CheckoutButton({ asChild, children, onStart, className }: CheckoutButtonProps) {
   const { api } = useKernel();
   const { store } = useStore();
@@ -335,7 +336,8 @@ export function CheckoutButton({ asChild, children, onStart, className }: Checko
     (atTable
       ? status === 'closed' || status === 'paused'
       : (status !== undefined && !takesOrders(status, store, cart.items)) ||
-        (cart.totals.belowEveryMinOrder ?? cart.totals.belowMinOrder));
+        (!hasSeparateOrderMinimums(store) &&
+          (cart.totals.belowEveryMinOrder ?? cart.totals.belowMinOrder)));
   const disabled = pending || blocked;
   return withChild(
     asChild,

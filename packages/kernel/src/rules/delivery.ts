@@ -10,6 +10,10 @@ export function zoneFeeFloor(z: Pick<DeliveryZone, 'feeCents' | 'minFeeCents'>):
   return z.minFeeCents ?? z.feeCents;
 }
 
+export function hasSeparateOrderMinimums(store: StoreProfile | undefined): boolean {
+  return store?.pickupMinOrderCents != null && store.pickupMinOrderCents !== store.minOrderCents;
+}
+
 export interface DeliverySummary {
   delivery: null | {
     etaMin: number;

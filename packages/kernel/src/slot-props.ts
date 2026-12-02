@@ -190,6 +190,8 @@ export interface SlotProps {
   'checkout.Summary': {
     cart: Cart;
     currency: string;
+    /** Whether to show a minimum-order warning alongside the totals. Defaults to true. */
+    showMinOrder?: boolean;
     /** Kernel 1.12 — the chosen payment method's name, for the
      *  `totals.paymentAdjustmentCents` line ("Desconto · Pix") */
     paymentLabel?: string;

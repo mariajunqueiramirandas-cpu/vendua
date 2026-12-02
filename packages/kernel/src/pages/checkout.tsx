@@ -36,13 +36,14 @@ import type {
 type SlotPropsOf<K extends keyof SlotProps> = SlotProps[K];
 import type {
   CartTotals,
+  DeliveryAddress,
   GeoPoint,
   LatLng,
   PaymentAdjustment,
   PlaceSuggestion,
   QuoteResult,
 } from '../api.ts';
-import { deliveryWords } from '../rules/delivery.ts';
+import { deliveryWords, hasSeparateOrderMinimums } from '../rules/delivery.ts';
 import { changeMessage, couponMessage, isCouponError } from '../rules/errors.ts';
 import { formatCents, LOCALE } from '../rules/format.ts';
 import {
@@ -115,6 +116,14 @@ type PinStatus = SlotPropsOf<'checkout.LocationPicker'>['status'];
 
 const savedPin = (a: { lat?: number; lng?: number } | undefined): LatLng | null =>
   typeof a?.lat === 'number' && typeof a.lng === 'number' ? { lat: a.lat, lng: a.lng } : null;
+
+function deliveryAreaKey(delivery: { mode: DeliveryOption['mode'] } & DeliveryAddress): string {
+  return JSON.stringify(
+    delivery.mode === 'delivery'
+      ? [delivery.mode, delivery.neighborhood?.trim() ?? '', delivery.lat, delivery.lng]
+      : [delivery.mode],
+  );
+}
 
 // Kernel 1.21 — the answers typed so far survive a reload of this tab (not a new tab, not the
 // next order): sessionStorage, bound to the cart session they were typed for, cleared once the
@@ -245,7 +254,7 @@ function validate(step: StepId, d: CustomerDraft, mode: DeliveryOption['mode'], 
 
 export function CheckoutPage() {
   const { cart, loading, mutations, refetch: refetchCart } = useCart();
-  const { store } = useStore();
+  const { store, loading: storeLoading } = useStore();
   // re-reads the store when it opens or closes, so the closed note comes and goes by itself
   useStoreStatus();
   const { zones } = useDeliveryZones();
@@ -258,6 +267,7 @@ export function CheckoutPage() {
   const paths = resolvePaths(config);
   const currency = store?.currency ?? 'BRL';
   const money = (cents: number) => formatCents(cents, currency);
+  const separateMinimums = hasSeparateOrderMinimums(store);
   const { vocabulary } = useCopy();
   const summary = useDeliverySummary();
   const coupon = useCoupon();
@@ -371,6 +381,23 @@ export function CheckoutPage() {
         : 'pickup',
   );
   const deliveryMode: DeliveryOption['mode'] = atTable ? 'dine_in' : mode;
+  const deliveryPayload =
+    deliveryMode !== 'delivery'
+      ? { mode: deliveryMode }
+      : {
+          mode: 'delivery' as const,
+          ...(draft.neighborhood.trim() ? { neighborhood: draft.neighborhood.trim() } : {}),
+          street: draft.street.trim(),
+          number: draft.number.trim(),
+          ...(draft.complement.trim() ? { complement: draft.complement.trim() } : {}),
+          ...(draft.reference?.trim() ? { reference: draft.reference.trim() } : {}),
+          ...(isValidCep(draft.cep) ? { cep: digitsOf(draft.cep) } : {}),
+          ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+        };
+  const selectedArea = deliveryAreaKey(deliveryPayload);
+  const areaNow = useRef(selectedArea);
+  areaNow.current = selectedArea;
+  const [rejectedMinimum, setRejectedMinimum] = useState<{ area: string; cents: number }>();
   const manualQuote = deliveryMode === 'delivery' && quoteEligible;
   const noHandover = !atTable && !deliveryOk && !pickupOk;
   useEffect(() => {
@@ -934,19 +961,18 @@ export function CheckoutPage() {
     );
   };
 
-  const deliveryPayload = () =>
-    deliveryMode !== 'delivery'
-      ? { mode: deliveryMode }
-      : {
-          mode: 'delivery' as const,
-          ...(draft.neighborhood.trim() ? { neighborhood: draft.neighborhood.trim() } : {}),
-          street: draft.street.trim(),
-          number: draft.number.trim(),
-          ...(draft.complement.trim() ? { complement: draft.complement.trim() } : {}),
-          ...(draft.reference?.trim() ? { reference: draft.reference.trim() } : {}),
-          ...(isValidCep(draft.cep) ? { cep: digitsOf(draft.cep) } : {}),
-          ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
-        };
+  const confirmedMinimum =
+    cart.delivery && deliveryAreaKey(cart.delivery) === selectedArea
+      ? cart.totals.minOrderCents
+      : undefined;
+  const rejectedCents = rejectedMinimum?.area === selectedArea ? rejectedMinimum.cents : undefined;
+  const minOrderCents =
+    rejectedCents ??
+    confirmedMinimum ??
+    (mode === 'pickup' ? store?.pickupMinOrderCents : store?.minOrderCents) ??
+    0;
+  const showDeliveryMinimum =
+    separateMinimums && !atTable && !noHandover && cart.totals.subtotalCents < minOrderCents;
 
   const applyCoupon = (code: string) => {
     setCouponError(undefined);
@@ -979,20 +1005,22 @@ export function CheckoutPage() {
       );
     if (Object.keys(e).length || needPin) return;
     if (step === 'entrega') {
-      // sync the server cart so fee/min-order land in Core's totals; a zone problem
-      // is shown but doesn't trap the customer — submit gets Core's final answer
+      // Sync Core's fee and minimum for the chosen method and address before payment.
+      // Other delivery issues still reach submit for Core's final answer.
       setSyncing(true);
       setDeliveryIssue(null);
       const at = keyNow.current;
       try {
-        await mutations.setDelivery(deliveryPayload());
+        const updated = await mutations.setDelivery(deliveryPayload);
+        setRejectedMinimum(undefined);
+        if (separateMinimums && !atTable && updated.totals.belowMinOrder) return;
       } catch (err) {
         setDeliveryIssue(errorCopy(errorCode(err)).title);
       } finally {
         setSyncing(false);
       }
-      // the shopper went back (or forward) while it synced: don't pull them on
-      if (keyNow.current !== at) return;
+      // The shopper may have changed the method, address or step while the cart synced.
+      if (keyNow.current !== at || areaNow.current !== selectedArea) return;
     }
     // committed before the push, so the next step is already reachable when it renders
     flushSync(() => setDone((d) => new Set(d).add(step)));
@@ -1024,7 +1052,7 @@ export function CheckoutPage() {
         delivery: atTable
           ? { mode: 'dine_in', table: table!.token }
           : {
-              ...deliveryPayload(),
+              ...deliveryPayload,
               ...(manualQuote ? { quote: true } : {}),
             },
         payment: {
@@ -1102,6 +1130,12 @@ export function CheckoutPage() {
         setPriced(null);
         setPriceTry((n) => n + 1);
       }
+      if (code === 'ORDER_MIN_NOT_MET' && separateMinimums) {
+        const cents = (err as { details?: Record<string, unknown> }).details?.minOrderCents;
+        if (typeof cents === 'number') setRejectedMinimum({ area: selectedArea, cents });
+        refetchCart();
+        setStep('entrega');
+      }
       if (
         code === 'PICKUP_ONLY' ||
         code === 'DELIVERY_QUOTE_REQUIRED' ||
@@ -1119,7 +1153,10 @@ export function CheckoutPage() {
     }
   };
 
-  const failure = error ? (atTable && TABLE_COPY[error.code]) || errorCopy(error.code) : null;
+  const failure =
+    error && !(separateMinimums && error.code === 'ORDER_MIN_NOT_MET')
+      ? (atTable && TABLE_COPY[error.code]) || errorCopy(error.code)
+      : null;
   const labelOf = (id: StepId) => (atTable && id === 'entrega' ? 'Mesa' : LABEL[id]);
   const steps: CheckoutStep[] = ORDER.map((id) => ({ id, label: labelOf(id), done: done.has(id) }));
 
@@ -1190,6 +1227,12 @@ export function CheckoutPage() {
                   }}
                   currency={currency}
                 />
+                {showDeliveryMinimum ? (
+                  <p className="v-alert" role="status" data-part="min-order">
+                    O pedido mínimo para {mode === 'pickup' ? 'retirada' : 'entrega'} é de{' '}
+                    {money(minOrderCents)}. Adicione mais itens para continuar.
+                  </p>
+                ) : null}
                 {table ? (
                   <p className="v-note" data-vendua="table-leave">
                     <button type="button" className="v-btn v-btn-ghost" onClick={leaveTable}>
@@ -1463,6 +1506,7 @@ export function CheckoutPage() {
           cart={pricedTotals ? { ...cart, totals: pricedTotals } : cart}
           currency={currency}
           vocabulary={vocabulary}
+          showMinOrder={!storeLoading && !separateMinimums}
           {...(pricedTotals && payLabel ? { paymentLabel: payLabel } : {})}
         />
       </div>

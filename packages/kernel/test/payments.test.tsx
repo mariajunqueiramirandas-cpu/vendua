@@ -1282,6 +1282,8 @@ describe('payment methods and minimum per mode (Kernel 1.27)', () => {
     paymentMethods: ['pix', 'card_on_delivery', 'cash'],
     paymentMethodsByMode: { delivery: ['card_on_delivery', 'cash'], pickup: ['pix'] },
   };
+  const minimum = '[data-part="min-order"]';
+  const minimumText = () => text(minimum).replace(/\u00a0/g, ' ');
 
   test("pickup offers only pickup's methods", async () => {
     core((url) => {
@@ -1331,5 +1333,108 @@ describe('payment methods and minimum per mode (Kernel 1.27)', () => {
     m = await mount({ path: '/sacola', session: 'tok' });
     await flush();
     expect($('[data-vendua="checkout-button"]')?.getAttribute('data-state')).toBe('blocked');
+  });
+
+  test('different minimums appear only in Entrega and follow the selected method', async () => {
+    const base = cartWithItem();
+    const cart = {
+      ...base,
+      totals: {
+        ...base.totals,
+        minOrderCents: 6000,
+        remainingMinOrderCents: 1300,
+        belowMinOrder: true,
+        belowEveryMinOrder: true,
+      },
+    };
+    core((url) => {
+      if (url.pathname === '/storefront/v1/store')
+        return json(200, { ...MODES_STORE, minOrderCents: 6000, pickupMinOrderCents: 5000 });
+      if (url.pathname === '/checkout/v1/cart') return json(200, { cart });
+      if (url.pathname === '/checkout/v1/cart/delivery')
+        return json(200, {
+          cart: {
+            ...cart,
+            delivery: { mode: 'pickup' },
+            totals: { ...cart.totals, minOrderCents: 5000, remainingMinOrderCents: 300 },
+          },
+        });
+      return null;
+    });
+    m = await mount({ path: '/sacola', session: 'tok' });
+    expect($(minimum)).toBeNull();
+    await click($('[data-vendua="checkout-button"]'));
+    await flush();
+    expect($('form[data-step="dados"]')).not.toBeNull();
+    expect($(minimum)).toBeNull();
+
+    await act(async () => {
+      setValue('#checkout-name', 'Ana');
+      setValue('#checkout-phone', '(22) 99999-0001');
+    });
+    await submitForm();
+    expect(minimumText()).toContain('entrega é de R$ 60,00');
+    await click($('input[value="pickup"]'));
+    expect(minimumText()).toContain('retirada é de R$ 50,00');
+    await submitForm();
+    expect($('form[data-step="entrega"]')).not.toBeNull();
+    expect(minimumText()).toContain('retirada é de R$ 50,00');
+  });
+
+  test('a delivery zone minimum keeps checkout in Entrega while eligible pickup can proceed', async () => {
+    const cart = cartWithItem();
+    core((url, init) => {
+      if (url.pathname === '/storefront/v1/store')
+        return json(200, { ...MODES_STORE, minOrderCents: 4000, pickupMinOrderCents: 0 });
+      if (url.pathname === '/checkout/v1/cart') return json(200, { cart });
+      if (url.pathname === '/checkout/v1/cart/delivery') {
+        const delivery = JSON.parse(String(init?.body));
+        const totals =
+          delivery.mode === 'delivery'
+            ? {
+                ...cart.totals,
+                minOrderCents: 6000,
+                remainingMinOrderCents: 1300,
+                belowMinOrder: true,
+              }
+            : cart.totals;
+        return json(200, { cart: { ...cart, totals, delivery } });
+      }
+      if (url.pathname === '/checkout/v1/checkout')
+        return json(422, {
+          error: {
+            code: 'ORDER_MIN_NOT_MET',
+            message: 'minimum order is 5000 cents',
+            details: { minOrderCents: 5000 },
+          },
+        });
+      return null;
+    });
+    m = await mount({ path: '/checkout', session: 'tok' });
+    await act(async () => {
+      setValue('#checkout-name', 'Ana');
+      setValue('#checkout-phone', '(22) 99999-0001');
+    });
+    await submitForm();
+    expect($(minimum)).toBeNull();
+    await act(async () => {
+      setValue('#checkout-neighborhood', 'Centro');
+      setValue('#checkout-street', 'Rua A');
+      setValue('#checkout-number', '12');
+    });
+    await submitForm();
+    expect($('form[data-step="entrega"]')).not.toBeNull();
+    expect(minimumText()).toContain('entrega é de R$ 60,00');
+    await click($('input[value="pickup"]'));
+    expect($(minimum)).toBeNull();
+    await submitForm();
+    expect($('form[data-step="pagamento"]')).not.toBeNull();
+    expect($(minimum)).toBeNull();
+
+    // Core can pick up a new minimum after the customer reaches payment.
+    await submitForm();
+    await flush();
+    expect($('form[data-step="entrega"]')).not.toBeNull();
+    expect(minimumText()).toContain('retirada é de R$ 50,00');
   });
 });

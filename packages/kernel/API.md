@@ -676,8 +676,10 @@ Pagamentos). Core enforces both at checkout (`ORDER_MIN_NOT_MET`, `PAYMENT_METHO
   `paymentMethods` less the ones off for that mode, never empty. Checkout offers the chosen
   mode's and moves the choice when it isn't among them; a table keeps its own list.
 - `CartTotals.minOrderCents` / `belowMinOrder` are the cart's mode's, delivery's before one is
-  picked. `CartTotals.belowEveryMinOrder` (optional): below both modes' minimums, the only time
-  `CheckoutButton` blocks on the minimum (absent = `belowMinOrder`).
+  picked. `CartTotals.belowEveryMinOrder` (optional) indicates that neither mode meets its
+  minimum (absent = `belowMinOrder`). With a shared minimum, `CheckoutButton` uses this flag
+  to decide whether to block. With separate minimums, checkout shows and checks the selected
+  mode's minimum on Entrega. `checkout.Summary` receives `showMinOrder: false` in that case.
 
 ### "O de sempre" (Kernel 1.26)
 

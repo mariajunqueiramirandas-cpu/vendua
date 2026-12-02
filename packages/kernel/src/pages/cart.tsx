@@ -19,6 +19,7 @@ import { resolvePaths } from '../config.ts';
 import { ITEM_NOTE_MAX, type Cart, type CartItem, type QuoteResult } from '../api.ts';
 import { haptic } from '../haptics.ts';
 import { MAX_LINE_QTY } from '../rules/card.ts';
+import { hasSeparateOrderMinimums } from '../rules/delivery.ts';
 import type { Vocabulary } from '../rules/copy.ts';
 import { formatCents } from '../rules/format.ts';
 import { digitsOf, isValidCep, maskCep } from '../rules/phone.ts';
@@ -149,7 +150,15 @@ const pinOf = (a: { lat?: number; lng?: number } | undefined) =>
 
 /** Kernel 1.21 — "Calcular entrega" before the delivery step: the remembered address (or a
  *  CEP) quoted on this cart. Every figure is Core's (`api.quote` with the cart session). */
-function DeliveryEstimate({ cart, currency }: { cart: Cart; currency: string }) {
+function DeliveryEstimate({
+  cart,
+  currency,
+  showMinOrder,
+}: {
+  cart: Cart;
+  currency: string;
+  showMinOrder: boolean;
+}) {
   const { store } = useStore();
   const { zones } = useDeliveryZones();
   const { customer } = useCustomer();
@@ -318,7 +327,7 @@ function DeliveryEstimate({ cart, currency }: { cart: Cart; currency: string }) 
                 Total com entrega <span className="v-num">{money(totals.totalCents)}</span>
               </p>
             ) : null}
-            {totals?.belowMinOrder ? (
+            {showMinOrder && totals?.belowMinOrder ? (
               <p className="v-muted" data-part="min-order">
                 Pedido mínimo para entrega: {money(totals.minOrderCents)} — faltam{' '}
                 {money(totals.remainingMinOrderCents)}.
@@ -404,12 +413,13 @@ export function CartContents({
   onBrowse?: () => void;
 }) {
   const { cart, loading } = useCart();
-  const { store } = useStore();
+  const { store, loading: storeLoading } = useStore();
   const { vocabulary } = useCopy();
   const { config } = useKernel();
   const atTable = !!useTableSession() && store?.dineIn?.enabled === true;
   const go = useNavigateTo();
   const currency = store?.currency ?? 'BRL';
+  const showMinOrder = !storeLoading && !hasSeparateOrderMinimums(store);
   const browse = onClose ?? (() => go(resolvePaths(config).catalog));
   const open = cart?.status === 'open' && cart.items.length > 0;
   const closed = !open
@@ -444,7 +454,13 @@ export function CartContents({
       ))}
       summary={
         <>
-          <Slot name="checkout.Summary" cart={cart} currency={currency} vocabulary={vocabulary} />
+          <Slot
+            name="checkout.Summary"
+            cart={cart}
+            currency={currency}
+            vocabulary={vocabulary}
+            showMinOrder={showMinOrder}
+          />
           {!atTable && cart.deliveryPolicy === 'pickup_only' ? (
             <p className="v-note">Esta sacola está disponível somente para retirada.</p>
           ) : !atTable && cart.deliveryPolicy === 'pickup_or_quote' ? (
@@ -452,7 +468,7 @@ export function CartContents({
               Escolha retirada ou solicite uma cotação de entrega ao finalizar.
             </p>
           ) : (
-            <DeliveryEstimate cart={cart} currency={currency} />
+            <DeliveryEstimate cart={cart} currency={currency} showMinOrder={showMinOrder} />
           )}
           <Coupon currency={currency} />
           <ShareCart />
