@@ -230,7 +230,7 @@ export default function History() {
             >
               <ul>
                 {rows.map((o) => (
-                  <OrderRowView key={o.id} o={o} />
+                  <OrderRowView key={o.id} o={o} tz={tz} />
                 ))}
               </ul>
             </Card>

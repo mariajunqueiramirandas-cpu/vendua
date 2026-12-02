@@ -14,6 +14,7 @@ export default function OrderPage() {
   const { data, error, refetch } = useQuery({
     queryKey: qk.order(id),
     queryFn: () => api.order(id),
+    refetchOnMount: (q) => (q.state.data?.order.saleAt !== undefined ? 'always' : true),
     // the board already has this order: show it at once, the customer card fills in after
     placeholderData: () => {
       const order = qc.getQueryData<Board>(qk.board)?.orders.find((o) => o.id === id);

@@ -6,7 +6,7 @@ import { isDate, need, type AdminDeps } from './context.ts';
 import { handlers } from './handlers.ts';
 import { storeTz } from './routes-orders.ts';
 
-// Relatórios read orders directly over the (tenant_id, placed_at) index. At pilot
+// Relatórios read orders directly, by the corrected PDV sale date when present. At pilot
 // volume (hundreds of orders/month) a year-range query is milliseconds; the rollup
 // tables the plan mentions become worth it when a store crosses ~100k orders.
 
@@ -148,7 +148,7 @@ async function kpis(tx: Sql, tenantId: string, tz: string, from: string, to: str
       with o as (
         select * from orders
         where tenant_id = ${tenantId}
-          and (placed_at at time zone ${tz})::date between ${from}::date and ${to}::date
+          and (coalesce(sale_at, placed_at) at time zone ${tz})::date between ${from}::date and ${to}::date
       ), ok as (select * from o where ${kept(tx)})
       select
         coalesce((select sum(${net(tx)}) from ok), 0)::int as "revenueCents",
@@ -158,7 +158,7 @@ async function kpis(tx: Sql, tenantId: string, tz: string, from: string, to: str
         (select count(distinct customer_phone) from ok
           where not exists (
             select 1 from orders p where p.tenant_id = ${tenantId} and p.customer_phone = ok.customer_phone
-              and p.placed_at < (${from}::date::timestamp at time zone ${tz})
+              and coalesce(p.sale_at, p.placed_at) < (${from}::date::timestamp at time zone ${tz})
           ))::int as "newCustomers",
         (select count(*) from o where state = 'cancelled')::int as cancelled,
         coalesce((select round(100.0 * count(*) filter (where delivery ->> 'mode' = 'delivery') / nullif(count(*), 0))
@@ -183,7 +183,7 @@ async function cmvTotals(tx: Sql, tenantId: string, tz: string, from: string, to
       with o as (
         select id, total_cents, cost_cents, ${net(tx)} as net from orders
         where tenant_id = ${tenantId} and ${kept(tx)}
-          and (placed_at at time zone ${tz})::date between ${from}::date and ${to}::date
+          and (coalesce(sale_at, placed_at) at time zone ${tz})::date between ${from}::date and ${to}::date
       ), i as (
         select i.order_id, i.cost_cents,
                case when o.total_cents > 0 then round(i.line_total_cents::numeric * o.net / o.total_cents)
@@ -220,16 +220,16 @@ export function mountReports(d: AdminDeps) {
                coalesce(sum(${net(tx, 'o.')}) filter (where ${kept(tx, 'o.')}), 0)::int as "revenueCents",
                count(o.id) filter (where ${kept(tx, 'o.')})::int as orders
         from generate_series(${r.from}::date, ${r.to}::date, interval '1 day') d
-        left join orders o on o.tenant_id = ${t.id} and (o.placed_at at time zone ${tz})::date = d::date
+        left join orders o on o.tenant_id = ${t.id} and (coalesce(o.sale_at, o.placed_at) at time zone ${tz})::date = d::date
         group by d order by d
       `;
       const hours = await tx`
-        select extract(dow from placed_at at time zone ${tz})::int as dow,
-               extract(hour from placed_at at time zone ${tz})::int as hour,
+        select extract(dow from coalesce(sale_at, placed_at) at time zone ${tz})::int as dow,
+               extract(hour from coalesce(sale_at, placed_at) at time zone ${tz})::int as hour,
                count(*)::int as orders
         from orders
         where tenant_id = ${t.id} and ${kept(tx)}
-          and (placed_at at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
+          and (coalesce(sale_at, placed_at) at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
         group by 1, 2
       `;
       const products = await tx`
@@ -242,7 +242,7 @@ export function mountReports(d: AdminDeps) {
                (select url from product_media m where m.product_id = i.product_id order by sort limit 1) as "imageUrl"
         from order_items i join orders o on o.id = i.order_id
         where o.tenant_id = ${t.id} and ${kept(tx, 'o.')}
-          and (o.placed_at at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
+          and (coalesce(o.sale_at, o.placed_at) at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
         group by 1, i.product_id order by qty desc limit 10
       `;
       const funnel = (
@@ -275,7 +275,7 @@ export function mountReports(d: AdminDeps) {
                coalesce(sum(delivery_fee_cents), 0)::int as "feesCents"
         from orders
         where tenant_id = ${t.id} and ${kept(tx)}
-          and (placed_at at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
+          and (coalesce(sale_at, placed_at) at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
         group by 1 order by orders desc limit 20
       `;
       // zone conversion: carts that asked for delivery there (Core's delivery_quoted, one
@@ -328,7 +328,7 @@ export function mountReports(d: AdminDeps) {
         with o as (
           select id, tab_id, payment, ${net(tx)}::bigint as cents from orders
           where tenant_id = ${t.id} and ${kept(tx)}
-            and (placed_at at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
+            and (coalesce(sale_at, placed_at) at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
         ),
         tab_pay as (
           select tab_id, method, sum(amount_cents)::bigint as paid,
@@ -371,7 +371,7 @@ export function mountReports(d: AdminDeps) {
                sum(${net(tx, 'o.')})::int as "revenueCents"
         from orders o
         where o.tenant_id = ${t.id} and o.coupon_code is not null and ${kept(tx, 'o.')}
-          and (o.placed_at at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
+          and (coalesce(o.sale_at, o.placed_at) at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
         group by 1 order by orders desc limit 10
       `;
       const repeat = (
@@ -379,7 +379,7 @@ export function mountReports(d: AdminDeps) {
           select count(*)::int as customers, count(*) filter (where n >= 2)::int as returning from (
             select customer_phone, count(*) as n from orders
             where tenant_id = ${t.id} and customer_phone is not null and ${kept(tx)}
-              and (placed_at at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
+              and (coalesce(sale_at, placed_at) at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
             group by customer_phone
           ) x
         `
@@ -423,7 +423,7 @@ export function mountReports(d: AdminDeps) {
           with o as (
             select id, total_cents, ${net(tx)} as net from orders
             where tenant_id = ${t.id} and ${kept(tx)}
-              and (placed_at at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
+              and (coalesce(sale_at, placed_at) at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
           ), i as (
             select coalesce(i.product_id::text, i.name) as key, i.name, i.qty, i.cost_cents,
                    case when o.total_cents > 0 then round(i.line_total_cents::numeric * o.net / o.total_cents)
@@ -502,7 +502,7 @@ export function mountReports(d: AdminDeps) {
           coupon: string | null;
         }[]
       >`
-        select o.number, to_char(o.placed_at at time zone ${tz}, 'YYYY-MM-DD HH24:MI') as placed, o.state,
+        select o.number, to_char(coalesce(o.sale_at, o.placed_at) at time zone ${tz}, 'YYYY-MM-DD HH24:MI') as placed, o.state,
                o.customer ->> 'name' as name, o.customer_phone as phone, o.delivery ->> 'mode' as mode,
                o.delivery ->> 'zoneName' as zone, coalesce(o.payment ->> 'label', o.payment ->> 'method') as method, o.payment ->> 'status' as pstatus,
                coalesce((select string_agg(i.qty || 'x ' || i.name, ', ' order by i.sort) from order_items i where i.order_id = o.id), '') as items,
@@ -510,8 +510,8 @@ export function mountReports(d: AdminDeps) {
                o.payment_adjustment_cents as adjustment, o.total_cents as total, o.coupon_code as coupon
         from orders o
         where o.tenant_id = ${t.id}
-          and (o.placed_at at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
-        order by o.placed_at
+          and (coalesce(o.sale_at, o.placed_at) at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
+        order by coalesce(o.sale_at, o.placed_at)
         limit 20000
       `;
       return { r, rows };

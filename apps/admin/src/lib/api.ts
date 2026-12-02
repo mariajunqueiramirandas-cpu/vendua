@@ -372,6 +372,8 @@ export interface Order {
   coupon: { code: string } | null;
   totalCents: number;
   placedAt: string;
+  /** Only stand-alone PDV sales can override the date. */
+  saleAt?: string | null;
   updatedAt: string;
   version: number;
   timeline: {
@@ -3819,7 +3821,10 @@ export const api = {
       payLater?: { method: PdvMethod; changeForCents?: number };
       quotedTotalCents: number;
       serveNow?: boolean;
+      saleDate?: string;
     }) => send<{ order: Order; sale: PdvSale }>('POST', '/pdv/sales', p),
+    updateSaleDate: (id: string, saleDate: string) =>
+      send<{ order: Order }>('PATCH', `/pdv/sales/${id}/date`, { saleDate }),
     /** the name and last address this phone ordered with */
     customer: (phone: string) =>
       get<{ customer: PdvCustomer | null }>(`/pdv/customer?phone=${encodeURIComponent(phone)}`),

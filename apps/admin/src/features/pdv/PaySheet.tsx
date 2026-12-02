@@ -44,6 +44,7 @@ export function PaySheet({
   busy,
   paused,
   onSubmit,
+  details,
   before,
   submitLabel = 'confirmar',
   later,
@@ -61,6 +62,7 @@ export function PaySheet({
   /** the write is waiting for the connection */
   paused?: boolean;
   onSubmit: (payments: PdvPaymentIn[]) => void;
+  details?: ReactNode;
   before?: ReactNode;
   submitLabel?: string;
   /** a delivery may go out unpaid: "cobrar na entrega", with the method and the change */
@@ -222,6 +224,8 @@ export function PaySheet({
           <p className="t-caption text-muted">{single ? 'Falta receber' : 'Total'}</p>
           <p className="tnum t-display">{money(totalCents)}</p>
         </div>
+
+        {details}
 
         {later && !courtesy ? (
           <Segmented

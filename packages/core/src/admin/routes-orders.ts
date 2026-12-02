@@ -103,10 +103,10 @@ export interface OrderListRow {
   deliveryVehicle: 'moto' | 'car' | null;
 }
 
-export function orderListColumns(tx: Sql) {
+export function orderListColumns(tx: Sql, at = tx`o.placed_at`) {
   return tx`
     o.id, o.number, o.state, o.customer ->> 'name' as name, o.customer_phone as phone,
-    o.total_cents as "totalCents", o.placed_at as "placedAt", o.delivery ->> 'mode' as mode,
+    o.total_cents as "totalCents", ${at} as "placedAt", o.delivery ->> 'mode' as mode,
     o.delivery ->> 'neighborhood' as neighborhood,
     o.payment ->> 'method' as "paymentMethod", o.payment ->> 'label' as "paymentLabel",
     o.payment ->> 'status' as "paymentStatus",
@@ -608,7 +608,7 @@ export function mountOrders(d: AdminDeps) {
     }),
   );
 
-  // History with search + filters; keyset on placed_at so paging is stable while orders arrive.
+  // History with search + filters; the order number breaks ties on the sale timestamp.
   admin.get(
     '/orders',
     named('orders').read('attendant', async (tx, t, _m, c) => {
@@ -621,9 +621,18 @@ export function mountOrders(d: AdminDeps) {
       if ((from && !isDate(from)) || (to && !isDate(to)))
         throw new HttpError(400, 'BAD_REQUEST', 'from/to must be YYYY-MM-DD');
       const before = c.req.query('before');
-      const beforeAt = before ? Date.parse(before) : 0;
-      // postgres refuses years past 9999 (and Date.parse takes ±YYYYYY): a 400, not a 500
-      if (before && !(beforeAt > 0 && beforeAt < Date.UTC(10000, 0, 1)))
+      const [beforeAt, beforeNumber, extra] = before?.split('~') ?? [];
+      const beforeMs = Date.parse(beforeAt ?? '');
+      if (
+        before &&
+        (!(beforeMs >= Date.parse('0001-01-01') && beforeMs < Date.UTC(10000, 0, 1)) ||
+          (beforeNumber !== undefined &&
+            (extra !== undefined ||
+              !/^[1-9]\d{0,9}$/.test(beforeNumber) ||
+              Number(beforeNumber) > 2_147_483_647 ||
+              !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{6}Z$/.test(beforeAt!) ||
+              !isDate(beforeAt!.slice(0, 10)))))
+      )
         throw new HttpError(400, 'BAD_REQUEST', 'before must be a timestamp');
       const filter = <T extends string>(name: string, allowed: readonly T[]): T | undefined => {
         const v = c.req.query(name);
@@ -640,15 +649,18 @@ export function mountOrders(d: AdminDeps) {
       const unpaid = ['1', 'true'].includes(filter('unpaid', ['1', 'true', '0', 'false']) ?? '');
       const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 40) || 40));
       const tz = await storeTz(tx, t.id);
+      const at = tx`coalesce(o.sale_at, o.placed_at)`;
       const digits = q.replace(/\D/g, '');
       const like = `%${q.toLowerCase().replace(/[%_\\]/g, '')}%`;
-      const rows = await tx<OrderListRow[]>`
-        select ${orderListColumns(tx)} from orders o
+      const rows = await tx<(OrderListRow & { cursorAt: string })[]>`
+        select ${orderListColumns(tx, at)},
+               to_char(${at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "cursorAt"
+        from orders o
         where o.tenant_id = ${t.id}
           ${state === 'active' ? tx`and o.state = any(${ACTIVE})` : state ? tx`and o.state = ${state}` : tx``}
-          ${from ? tx`and (o.placed_at at time zone ${tz})::date >= ${from}::date` : tx``}
-          ${to ? tx`and (o.placed_at at time zone ${tz})::date <= ${to}::date` : tx``}
-          ${before ? tx`and o.placed_at < ${new Date(before)}` : tx``}
+          ${from ? tx`and (${at} at time zone ${tz})::date >= ${from}::date` : tx``}
+          ${to ? tx`and (${at} at time zone ${tz})::date <= ${to}::date` : tx``}
+          ${beforeNumber ? tx`and (${at}, o.number) < (${beforeAt!}::timestamptz, ${Number(beforeNumber)})` : before ? tx`and ${at} < ${new Date(beforeMs)}` : tx``}
           ${method ? tx`and o.payment ->> 'method' = ${method}` : tx``}
           ${mode === 'scheduled' ? tx`and o.scheduled_for is not null` : mode ? tx`and o.delivery ->> 'mode' = ${mode}` : tx``}
           ${unpaid ? tx`and coalesce(o.payment ->> 'status', 'pending') = any(${UNPAID}) and o.state <> 'cancelled'` : tx``}
@@ -659,12 +671,16 @@ export function mountOrders(d: AdminDeps) {
                   ${digits.length >= 4 ? tx`or o.customer_phone like ${'%' + digits + '%'}` : tx``})`
               : tx``
           }
-        order by o.placed_at desc
+        order by ${at} desc, o.number desc
         limit ${limit + 1}
       `;
       const more = rows.length > limit;
       const page = rows.slice(0, limit);
-      return { orders: page, next: more ? page.at(-1)!.placedAt : null };
+      const last = page.at(-1);
+      return {
+        orders: page.map(({ cursorAt: _, ...order }) => order),
+        next: more && last ? `${last.cursorAt}~${last.number}` : null,
+      };
     }),
   );
 

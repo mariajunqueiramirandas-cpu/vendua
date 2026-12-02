@@ -7,7 +7,7 @@ import { modeOf } from '../../ui/orderMode.ts';
 import { StateChip } from '../../ui/StateChip.tsx';
 import { usePreload } from '../../app/routes.ts';
 
-export function OrderRowView({ o }: { o: OrderRow }) {
+export function OrderRowView({ o, tz }: { o: OrderRow; tz?: string | undefined }) {
   const preload = usePreload();
   const Mode = modeOf(o).Icon;
   // paid is the norm in a list; only a payment that needs a look gets a word
@@ -29,7 +29,7 @@ export function OrderRowView({ o }: { o: OrderRow }) {
           <span className="t-caption flex items-center gap-1.5 text-muted">
             <Mode className="size-4 shrink-0" aria-label={modeOf(o).label} />
             <span className="truncate">
-              {when(o.placedAt)} · {o.itemCount} {o.itemCount === 1 ? 'item' : 'itens'}
+              {when(o.placedAt, tz)} · {o.itemCount} {o.itemCount === 1 ? 'item' : 'itens'}
               {o.mode === 'delivery' && o.deliveryVehicle
                 ? o.deliveryVehicle === 'car'
                   ? ' · de carro'
