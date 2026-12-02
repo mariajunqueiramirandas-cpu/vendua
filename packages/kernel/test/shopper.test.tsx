@@ -318,63 +318,71 @@ describe('jump navigation', () => {
 });
 
 describe('the delivery fee before the delivery step', () => {
-  test('a CEP is looked up and quoted on this cart: Core’s fee and total', async () => {
-    const c = core({
-      '/checkout/v1/cart': { cart: OPEN_CART },
-      '/storefront/v1/zones': { zones: [ZONE] },
-      '/storefront/v1/cep/28990000': {
-        address: {
-          cep: '28990000',
-          street: 'Rua A',
-          neighborhood: 'Centro',
-          city: 'Saquarema',
-          state: 'RJ',
-        },
-        zone: { eligible: true, feeCents: 500 },
-      },
-      '/checkout/v1/quote': {
-        eligible: true,
-        feeCents: 500,
-        etaMin: 30,
-        etaMax: 50,
-        totals: totals({
-          deliveryFeeCents: 500,
-          totalCents: 2300,
+  test.each([[false], [true]])(
+    'a CEP is quoted on this cart (separate minimums: %s)',
+    async (split) => {
+      const c = core({
+        '/storefront/v1/store': {
+          ...STORE,
           minOrderCents: 2000,
-          remainingMinOrderCents: 200,
-          belowMinOrder: true,
-          freeDeliveryRemainingCents: 6200,
-        }),
-      },
-    });
-    m = await mount({ path: '/sacola', session: 'tok' });
-    const input = $('input[name="estimate-cep"]') as HTMLInputElement;
-    expect(input).not.toBeNull();
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
-        input,
-        '28990-000',
+          pickupMinOrderCents: split ? 0 : 2000,
+        },
+        '/checkout/v1/cart': { cart: OPEN_CART },
+        '/storefront/v1/zones': { zones: [ZONE] },
+        '/storefront/v1/cep/28990000': {
+          address: {
+            cep: '28990000',
+            street: 'Rua A',
+            neighborhood: 'Centro',
+            city: 'Saquarema',
+            state: 'RJ',
+          },
+          zone: { eligible: true, feeCents: 500 },
+        },
+        '/checkout/v1/quote': {
+          eligible: true,
+          feeCents: 500,
+          etaMin: 30,
+          etaMax: 50,
+          totals: totals({
+            deliveryFeeCents: 500,
+            totalCents: 2300,
+            minOrderCents: 2000,
+            remainingMinOrderCents: 200,
+            belowMinOrder: true,
+            freeDeliveryRemainingCents: 6200,
+          }),
+        },
+      });
+      m = await mount({ path: '/sacola', session: 'tok' });
+      const input = $('input[name="estimate-cep"]') as HTMLInputElement;
+      expect(input).not.toBeNull();
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input,
+          '28990-000',
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () =>
+        ($('[data-part="form"]') as HTMLFormElement).dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        ),
       );
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await act(async () =>
-      ($('[data-part="form"]') as HTMLFormElement).dispatchEvent(
-        new Event('submit', { bubbles: true, cancelable: true }),
-      ),
-    );
-    await flush();
-    expect(text('[data-vendua="delivery-estimate"] [data-part="fee"]')).toContain('R$ 5,00');
-    expect(text('[data-vendua="delivery-estimate"] [data-part="total"]')).toContain('R$ 23,00');
-    expect(text('[data-vendua="delivery-estimate"] [data-part="min-order"]')).toContain(
-      'faltam R$ 2,00',
-    );
-    expect(text('[data-vendua="delivery-estimate"] [data-part="free-delivery"]')).toContain(
-      'R$ 62,00',
-    );
-    const q = c.seen.find((x) => x.path === '/checkout/v1/quote')!;
-    expect(JSON.parse(String(q.init?.body))).toEqual({ neighborhood: 'Centro' });
-    expect((q.init?.headers as Record<string, string>).authorization).toBe('Bearer tok');
-  });
+      await flush();
+      expect(text('[data-vendua="delivery-estimate"] [data-part="fee"]')).toContain('R$ 5,00');
+      expect(text('[data-vendua="delivery-estimate"] [data-part="total"]')).toContain('R$ 23,00');
+      const minimum = '[data-vendua="delivery-estimate"] [data-part="min-order"]';
+      if (split) expect($(minimum)).toBeNull();
+      else expect(text(minimum)).toContain('faltam R$ 2,00');
+      expect(text('[data-vendua="delivery-estimate"] [data-part="free-delivery"]')).toContain(
+        'R$ 62,00',
+      );
+      const q = c.seen.find((x) => x.path === '/checkout/v1/quote')!;
+      expect(JSON.parse(String(q.init?.body))).toEqual({ neighborhood: 'Centro' });
+      expect((q.init?.headers as Record<string, string>).authorization).toBe('Bearer tok');
+    },
+  );
 
   test('a remembered bairro is quoted by itself', async () => {
     core({

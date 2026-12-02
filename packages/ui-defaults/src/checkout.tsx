@@ -54,6 +54,7 @@ export function CheckoutSummary({
   cart,
   currency,
   paymentLabel,
+  showMinOrder = true,
   vocabulary = DEFAULT_VOCABULARY,
 }: SlotProps['checkout.Summary']) {
   const t = cart.totals;
@@ -167,7 +168,7 @@ export function CheckoutSummary({
           </p>
         )
       ) : null}
-      {t.belowMinOrder ? (
+      {showMinOrder && t.belowMinOrder ? (
         <p className="v-alert" role="status" data-part="min-order">
           Faltam {formatCents(t.remainingMinOrderCents, currency)} para o pedido mínimo de{' '}
           {formatCents(t.minOrderCents, currency)}.
