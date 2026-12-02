@@ -1308,11 +1308,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('merchant admin, Track A (db)', 
       volume: 0.4,
     });
     expect(r.body.user.prefs.junk).toBeUndefined();
+    const siren = await owner('PATCH', '/me', { prefs: { orderSoundStyle: 'siren' } });
+    expect(siren.body.user.prefs.orderSoundStyle).toBe('siren');
     const invalid = await owner('PATCH', '/me', {
       prefs: { orderSoundStyle: 'other', orderSoundBeeps: 3.5, orderSoundPlays: 99 },
     });
     expect(invalid.body.user.prefs).toMatchObject({
-      orderSoundStyle: 'bell',
+      orderSoundStyle: 'siren',
       orderSoundBeeps: 3,
       orderSoundPlays: 5,
     });
