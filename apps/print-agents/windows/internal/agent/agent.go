@@ -128,6 +128,10 @@ func New(o Options) *Agent {
 	return a
 }
 
+// FirstRun reports whether no config existed when the agent started (so Run
+// opens the pairing approval page itself).
+func (a *Agent) FirstRun() bool { return a.firstRun }
+
 // Run blocks until ctx is done.
 func (a *Agent) Run(ctx context.Context) {
 	a.disp = jobs.New(ctx, jobs.Options{

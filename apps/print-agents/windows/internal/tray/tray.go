@@ -23,6 +23,8 @@ const maxPrinterLines = 8
 type Options struct {
 	Agent    *agent.Agent
 	AdminURL string
+	// OpenURL opens admin and update links; nil defaults to platform.OpenURL.
+	OpenURL func(url string) error
 	// LogPath is the agent.log the "Abrir log" item opens.
 	LogPath string
 	Log     *slog.Logger
@@ -97,14 +99,14 @@ func onReady(ctx context.Context, o Options) {
 		case <-m.scan.ClickedCh:
 			a.Rescan()
 		case <-m.admin.ClickedCh:
-			open(o.Log, o.AdminURL)
+			open(o.Log, o.OpenURL, o.AdminURL)
 		case <-m.log.ClickedCh:
 			if err := platform.OpenFile(o.LogPath); err != nil {
 				o.Log.Warn("opening log failed", "path", o.LogPath, "err", err)
 				go platform.Alert("Venduá Impressora", "Não foi possível abrir o log. Ele fica em:\n"+o.LogPath)
 			}
 		case <-m.update.ClickedCh:
-			open(o.Log, update.DownloadURL)
+			open(o.Log, o.OpenURL, update.DownloadURL)
 		case <-m.disconnect.ClickedCh:
 			go func() {
 				if !platform.Confirm("Venduá Impressora", "Desconectar este computador da loja? Ele vai parar de imprimir os pedidos até ser conectado de novo.") {
@@ -195,8 +197,11 @@ func enable(it *systray.MenuItem, v bool) {
 	}
 }
 
-func open(log *slog.Logger, u string) {
-	if err := platform.OpenURL(u); err != nil {
+func open(log *slog.Logger, openURL func(string) error, u string) {
+	if openURL == nil {
+		openURL = platform.OpenURL
+	}
+	if err := openURL(u); err != nil {
 		log.Warn("opening browser failed", "url", u, "err", err)
 	}
 }

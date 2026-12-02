@@ -32,6 +32,22 @@ func OpenURL(u string) error {
 	return nil
 }
 
+func OpenChrome(u string) error {
+	if err := checkWebURL(u); err != nil {
+		return err
+	}
+	for _, bin := range []string{"google-chrome", "chromium", "chromium-browser"} {
+		if path, err := exec.LookPath(bin); err == nil {
+			cmd := exec.Command(path, u)
+			if err := cmd.Start(); err == nil {
+				go cmd.Wait()
+				return nil
+			}
+		}
+	}
+	return OpenURL(u)
+}
+
 // OpenFile shows a local file with the desktop's default program.
 func OpenFile(path string) error {
 	cmd := exec.Command("xdg-open", path)

@@ -339,6 +339,9 @@ func TestEndToEnd(t *testing.T) {
 	h := startAgent(t, core, dataDir, nil)
 
 	// First launch: pairs on its own and opens the approval page once.
+	if !h.agent.FirstRun() {
+		t.Fatal("FirstRun() = false on initial launch, want true")
+	}
 	if u := recv(t, h.opened, "browser open"); !strings.HasSuffix(u, "code=K7QD-4MXA") {
 		t.Fatalf("opened %q", u)
 	}
@@ -451,6 +454,9 @@ func TestReconnectsWithBackoffAndIdleTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := startAgent(t, core, dataDir, func(o *Options) { o.IdleTimeout = 150 * time.Millisecond })
+	if h.agent.FirstRun() {
+		t.Fatal("FirstRun() = true with existing config, want false")
+	}
 
 	recv(t, core.streams, "stream after two 503s")
 	eventually(t, "online", func() bool { return h.agent.Status().State == Online })

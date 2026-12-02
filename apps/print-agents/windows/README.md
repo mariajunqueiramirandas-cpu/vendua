@@ -24,14 +24,15 @@ gofmt -l . && go vet ./... && GOOS=windows go vet ./... && go test -race ./...
 
 ## Flags
 
-| flag          | meaning                                                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------------------- |
-| `-api URL`    | Core base URL. Default `$VENDUA_API`, else `https://painel.vendua.com.br`.                               |
-| `-data DIR`   | Config, finished-jobs store and log. Setting it also skips the Windows self-install.                     |
-| `-headless`   | No tray; status and the pairing code go to stdout. Default on Linux with no `DISPLAY`/`WAYLAND_DISPLAY`. |
-| `-no-install` | Windows: run where it is, without installing or enabling autostart.                                      |
-| `-debug`      | Debug logging.                                                                                           |
-| `-version`    | Print the version and exit.                                                                              |
+| flag             | meaning                                                                                                  |
+| ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `-api URL`       | Core base URL. Default `$VENDUA_API`, else `https://painel.vendua.com.br`.                               |
+| `-data DIR`      | Config, finished-jobs store and log. Setting it also skips the Windows self-install.                     |
+| `-headless`      | No tray; status and the pairing code go to stdout. Default on Linux with no `DISPLAY`/`WAYLAND_DISPLAY`. |
+| `-no-install`    | Windows: run where it is, without installing or enabling autostart.                                      |
+| `-no-open-panel` | Windows: do not open the admin panel in Chrome on startup.                                               |
+| `-debug`         | Debug logging.                                                                                           |
+| `-version`       | Print the version and exit.                                                                              |
 
 Local end-to-end run against a dev Core:
 `go run . -headless -api http://localhost:8787 -data /tmp/vendua-agent`, then approve the code it logs.
@@ -42,7 +43,9 @@ Local end-to-end run against a dev Core:
   strips its `Zone.Identifier` stream, sets `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
   `VenduaImpressora`, starts the installed copy and exits. Running a newer download asks the
   running copy to quit, replaces the exe and starts it. "Sair" in the tray only exits;
-  autostart stays.
+  autostart stays. On startup (after the first run, which opens the pairing approval page
+  instead), it automatically opens a Google Chrome tab to `<api>/admin/` (falling back to the
+  default browser if Chrome is not installed).
 - Data dir (Windows: the install dir above; Linux: `~/.config/vendua-impressora`):
   `config.json` (Core URL, store name, last printer set, token: DPAPI-sealed on Windows,
   plain in a 0600 file on Linux), `finished.json` (last 200 job results, so redelivered jobs

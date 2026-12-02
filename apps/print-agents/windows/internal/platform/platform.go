@@ -33,7 +33,7 @@ func checkWebURL(raw string) error {
 	if err != nil {
 		return err
 	}
-	if u.Scheme != "https" && u.Scheme != "http" {
+	if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return fmt.Errorf("refusing to open %q: not a web URL", raw)
 	}
 	return nil

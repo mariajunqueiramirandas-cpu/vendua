@@ -42,6 +42,7 @@ func main() {
 	dataFlag := flag.String("data", "", "directory for config, finished jobs and agent.log (default: per-user app data)")
 	headless := flag.Bool("headless", false, "run without the tray icon and log to stdout (default on Linux without a display)")
 	noInstall := flag.Bool("no-install", false, "Windows: run from the current location without installing or enabling autostart")
+	noOpenPanel := flag.Bool("no-open-panel", false, "Windows: do not open the admin panel in Chrome on startup")
 	debug := flag.Bool("debug", false, "log debug messages")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
@@ -53,7 +54,7 @@ func main() {
 	if !*headless && !platform.HasDisplay() {
 		*headless = true
 	}
-	if err := run(*apiFlag, *dataFlag, *headless, *noInstall, *debug); err != nil {
+	if err := run(*apiFlag, *dataFlag, *headless, *noInstall, *noOpenPanel, *debug); err != nil {
 		if !*headless {
 			platform.Alert("Venduá Impressora", "Não foi possível iniciar: "+err.Error())
 		}
@@ -62,7 +63,7 @@ func main() {
 	}
 }
 
-func run(apiFlag, dataFlag string, headless, noInstall, debug bool) error {
+func run(apiFlag, dataFlag string, headless, noInstall, noOpenPanel, debug bool) error {
 	base, err := apiBase(apiFlag)
 	if err != nil {
 		return err
@@ -116,6 +117,9 @@ func run(apiFlag, dataFlag string, headless, noInstall, debug bool) error {
 		log.Warn("finished-jobs store unreadable, starting empty", "err", err)
 	}
 	openURL := platform.OpenURL
+	if runtime.GOOS == "windows" {
+		openURL = platform.OpenChrome
+	}
 	if headless {
 		openURL = func(u string) error {
 			log.Info("open this page to approve", "url", u)
@@ -144,6 +148,14 @@ func run(apiFlag, dataFlag string, headless, noInstall, debug bool) error {
 	done := make(chan struct{})
 	go func() { defer close(done); a.Run(ctx) }()
 
+	if shouldOpenPanelOnStartup(runtime.GOOS, headless, noOpenPanel, a.FirstRun()) {
+		u := panelURL(base)
+		log.Info("opening panel on startup", "url", u)
+		if err := platform.OpenChrome(u); err != nil {
+			log.Warn("opening panel in Chrome failed", "url", u, "err", err)
+		}
+	}
+
 	if headless {
 		go logStatus(ctx, a, log)
 		select {
@@ -151,7 +163,7 @@ func run(apiFlag, dataFlag string, headless, noInstall, debug bool) error {
 		case <-quit:
 		}
 	} else {
-		tray.Run(ctx, tray.Options{Agent: a, AdminURL: base + "/admin/impressoras", LogPath: logPath, Log: log, Quit: quit})
+		tray.Run(ctx, tray.Options{Agent: a, AdminURL: base + "/admin/impressoras", OpenURL: openURL, LogPath: logPath, Log: log, Quit: quit})
 	}
 	stop()
 	select {
@@ -177,6 +189,17 @@ func apiBase(flagValue string) (string, error) {
 		return "", fmt.Errorf("invalid API base URL %q", base)
 	}
 	return base, nil
+}
+
+func panelURL(base string) string {
+	return strings.TrimRight(base, "/") + "/admin/"
+}
+
+// shouldOpenPanelOnStartup reports whether this launch should open the admin
+// panel in Chrome. First runs open the pairing approval page on the panel
+// instead, so opening the panel here would create two tabs at once.
+func shouldOpenPanelOnStartup(goos string, headless, noOpenPanel, firstRun bool) bool {
+	return goos == "windows" && !headless && !noOpenPanel && !firstRun
 }
 
 // logStatus is the headless stand-in for the tray: one line per change.

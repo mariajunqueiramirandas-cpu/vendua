@@ -15,13 +15,14 @@ import (
 )
 
 const (
-	exeName     = "vendua-impressora.exe"
-	runValue    = "VenduaImpressora"
-	runKey      = `Software\Microsoft\Windows\CurrentVersion\Run`
-	mutexName   = `Local\VenduaImpressora`
-	quitEvent   = `Local\VenduaImpressora.Quit`
-	idYes       = 6
-	stopTimeout = 15 * time.Second
+	exeName        = "vendua-impressora.exe"
+	runValue       = "VenduaImpressora"
+	runKey         = `Software\Microsoft\Windows\CurrentVersion\Run`
+	chromeAppPaths = `Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe`
+	mutexName      = `Local\VenduaImpressora`
+	quitEvent      = `Local\VenduaImpressora.Quit`
+	idYes          = 6
+	stopTimeout    = 15 * time.Second
 )
 
 // DefaultDataDir is %LOCALAPPDATA%\Vendua\Impressora, which is also where
@@ -49,6 +50,71 @@ func OpenURL(u string) error {
 	}
 	go cmd.Wait()
 	return nil
+}
+
+// OpenChrome opens u in a Google Chrome tab, falling back to the default
+// browser when Chrome is not installed or fails to launch.
+func OpenChrome(u string) error {
+	if err := checkWebURL(u); err != nil {
+		return err
+	}
+	if chrome := findChrome(); chrome != "" {
+		cmd := exec.Command(chrome, u)
+		cmd.Dir = filepath.Dir(chrome)
+		if err := cmd.Start(); err == nil {
+			_ = cmd.Process.Release()
+			return nil
+		}
+	}
+	return OpenURL(u)
+}
+
+func findChrome() string {
+	candidates := chromeCandidates(chromeRegistryPaths(), os.Getenv, filepath.Join)
+	return resolveChrome(candidates, isFile, func(file string) (string, error) {
+		p, err := exec.LookPath(file)
+		if err != nil || !filepath.IsAbs(p) {
+			return "", errors.New("not found")
+		}
+		return p, nil
+	})
+}
+
+func chromeRegistryPaths() []string {
+	lookups := []struct {
+		root   registry.Key
+		access uint32
+	}{
+		{registry.CURRENT_USER, registry.QUERY_VALUE},
+		{registry.LOCAL_MACHINE, registry.QUERY_VALUE},
+		{registry.LOCAL_MACHINE, registry.QUERY_VALUE | registry.WOW64_32KEY},
+	}
+	var out []string
+	for _, l := range lookups {
+		k, err := registry.OpenKey(l.root, chromeAppPaths, l.access)
+		if err != nil {
+			continue
+		}
+		val, valType, err := k.GetStringValue("")
+		k.Close()
+		if err != nil {
+			continue
+		}
+		if valType == registry.EXPAND_SZ {
+			if expanded, err := registry.ExpandString(val); err == nil {
+				val = expanded
+			}
+		}
+		if val != "" {
+			out = append(out, val)
+		}
+	}
+	return out
+}
+
+func isFile(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && !fi.IsDir()
 }
 
 // OpenFile shows a local text file (the log) in Notepad: a .log may have no

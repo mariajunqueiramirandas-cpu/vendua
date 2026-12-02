@@ -12,6 +12,7 @@ import (
 type Options struct {
 	Agent    *agent.Agent
 	AdminURL string
+	OpenURL  func(url string) error
 	// LogPath is the agent.log the "Abrir log" item opens.
 	LogPath string
 	Log     *slog.Logger
