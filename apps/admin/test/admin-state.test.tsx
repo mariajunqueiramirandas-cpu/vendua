@@ -163,7 +163,7 @@ test('an open Pedidos board rings until acceptance or the configured number of p
     expect(chime).toHaveBeenCalledTimes(3);
   } finally {
     act(resetLive);
-    setOrderSound('marimba', 1, sound.DEFAULT_ORDER_SOUND_PLAYS);
+    setOrderSound('marimba', sound.DEFAULT_ORDER_SOUND_BEEPS, sound.DEFAULT_ORDER_SOUND_PLAYS);
     jest.useRealTimers();
     connect.mockRestore();
     chime.mockRestore();

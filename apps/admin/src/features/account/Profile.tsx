@@ -23,7 +23,9 @@ import { optimistic, qk, useMutation } from '../../lib/query.ts';
 import { can, ROLE_LABEL, useSession } from '../../lib/session.ts';
 import {
   chimeNewOrder,
+  DEFAULT_ORDER_SOUND_BEEPS,
   DEFAULT_ORDER_SOUND_PLAYS,
+  DEFAULT_SOUND_VOLUME,
   MAX_ORDER_SOUND_BEEPS,
   MAX_ORDER_SOUND_PLAYS,
   ORDER_SOUND_STYLES,
@@ -80,14 +82,15 @@ function ProfileView({ view }: { view: View }) {
   const save = useSaveState();
   const prefs = s.user.prefs;
   const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
-  const volume = volumeDraft ?? prefs.volume ?? 0.8;
+  const volume = volumeDraft ?? prefs.volume ?? DEFAULT_SOUND_VOLUME;
   const orderSoundStyle = prefs.orderSoundStyle ?? 'marimba';
-  const orderSoundBeeps = prefs.orderSoundBeeps ?? 1;
+  const orderSoundBeeps = prefs.orderSoundBeeps ?? DEFAULT_ORDER_SOUND_BEEPS;
   const preview = useRef<(() => void) | undefined>();
   useEffect(() => () => preview.current?.(), [view]);
   const saveVolume = () => {
     if (volumeDraft === null) return;
-    if (volumeDraft !== (prefs.volume ?? 0.8)) void setPref({ volume: volumeDraft });
+    if (volumeDraft !== (prefs.volume ?? DEFAULT_SOUND_VOLUME))
+      void setPref({ volume: volumeDraft });
     setVolumeDraft(null);
   };
   const [theme, setThemeState] = useState<ThemePref>(readTheme());

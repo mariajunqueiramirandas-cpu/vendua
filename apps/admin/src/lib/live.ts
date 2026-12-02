@@ -3,6 +3,7 @@ import { queryClient, qk } from './query.ts';
 import {
   chimeNewOrder,
   chimePaid,
+  DEFAULT_ORDER_SOUND_BEEPS,
   DEFAULT_ORDER_SOUND_PLAYS,
   type OrderSoundStyle,
 } from './sound.ts';
@@ -149,7 +150,7 @@ export function useLiveState(): LiveState {
 let soundOn = true;
 let orderSound = {
   style: 'marimba' as OrderSoundStyle,
-  beeps: 1,
+  beeps: DEFAULT_ORDER_SOUND_BEEPS,
   plays: DEFAULT_ORDER_SOUND_PLAYS,
 };
 export function setSoundOn(v: boolean) {
@@ -325,7 +326,7 @@ async function onShopperWaiting(threadId: string) {
       (loc.pathname.endsWith('/vendedor/conversas') &&
         new URLSearchParams(loc.search).get('c') === threadId));
   if (!here) {
-    if (soundOn) chimeNewOrder();
+    if (soundOn) chimeNewOrder(orderSound.style, 1);
     haptic.newOrder();
   }
   try {

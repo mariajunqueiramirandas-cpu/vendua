@@ -1,4 +1,4 @@
-// Renders "pedido novo" (src/lib/sound.ts NEW_ORDER, the same synthesis offline) into the app's
+// Renders "pedido novo" (src/lib/sound.ts NEW_ORDER, the same loud synthesis offline) into the app's
 // notification sounds (ADR 0044 §5): ios/App/App/pedido-novo.caf (APNs `sound`) and
 // android/app/src/main/res/raw/pedido_novo.ogg (the "Pedidos novos" channel). Needs ffmpeg.
 // Rerun after changing the chime: `bun scripts/render-chime.ts`.
@@ -7,40 +7,67 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NEW_ORDER, PARTIALS } from '../src/lib/sound.ts';
+import {
+  DEFAULT_ORDER_SOUND_BEEPS,
+  NEW_ORDER,
+  NEW_ORDER_INTERVAL,
+  PARTIALS,
+} from '../src/lib/sound.ts';
 
 const RATE = 44_100;
+const DRIVE = 2.2;
+const SHAPER_DRIVE = 3.8;
+const HOLD = 0.6;
+const SCALE = 0.22;
 const root = fileURLToPath(new URL('..', import.meta.url));
-const end = Math.max(...NEW_ORDER.map(([, at, , len]) => at + len)) + 0.1;
+const oneEnd = Math.max(...NEW_ORDER.map(([, at, , len]) => at + len));
+const end = (DEFAULT_ORDER_SOUND_BEEPS - 1) * NEW_ORDER_INTERVAL + oneEnd + 0.08;
 const pcm = new Float64Array(Math.ceil(end * RATE));
 
-// Web Audio's exponentialRampToValueAtTime, from `a` at t0 to `b` at t1
+const triangle = (phase: number) => {
+  const p = ((phase % 1) + 1) % 1;
+  return 1 - 4 * Math.abs(p - 0.5);
+};
 const ramp = (a: number, b: number, t0: number, t1: number, t: number) =>
   a * (b / a) ** ((t - t0) / (t1 - t0));
 
-for (const [freq, at, gain, length] of NEW_ORDER) {
-  for (let i = Math.floor(at * RATE); i < pcm.length; i++) {
-    const t = i / RATE;
-    if (t > at + length + 0.05) break;
-    const env =
-      t < at + 0.008
-        ? ramp(0.0001, gain, at, at + 0.008, t)
-        : t < at + length
-          ? ramp(gain, 0.0001, at + 0.008, at + length, t)
-          : 0.0001;
-    let v = 0;
-    for (const [mult, g] of PARTIALS) {
-      const until = at + length / mult ** 0.6;
-      const pg = t < until ? ramp(g, 0.0001, at, until, t) : 0.0001;
-      v += Math.sin(2 * Math.PI * freq * mult * (t - at)) * pg;
+for (let rep = 0; rep < DEFAULT_ORDER_SOUND_BEEPS; rep++) {
+  const base = rep * NEW_ORDER_INTERVAL;
+  for (const [freq, relAt, gain, length] of NEW_ORDER) {
+    const at = base + relAt;
+    const peak = gain * SCALE;
+    const atk = Math.min(0.004, length * 0.15);
+    const holdEnd = Math.max(at + atk + 0.005, at + length * HOLD);
+    const sustain = peak * 0.86;
+    for (let i = Math.floor(at * RATE); i < pcm.length; i++) {
+      const t = i / RATE;
+      if (t > at + length) break;
+      const env =
+        t < at + atk
+          ? ramp(0.0001, peak, at, at + atk, t)
+          : t < holdEnd
+            ? peak + (sustain - peak) * ((t - (at + atk)) / (holdEnd - (at + atk)))
+            : ramp(sustain, 0.0001, holdEnd, at + length, t);
+      let v = 0;
+      for (const [mult, g] of PARTIALS) {
+        const pg =
+          mult > 1.02 && t > holdEnd
+            ? g + (g * 0.35 - g) * ((t - holdEnd) / (at + length - holdEnd))
+            : g;
+        v += triangle(freq * mult * (t - at)) * pg;
+      }
+      pcm[i]! += v * env;
     }
-    pcm[i]! += v * env;
   }
 }
 
-const peak = pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+const norm = Math.tanh(SHAPER_DRIVE);
 const data = Buffer.alloc(pcm.length * 2);
-pcm.forEach((v, i) => data.writeInt16LE(Math.round((v / peak) * 0.89 * 32767), i * 2));
+pcm.forEach((v, i) => {
+  const driven = Math.max(-1, Math.min(1, v * DRIVE));
+  const shaped = (Math.tanh(driven * SHAPER_DRIVE) / norm) * 0.99;
+  data.writeInt16LE(Math.round(shaped * 32767), i * 2);
+});
 const head = Buffer.alloc(44);
 head.write('RIFF', 0);
 head.writeUInt32LE(36 + data.length, 4);

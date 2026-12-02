@@ -1145,7 +1145,7 @@ function pickPrefs(p: Record<string, unknown>) {
     if (typeof v === want) out[k] = v;
   }
   if (typeof out.volume === 'number') out.volume = Math.max(0, Math.min(1, out.volume as number));
-  if (!['marimba', 'bell', 'beep'].includes(out.orderSoundStyle as string))
+  if (!['marimba', 'bell', 'beep', 'siren'].includes(out.orderSoundStyle as string))
     delete out.orderSoundStyle;
   for (const [key, max] of [
     ['orderSoundBeeps', 5],

@@ -31,7 +31,13 @@ import {
 } from '../lib/live.ts';
 import { qk } from '../lib/query.ts';
 import { can, featureOpen, ROLE_LABEL, useSession } from '../lib/session.ts';
-import { DEFAULT_ORDER_SOUND_PLAYS, setVolume, unlockAudio } from '../lib/sound.ts';
+import {
+  DEFAULT_ORDER_SOUND_BEEPS,
+  DEFAULT_ORDER_SOUND_PLAYS,
+  DEFAULT_SOUND_VOLUME,
+  setVolume,
+  unlockAudio,
+} from '../lib/sound.ts';
 import { Boundary } from '../ui/Boundary.tsx';
 import { cn } from '../ui/cn.ts';
 import { Loading } from '../ui/feedback.tsx';
@@ -171,10 +177,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const { sound, volume, orderSoundStyle, orderSoundBeeps, orderSoundPlays } = session.user.prefs;
   useEffect(() => setSoundOn(sound !== false), [sound]);
   useEffect(() => {
-    setVolume(volume ?? 0.8);
+    setVolume(volume ?? DEFAULT_SOUND_VOLUME);
     setOrderSound(
       orderSoundStyle ?? 'marimba',
-      orderSoundBeeps ?? 1,
+      orderSoundBeeps ?? DEFAULT_ORDER_SOUND_BEEPS,
       orderSoundPlays ?? DEFAULT_ORDER_SOUND_PLAYS,
     );
   }, [volume, orderSoundStyle, orderSoundBeeps, orderSoundPlays]);
@@ -182,10 +188,14 @@ export function Shell({ children }: { children: ReactNode }) {
     setAnnouncer((t) => {
       if (liveRegion.current) liveRegion.current.textContent = t;
     });
-    // browsers only allow sound after a gesture — any first tap arms it
+    // browsers suspend audio until a gesture (and after a phone wakes) — any tap or key arms it
     const arm = () => unlockAudio();
-    window.addEventListener('pointerdown', arm, { once: true });
-    return () => window.removeEventListener('pointerdown', arm);
+    window.addEventListener('pointerdown', arm);
+    window.addEventListener('keydown', arm);
+    return () => {
+      window.removeEventListener('pointerdown', arm);
+      window.removeEventListener('keydown', arm);
+    };
   }, []);
   useEffect(() => {
     // "/" searches, "?" is help — never while typing; ⌘K / Ctrl+K searches from anywhere
