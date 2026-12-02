@@ -27,7 +27,7 @@ import {
   type OrderPrintJob,
   type OrderState,
 } from '../../lib/api.ts';
-import { clock, dateShort, money, phone, when } from '../../lib/format.ts';
+import { clock, dateShort, isoDate, money, phone, when } from '../../lib/format.ts';
 import { useVisibleOrderAlerts } from '../../lib/live.ts';
 import { parseMoney } from '../../lib/parse.ts';
 import { qk, useMutation } from '../../lib/query.ts';
@@ -42,6 +42,8 @@ import { deliveryQuoteAction, modeOf } from '../../ui/orderMode.ts';
 import { nextStep, STATE_META, StateChip } from '../../ui/StateChip.tsx';
 import { payError, payLabel, PaymentChip } from '../../ui/PaymentChip.tsx';
 import { toast } from '../../ui/Toast.tsx';
+import { pdvError } from '../pdv/data.ts';
+import { useStoreQuery } from '../store/StatusPill.tsx';
 import {
   CANCEL_REASONS,
   orderWhatsappUrl,
@@ -96,6 +98,7 @@ export function OrderDetail({
   const d = order.delivery;
   const ModeIcon = modeOf(d).Icon;
   const pdvOpen = featureOpen(s, 'pdv');
+  const tz = useStoreQuery().data?.hours.timezone ?? 'America/Sao_Paulo';
   const coords =
     typeof d.lat === 'number' && typeof d.lng === 'number' ? { lat: d.lat, lng: d.lng } : null;
   const mapHref = coords
@@ -111,8 +114,15 @@ export function OrderDetail({
         {...(inPanel ? {} : { 'data-vt-dst': `order:${order.id}` })}
       >
         <div>
-          <p className="t-caption text-muted">{when(order.placedAt)}</p>
+          <p className="t-caption text-muted">
+            {order.saleAt
+              ? new Date(order.saleAt).toLocaleDateString('pt-BR', { timeZone: tz })
+              : when(order.placedAt, order.saleAt === null ? tz : undefined)}
+          </p>
           <h2 className="t-display tnum">#{order.number}</h2>
+          {manager && pdvOpen && order.saleAt !== undefined ? (
+            <ChangeSaleDate key={order.id} order={order} tz={tz} />
+          ) : null}
         </div>
         <div className="mt-6 flex flex-col items-end gap-1.5">
           <StateChip state={order.state} mode={d.mode} />
@@ -476,6 +486,74 @@ export function OrderDetail({
         />
       ) : null}
     </div>
+  );
+}
+
+function ChangeSaleDate({ order, tz }: { order: Order; tz: string }) {
+  const qc = useQueryClient();
+  const date = isoDate(new Date(order.saleAt ?? order.placedAt), tz);
+  const today = isoDate(new Date(), tz);
+  const fieldId = useId();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const selected = draft ?? date;
+  const write = useMutation({
+    mutationFn: (saleDate: string) => api.pdv.updateSaleDate(order.id, saleDate),
+    onSuccess: ({ order: updated }) => {
+      qc.setQueryData<Awaited<ReturnType<typeof api.order>>>(qk.order(order.id), (old) =>
+        old ? { ...old, order: updated } : old,
+      );
+      void qc.invalidateQueries({ queryKey: ['orders'] });
+      void qc.invalidateQueries({ queryKey: ['reports'] });
+      void qc.invalidateQueries({ queryKey: qk.home });
+      setOpen(false);
+      toast('Data da venda atualizada.');
+    },
+    onError: (e) => toast.error(pdvError(e)),
+  });
+  return (
+    <>
+      <Button
+        variant="ghost"
+        className="-ml-3 px-3 text-muted!"
+        icon={<NotePencil />}
+        aria-haspopup="dialog"
+        onClick={() => {
+          setDraft(null);
+          setOpen(true);
+        }}
+      >
+        alterar data
+      </Button>
+      <Sheet
+        open={open}
+        onOpenChange={setOpen}
+        title="Alterar data da venda"
+        description="A nova data aparece no histórico e nos relatórios."
+        footer={
+          <Button
+            size="lg"
+            block
+            disabled={!selected || selected === date || selected > today}
+            loading={write.isPending}
+            onClick={() => write.mutate(selected)}
+          >
+            salvar data
+          </Button>
+        }
+      >
+        <Field label="Data da venda" htmlFor={fieldId}>
+          <TextInput
+            id={fieldId}
+            type="date"
+            value={selected}
+            max={today}
+            disabled={write.isPending}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </Field>
+      </Sheet>
+    </>
   );
 }
 

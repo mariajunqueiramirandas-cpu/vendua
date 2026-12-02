@@ -991,4 +991,77 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('admin: pdv (db)', () => {
     const pix = await attendant('POST', '/pdv/pix', { amountCents: 1234 });
     expect(pix.body.copyPaste).toContain('br.gov.bcb.pix');
   });
+
+  test('a manual sale date moves the history and reports without moving its caixa payment', async () => {
+    const original = '2025-05-08';
+    const corrected = '2025-05-09';
+    const body = {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'takeaway',
+      quotedTotalCents: 1000,
+      payments: [{ method: 'cash', amountCents: 1000 }],
+      serveNow: true,
+    };
+    const create = await attendant('POST', '/pdv/sales', { ...body, saleDate: original });
+    expect([create.status, create.body.error]).toEqual([201, undefined]);
+    const { id, placedAt, payment, timeline, version } = create.body.order;
+    const path = `/pdv/sales/${id}/date`;
+    const history = (date: string) => owner('GET', `/orders?from=${date}&to=${date}`);
+    const report = (date: string) => owner('GET', `/reports?from=${date}&to=${date}`);
+    const paymentRows = () =>
+      sql`select session_id, at, amount_cents from pdv_payments where order_id = ${id}`;
+    const rows = await paymentRows();
+    expect(rows).toHaveLength(1);
+    expect((await history(original)).body.orders.map((o: { id: string }) => o.id)).toEqual([id]);
+    expect((await report(original)).body.current.revenueCents).toBe(1000);
+    const legacy = await attendant('POST', '/pdv/sales', body);
+    expect(legacy.status).toBe(201);
+    expect(legacy.body.order.saleAt).toBeNull();
+
+    expect((await attendant('PATCH', path, { saleDate: corrected })).status).toBe(403);
+    for (const saleDate of ['2025-02-30', '9999-01-01']) {
+      expect((await owner('PATCH', path, { saleDate })).body.error.code).toBe('INVALID_SALE_DATE');
+    }
+    const closed = await owner('POST', '/pdv/caixa/close', {
+      counted: { cash: 1000, pix: 0, credit: 0, debit: 0 },
+    });
+    expect(closed.status).toBe(200);
+    const changed = await owner('PATCH', path, { saleDate: corrected });
+    expect(changed.status).toBe(200);
+    expect(changed.body.order).toMatchObject({ placedAt, payment, timeline, version: version + 1 });
+    expect((await owner('GET', `/orders/${id}`)).body.order.saleAt).toBe(changed.body.order.saleAt);
+    expect((await history(original)).body.orders).toEqual([]);
+    expect((await history(corrected)).body.orders).toMatchObject([
+      { id, placedAt: changed.body.order.saleAt },
+    ]);
+    expect((await report(original)).body.current.revenueCents).toBe(0);
+    expect((await report(corrected)).body.current.revenueCents).toBe(1000);
+    expect(
+      (await owner('GET', `/reports/cmv?from=${corrected}&to=${corrected}`)).body.current
+        .salesCents,
+    ).toBe(1000);
+    expect(
+      (await owner('GET', `/reports/orders.csv?from=${corrected}&to=${corrected}`)).body,
+    ).toContain(`${create.body.order.number};${corrected} `);
+    expect(await paymentRows()).toEqual(rows);
+
+    const [entry] = await sql`
+      select before, after from audit_log where tenant_id = ${tenantId} and entity_id = ${id}
+        and action = 'pdv.sale_date'`;
+    expect(entry).toEqual({
+      before: { saleAt: create.body.order.saleAt },
+      after: { saleAt: changed.body.order.saleAt },
+    });
+
+    const legacyId = legacy.body.order.id;
+    const legacyEdit = await owner('PATCH', `/pdv/sales/${legacyId}/date`, { saleDate: corrected });
+    expect(legacyEdit.status).toBe(200);
+    // Two orders with the same sale time still appear once each when paging through the history.
+    await sql`update orders set sale_at = ${changed.body.order.saleAt}::timestamptz where id in (${id}, ${legacyId})`;
+    const list = `/orders?from=${corrected}&to=${corrected}&limit=1`;
+    const first = await owner('GET', list);
+    expect(first.body.orders.map((o: { id: string }) => o.id)).toEqual([legacyId]);
+    const second = await owner('GET', `${list}&before=${encodeURIComponent(first.body.next)}`);
+    expect(second.body.orders.map((o: { id: string }) => o.id)).toEqual([id]);
+  });
 });

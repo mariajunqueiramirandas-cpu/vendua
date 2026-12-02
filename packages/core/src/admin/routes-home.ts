@@ -53,17 +53,17 @@ export function mountHome(d: AdminDeps) {
                    now() - (date_trunc('day', now() at time zone ${tz}) at time zone ${tz}) as elapsed
           )
           select
-            coalesce(sum(total_cents) filter (where placed_at >= b.day_start), 0)::int as "salesCents",
-            count(*) filter (where placed_at >= b.day_start)::int as orders,
+            coalesce(sum(total_cents) filter (where coalesce(sale_at, placed_at) >= b.day_start), 0)::int as "salesCents",
+            count(*) filter (where coalesce(sale_at, placed_at) >= b.day_start)::int as orders,
             -- same weekday last week, up to the same time of day: a fair "vs."
             coalesce(sum(total_cents) filter (
-              where placed_at >= b.day_start - interval '7 days' and placed_at < b.day_start - interval '7 days' + b.elapsed
+              where coalesce(sale_at, placed_at) >= b.day_start - interval '7 days' and coalesce(sale_at, placed_at) < b.day_start - interval '7 days' + b.elapsed
             ), 0)::int as "lastWeekSalesCents",
             count(*) filter (
-              where placed_at >= b.day_start - interval '7 days' and placed_at < b.day_start - interval '7 days' + b.elapsed
+              where coalesce(sale_at, placed_at) >= b.day_start - interval '7 days' and coalesce(sale_at, placed_at) < b.day_start - interval '7 days' + b.elapsed
             )::int as "lastWeekOrders"
           from bounds b left join orders o on o.tenant_id = ${t.id} and o.state not in ('cancelled', 'refunded')
-            and o.placed_at >= b.day_start - interval '7 days'
+            and coalesce(o.sale_at, o.placed_at) >= b.day_start - interval '7 days'
           group by b.day_start, b.elapsed
         `,
         tx<{ date: string; salesCents: number }[]>`
@@ -71,7 +71,7 @@ export function mountHome(d: AdminDeps) {
                coalesce(sum(o.total_cents), 0)::int as "salesCents"
         from generate_series((now() at time zone ${tz})::date - 6, (now() at time zone ${tz})::date, interval '1 day') d
         left join orders o on o.tenant_id = ${t.id} and o.state not in ('cancelled', 'refunded')
-          and (o.placed_at at time zone ${tz})::date = d::date
+          and (coalesce(o.sale_at, o.placed_at) at time zone ${tz})::date = d::date
         group by d order by d
       `,
         tx<{ n: number; late: number; oldest: string | null }[]>`
@@ -139,13 +139,13 @@ export function mountHome(d: AdminDeps) {
                  (select url from product_media m where m.product_id = i.product_id order by sort limit 1) as "imageUrl"
           from order_items i join orders o on o.id = i.order_id
           where o.tenant_id = ${t.id} and o.state not in ('cancelled', 'refunded')
-            and o.placed_at >= (date_trunc('day', now() at time zone ${tz}) at time zone ${tz})
+            and coalesce(o.sale_at, o.placed_at) >= (date_trunc('day', now() at time zone ${tz}) at time zone ${tz})
           group by i.product_id order by qty desc limit 3
         `,
         tx<{ hour: number; orders: number }[]>`
-          select extract(hour from placed_at at time zone ${tz})::int as hour, count(*)::int as orders
+          select extract(hour from coalesce(sale_at, placed_at) at time zone ${tz})::int as hour, count(*)::int as orders
           from orders where tenant_id = ${t.id} and state not in ('cancelled', 'refunded')
-            and placed_at >= (date_trunc('day', now() at time zone ${tz}) at time zone ${tz})
+            and coalesce(sale_at, placed_at) >= (date_trunc('day', now() at time zone ${tz}) at time zone ${tz})
           group by 1 order by 2 desc limit 1
         `,
         printTroubleTx(tx, t.id),

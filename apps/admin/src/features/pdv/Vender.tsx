@@ -17,7 +17,7 @@ import {
   type PdvPaymentIn,
   type PdvSale,
 } from '../../lib/api.ts';
-import { money } from '../../lib/format.ts';
+import { isoDate, money } from '../../lib/format.ts';
 import { haptic } from '../../lib/haptics.ts';
 import { parsePhone } from '../../lib/parse.ts';
 import { qk, useMutation } from '../../lib/query.ts';
@@ -33,6 +33,7 @@ import { PDV_METHOD_ICON } from '../../ui/pdv/methods.ts';
 import { LockedPage, PlanLocked, reasonOf } from '../../ui/PlanLocked.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
 import { toast } from '../../ui/Toast.tsx';
+import { useStoreQuery } from '../store/StatusPill.tsx';
 import {
   isCode,
   pdvError,
@@ -95,6 +96,10 @@ function Counter() {
   const [customer, setCustomer] = useState<Customer>(NO_CUSTOMER);
   const [discount, setDiscount] = useState<PdvDiscountIn | null>(null);
   const [serveNow, setServeNow] = useState(false);
+  const [saleDate, setSaleDate] = useState<string | null>(null);
+  const saleDateId = useId();
+  const tz = useStoreQuery().data?.hours.timezone ?? 'America/Sao_Paulo';
+  const today = isoDate(new Date(), tz);
   const [address, setAddress] = useState<Address>(NO_ADDRESS);
   const [feeCents, setFeeCents] = useState<number | null>(null);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
@@ -143,6 +148,7 @@ function Counter() {
         ...(customer.notes.trim() ? { notes: customer.notes.trim().slice(0, 500) } : {}),
         payments,
         quotedTotalCents: quote.quote!.totalCents,
+        ...(saleDate ? { saleDate } : {}),
         ...(serveNow && !delivering ? { serveNow: true } : {}),
       });
     },
@@ -160,7 +166,9 @@ function Counter() {
       haptic.commit();
       qc.setQueryData(qk.order(r.order.id), { order: r.order, customer: null });
       void qc.invalidateQueries({ queryKey: ['pdv'] });
-      void qc.invalidateQueries({ queryKey: qk.board });
+      void qc.invalidateQueries({ queryKey: ['orders'] });
+      void qc.invalidateQueries({ queryKey: ['reports'] });
+      void qc.invalidateQueries({ queryKey: qk.home });
       ticket.clear();
       setCustomer(NO_CUSTOMER);
       setAddress(NO_ADDRESS);
@@ -168,6 +176,7 @@ function Counter() {
       setFieldErrors({});
       setDiscount(null);
       setServeNow(false);
+      setSaleDate(null);
       setPayOpen(false);
       setTicketOpen(false);
       // the pay sheet lets go of its history entry first, or its back() would close this one
@@ -250,12 +259,15 @@ function Counter() {
   const clear = () => {
     const before: PickedLine[] = ticket.lines;
     const beforeDiscount = discount;
+    const beforeDate = saleDate;
     ticket.clear();
     setDiscount(null);
+    setSaleDate(null);
     toast('Conta limpa.', {
       undo: () => {
         ticket.restore(before);
         setDiscount(beforeDiscount);
+        setSaleDate(beforeDate);
       },
     });
   };
@@ -367,6 +379,21 @@ function Counter() {
         caixaOpen={caixaOpen}
         busy={sale.isPending}
         paused={sale.isPaused}
+        details={
+          <Field label="Data da venda" htmlFor={saleDateId}>
+            <TextInput
+              id={saleDateId}
+              type="date"
+              value={saleDate ?? today}
+              max={today}
+              onChange={(e) => setSaleDate(e.target.value)}
+              onBlur={() => {
+                if (saleDate === '') setSaleDate(null);
+              }}
+              disabled={sale.isPending}
+            />
+          </Field>
+        }
         {...(delivering
           ? { later: { onSubmit: (later: PayLater) => sale.mutate({ payments: [], later }) } }
           : { serveNow: { value: serveNow, onChange: setServeNow } })}

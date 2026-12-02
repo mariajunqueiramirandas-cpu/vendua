@@ -34,6 +34,7 @@ export interface PdvOrderIn {
   by: string;
   serveNow: boolean;
   prepMinutes: number;
+  saleAt?: Date | null;
 }
 
 const WALK: OrderState[] = ['preparing', 'ready', 'delivered'];
@@ -107,14 +108,14 @@ export async function insertPdvOrderTx(
     insert into orders (id, tenant_id, cart_id, number, customer, customer_phone, delivery, payment, state,
                         subtotal_cents, delivery_fee_cents, discount_cents, payment_adjustment_cents,
                         total_cents, coupon_code, notes, scheduled_for, source, tab_id, stock_drawn,
-                        addon_stock_drawn, ingredients_drawn, cost_cents)
+                        addon_stock_drawn, ingredients_drawn, cost_cents, sale_at)
     values (${id}, ${tenantId}, null, ${number},
             ${tx.json({ name: o.customer.name, phone: o.customer.phone ?? '' })}, ${o.customer.phone},
             ${tx.json(delivery as never)}, ${tx.json(o.payment as never)}, 'placed',
             ${o.subtotalCents}, ${o.delivery?.feeCents ?? 0}, ${o.discountCents}, 0, ${o.totalCents}, null, ${o.notes}, null,
             'pdv', ${o.tabId}, ${tx.json(stockDrawn)},
             ${Object.keys(addonsDrawn).length ? tx.json(addonsDrawn) : null},
-            ${Object.keys(insumos.drawn).length ? tx.json(insumos.drawn) : null}, ${insumos.costCents})
+            ${Object.keys(insumos.drawn).length ? tx.json(insumos.drawn) : null}, ${insumos.costCents}, ${o.saleAt ?? null})
   `;
   const [store] = await Promise.all([
     tx<{ name: string; printers: boolean }[]>`

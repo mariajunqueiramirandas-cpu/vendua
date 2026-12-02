@@ -150,6 +150,8 @@ export interface OrderView {
   coupon: { code: string } | null;
   totalCents: number;
   placedAt: string;
+  /** Present only for stand-alone manual sales. Null uses placedAt. */
+  saleAt?: string | null;
   updatedAt: string;
   /** order_events + orders.rev: bumps on every transition and payment change — the live cursor */
   version: number;
@@ -175,6 +177,9 @@ export async function orderVersion(tx: Sql, tenantId: string, orderId: string): 
 }
 
 type OrderViewRow = OrderRow & {
+  source: string;
+  tab_id: string | null;
+  sale_at: Date | null;
   events: {
     at: string;
     from_state: string | null;
@@ -203,7 +208,7 @@ function orderViewRows(tx: Sql, tenantId: string, where: ReturnType<Sql>) {
     select o.id, o.number, o.state, o.customer, o.delivery, o.payment, o.subtotal_cents,
            o.delivery_fee_cents, o.discount_cents, o.payment_adjustment_cents, o.total_cents,
            o.coupon_code, o.notes, o.scheduled_for::text as scheduled_for, o.delivery_vehicle,
-           o.placed_at, o.updated_at, o.rev,
+           o.placed_at, o.sale_at, o.source, o.tab_id, o.updated_at, o.rev,
            (select coalesce(json_agg(e order by e.at, e.id), '[]')
             from (select id, at, from_state, to_state, actor, meta from order_events
                   where tenant_id = o.tenant_id and order_id = o.id) e) as events,
@@ -281,6 +286,9 @@ function orderViewOf(order: OrderViewRow): OrderView {
     coupon: order.coupon_code ? { code: order.coupon_code } : null,
     totalCents: order.total_cents,
     placedAt: order.placed_at,
+    ...(order.source === 'pdv' && order.tab_id === null
+      ? { saleAt: order.sale_at?.toISOString() ?? null }
+      : {}),
     updatedAt: order.updated_at,
     version: events.length + order.rev,
     timeline: events.map((e) => ({

@@ -270,6 +270,8 @@ const PDV_ERRORS: Record<string, string> = {
   COMBO_ITEM_SOLD_OUT: 'Um item do kit acabou. Tire e escolha de novo.',
   INVALID_QTY: 'A quantidade vai de 1 a 99.',
   INVALID_PHONE: 'Digite o celular com DDD, como (22) 99999-0000.',
+  INVALID_SALE_DATE: 'Escolha uma data válida até hoje.',
+  SALE_NOT_FOUND: 'Venda do PDV não encontrada.',
   FORBIDDEN: 'Só gerentes e donos podem fazer isso.',
   OUT_OF_ZONE: 'Nenhuma zona de entrega da loja atende esse endereço.',
   CUSTOMER_REQUIRED: 'Uma entrega precisa do nome e do celular do cliente.',

@@ -57,6 +57,7 @@ import { audit } from './audit.ts';
 import {
   bool,
   int,
+  isDate,
   isObj,
   need,
   oneOf,
@@ -106,6 +107,23 @@ async function settingsOf(tx: Sql, tenantId: string) {
 }
 
 const sumOf = (ps: PdvPaymentIn[]) => ps.reduce((n, p) => n + p.amountCents, 0);
+
+async function saleAtForDate(tx: Sql, tz: string, date: unknown, placedAt: Date | null = null) {
+  const invalid = () =>
+    new HttpError(422, 'INVALID_SALE_DATE', 'choose a valid sale date up to today', {
+      field: 'saleDate',
+    });
+  if (!isDate(date)) throw invalid();
+  const [row] = await tx<{ sale_at: Date | null; future: boolean }[]>`
+    select case when ${date}::date <> local_placed::date
+                then (${date}::date + local_placed::time) at time zone ${tz}
+           end as sale_at,
+           ${date}::date > (now() at time zone ${tz})::date as future
+    from (select coalesce(${placedAt}::timestamptz, now()) at time zone ${tz} as local_placed) p
+  `;
+  if (row!.future) throw invalid();
+  return row!.sale_at;
+}
 
 async function insertPayments(
   tx: Sql,
@@ -375,6 +393,8 @@ export function mountPdv(d: AdminDeps) {
       const caixa = payments.length ? await requireOpenCaixa(tx, t.id) : null;
       await lockOrderNumbers(tx, t.id);
       const [tz, s] = await Promise.all([storeTz(tx, t.id), settingsOf(tx, t.id)]);
+      const saleAt =
+        body.saleDate === undefined ? null : await saleAtForDate(tx, tz, body.saleDate);
       const priced = await priceLines(tx, t.id, lines, { forUpdate: true, tz });
       const fee = delivery ? await priceDelivery(tx, t.id, delivery, subtotalOf(priced)) : null;
       const quote = quoteOf(priced, discount, fee?.quote ?? null);
@@ -417,6 +437,7 @@ export function mountPdv(d: AdminDeps) {
         by: m.name,
         serveNow,
         prepMinutes: prep,
+        saleAt,
       });
       const views = caixa
         ? await insertPayments(tx, t.id, caixa.id, { orderId: order.id }, payments, m.name)
@@ -428,7 +449,13 @@ export function mountPdv(d: AdminDeps) {
           entity: 'order',
           entityId: order.id,
           summary: `${delivery ? 'lançou para entrega' : 'vendeu no balcão'} o pedido #${order.number} (${brl(quote.totalCents)})${later ? ', a cobrar na entrega' : ''}${discount ? ` com desconto de ${brl(quote.discountCents)}: ${discount.reason}` : ''}`,
-          after: { totalCents: quote.totalCents, payments, payLater: later, discount },
+          after: {
+            totalCents: quote.totalCents,
+            payments,
+            payLater: later,
+            discount,
+            ...(saleAt ? { saleAt } : {}),
+          },
         }),
         emitAdminTx(tx, t.id, 'pdv', caixa?.id ?? order.id),
       ]);
@@ -445,6 +472,39 @@ export function mountPdv(d: AdminDeps) {
           },
         },
       };
+    }),
+  );
+
+  admin.patch(
+    '/pdv/sales/:id/date',
+    write('manager', async (tx, t, m, c) => {
+      const id = uuidParam(c, 'id');
+      const { saleDate } = await bodyOf(c, 1024);
+      await gate(tx, t.id);
+      const [current] = await tx<{ number: number; placed_at: Date; sale_at: Date | null }[]>`
+        select number, placed_at, sale_at from orders
+        where tenant_id = ${t.id} and id = ${id} and source = 'pdv' and tab_id is null
+        for update
+      `;
+      if (!current) throw new HttpError(404, 'SALE_NOT_FOUND', 'manual sale not found');
+      const tz = await storeTz(tx, t.id);
+      const saleAt = await saleAtForDate(tx, tz, saleDate, current.placed_at);
+      if (saleAt?.getTime() !== current.sale_at?.getTime()) {
+        await tx`
+          update orders set sale_at = ${saleAt}, rev = rev + 1
+          where tenant_id = ${t.id} and id = ${id}
+        `;
+        await audit(tx, t.id, m, {
+          action: 'pdv.sale_date',
+          entity: 'order',
+          entityId: id,
+          summary: `alterou a data da venda #${current.number}`,
+          before: { saleAt: current.sale_at ?? current.placed_at },
+          after: { saleAt: saleAt ?? current.placed_at },
+        });
+        await emitAdminTx(tx, t.id, 'order.changed', id);
+      }
+      return { status: 200, body: { order: await loadOrderView(tx, t.id, id) } };
     }),
   );
 
