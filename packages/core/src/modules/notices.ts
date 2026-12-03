@@ -74,7 +74,17 @@ export function composeNotices(
   const tz = settings?.hours?.timezone ?? 'America/Sao_Paulo';
   const notices: Notice[] = [];
 
-  if (derived.status === 'paused') {
+  if (settings?.demo_mode) {
+    notices.push({
+      id: `${tenantSlug}:store_demo`,
+      kind: 'store_demo',
+      severity: 'info',
+      title: 'Vitrine de demonstração',
+      body: 'Você pode explorar os produtos e testar as opções.',
+      dismissible: true,
+      priority: 100,
+    });
+  } else if (derived.status === 'paused') {
     notices.push({
       id: `${tenantSlug}:store_paused`,
       kind: 'store_paused',

@@ -154,6 +154,7 @@ export interface MenuImportV1 {
     city?: string;
     coords?: { lat: number; lng: number };
     logoUrl?: string;
+    logoRef?: string;
     coverUrl?: string;
     /** one colour; the token set is derived with paletteFrom */
     brandColor?: string;
@@ -599,6 +600,7 @@ export function validateDoc(input: MenuImportV1): { doc: MenuImportV1; counts: I
   });
 
   const store = storeOf(input.store, note);
+  if (input.store.logoRef && trackAsset(input.store.logoRef)) store.logoRef = input.store.logoRef;
   const hours = hoursOf(input.hours, note);
   const zones = zonesOf(input.zones, note);
   const payments = paymentsOf(input.payments, note);
@@ -631,7 +633,7 @@ export function validateDoc(input: MenuImportV1): { doc: MenuImportV1; counts: I
       zones: zones?.length ?? 0,
       paymentMethods: payments?.methods.length ?? 0,
       pix: !!payments?.pix,
-      logo: !!store.logoUrl,
+      logo: !!(store.logoUrl || store.logoRef),
       cover: !!store.coverUrl,
       lost: lost.length,
     },

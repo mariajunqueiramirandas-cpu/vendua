@@ -459,7 +459,11 @@ function pageMeta(name: string, settings: StoreSettingsRow | null, publicUrl: st
   };
 }
 
-function currentStatus(settings: StoreSettingsRow | null, now = new Date()) {
+function currentStatus(
+  settings: StoreSettingsRow | null,
+  now = new Date(),
+): ReturnType<typeof deriveStatus> {
+  if (settings?.demo_mode) return { status: 'paused' as const };
   return deriveStatus(
     settings?.hours ?? { timezone: 'America/Sao_Paulo', windows: [] },
     settings?.status_override ?? null,

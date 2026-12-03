@@ -364,14 +364,15 @@ export async function applyImport(
       set.longitude = s.coords.lng;
     }
     if (s.announcement) set.promo = tx.json(s.announcement);
-    if (s.logoUrl)
+    const logoUrl = s.logoRef ? `asset:${s.logoRef}` : s.logoUrl;
+    if (logoUrl)
       queue.push({
         kind: 'logo',
         product_id: null,
         modifier_id: null,
         sort: 0,
         subject: null,
-        source_url: s.logoUrl,
+        source_url: logoUrl,
         replaces: settings.logo_url ?? null,
       });
     // the cover fills the default home hero; a storefront with its own hero keeps its photo

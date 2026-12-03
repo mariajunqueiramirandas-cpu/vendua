@@ -408,7 +408,7 @@ export async function createInviteTx(
   }
   if (i.demo) {
     await tx`update merchant_users set demo_account = true where tenant_id = ${tenantId} and phone = ${DEMO_PHONE}`;
-    await tx`update store_settings set pause_message = 'Loja de demonstração' where tenant_id = ${tenantId}`;
+    await tx`update store_settings set demo_mode = true, pause_message = 'Loja de demonstração' where tenant_id = ${tenantId}`;
   }
   await recordStaffEventTx(
     tx,

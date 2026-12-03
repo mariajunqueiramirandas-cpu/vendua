@@ -2,11 +2,13 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { createApp } from '../src/app.ts';
 import { parseCatalog } from '../src/modules/menu-import/ai-catalog.ts';
-import { runReads } from '../src/modules/menu-import/jobs.ts';
+import { runImages, runReads } from '../src/modules/menu-import/jobs.ts';
 import { migrate } from '../src/platform/db.ts';
 
 const ownerUrl = process.env.TEST_DATABASE_URL;
 const synthetic = {
+  brandColor: '#173B5F',
+  logoRef: 'img-logo.png',
   sharedGroups: [
     { id: 'santos', name: 'Entremeio', min: 1, max: 1, options: [{ name: 'São José' }] },
     { id: 'fio', name: 'Cor do fio', min: 0, max: 1, options: [{ name: 'Azul' }] },
@@ -118,6 +120,15 @@ describe.skipIf(!ownerUrl)('CRM demo lifecycle', () => {
       provisioning: { id: string; tenantId: string };
     };
     const id: string = provisioning.id;
+    const surfaces = (await (await call('GET', '/storefront/v1/surfaces')).json()) as {
+      store: { status: string };
+      notices: { kind: string; severity: string }[];
+    };
+    expect(surfaces.store.status).toBe('paused');
+    expect(surfaces.notices).toContainEqual(
+      expect.objectContaining({ kind: 'store_demo', severity: 'info' }),
+    );
+    expect(surfaces.notices.some((notice) => notice.severity === 'blocking')).toBe(false);
     const upload = await staff('POST', `/stores/${slug}/imports`, '%PDF-test-fixture', {
       'content-type': 'application/pdf',
     });
@@ -128,7 +139,13 @@ describe.skipIf(!ownerUrl)('CRM demo lifecycle', () => {
       catalog: {
         pdf: async (bytes, source) => {
           expect(bytes.toString()).toBe('%PDF-test-fixture');
-          return parseCatalog(JSON.stringify(synthetic), source);
+          return {
+            ...parseCatalog(JSON.stringify(synthetic), source),
+            embeddedAssets: {
+              'img-logo.png':
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+            },
+          };
         },
         text: async () => {
           throw new Error('expected PDF');
@@ -139,9 +156,18 @@ describe.skipIf(!ownerUrl)('CRM demo lifecycle', () => {
     expect(((await preview.json()) as { counts: { products: number } }).counts.products).toBe(2);
     const applied = await staff('POST', `/imports/${importId}/apply`, {
       mode: 'add',
-      sections: [],
+      sections: ['profile'],
     });
     expect(applied.status, await applied.clone().text()).toBe(200);
+    await runImages({ sql });
+    const [branding] = await db<{ logo_url: string | null }[]>`
+      select logo_url from store_settings where tenant_id = ${provisioning.tenantId}
+    `;
+    expect(branding?.logo_url).toContain('/v1/media/');
+    const designed = (await (await call('GET', '/storefront/v1/surfaces?design=1')).json()) as {
+      tokens: { color: { accent: string } } | null;
+    };
+    expect(designed.tokens?.color.accent).toBeDefined();
     const modifiers = await db<{ name: string; stock_key: string }[]>`
       select m.name, m.stock_key from modifiers m where m.tenant_id = ${provisioning.tenantId} and m.name = 'Azul'
     `;

@@ -79,7 +79,7 @@ export async function transferDemoTx(
     values (${demo.tenant_id}, ${owner.name}, ${owner.phone}, ${owner.email}, 'owner')
   `;
   await tx`
-    update store_settings set email = ${owner.email},
+    update store_settings set email = ${owner.email}, demo_mode = false,
       pause_message = case when pause_message = 'Loja de demonstração' then 'A loja abre em breve.' else pause_message end
     where tenant_id = ${demo.tenant_id}
   `;

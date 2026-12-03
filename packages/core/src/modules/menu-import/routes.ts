@@ -5,6 +5,7 @@ import type { Sql } from '../../platform/db.ts';
 import { HttpError, bodyJson, uuidParam } from '../../platform/http.ts';
 import { oneOf, roleAtLeast, type AdminDeps, type Merchant } from '../../admin/context.ts';
 import { handlers } from '../../admin/handlers.ts';
+import { sniffImage } from '../../admin/media.ts';
 import { emitAdminTx } from '../../admin/live.ts';
 import { isPdf } from './ai-catalog.ts';
 import { catalogUrl } from './public-source.ts';
@@ -44,8 +45,14 @@ function maskKey(key: string) {
 /** The preview: what the merchant confirms. Source thumbnails are the platform's CDN links. */
 function preview(doc: MenuImportV1, seePix: boolean) {
   const p = doc.payments;
+  const { logoRef, ...store } = doc.store;
+  const asset = logoRef ? doc.embeddedAssets?.[logoRef] : undefined;
+  const mime = asset ? sniffImage(Buffer.from(asset, 'base64')) : null;
   return {
-    store: doc.store,
+    store: {
+      ...store,
+      ...(mime && asset ? { logoPreview: `data:${mime};base64,${asset}` } : {}),
+    },
     hours: doc.hours ?? [],
     operations: doc.operations ?? {},
     zones: (doc.zones ?? []).map((z) => ({

@@ -1853,7 +1853,12 @@ export interface MenuImport {
     lost: number;
   } | null;
   preview: {
-    store: { name?: string | undefined };
+    store: {
+      name?: string | undefined;
+      brandColor?: string;
+      logoPreview?: string;
+      logoUrl?: string;
+    };
     categories: {
       name: string;
       products: {

@@ -376,6 +376,27 @@ function Ready({
         )}
       </div>
 
+      {d.preview?.store &&
+        (d.preview.store.brandColor || d.preview.store.logoPreview || d.preview.store.logoUrl) && (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
+            {(d.preview.store.logoPreview || d.preview.store.logoUrl) && (
+              <img
+                className="size-12 rounded object-contain"
+                alt="Logo encontrado no catálogo"
+                src={d.preview.store.logoPreview || d.preview.store.logoUrl}
+              />
+            )}
+            {d.preview.store.brandColor && (
+              <div className="flex items-center gap-2 text-xs">
+                <span
+                  className="size-5 rounded-full border"
+                  style={{ backgroundColor: d.preview.store.brandColor }}
+                />
+                Cor da vitrine {d.preview.store.brandColor}
+              </div>
+            )}
+          </div>
+        )}
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-xs font-medium text-muted-foreground">também trazer</legend>
         {SECTIONS.map(([k, label, hint]) => (

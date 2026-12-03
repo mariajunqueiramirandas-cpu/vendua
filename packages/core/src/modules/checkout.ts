@@ -134,7 +134,7 @@ export function validateCheckout<Z extends ZoneLike>(
   feeCents: number;
   distanceSource?: 'route' | 'estimate';
 } {
-  if (status.status === 'paused') {
+  if (settings?.demo_mode || status.status === 'paused') {
     throw new HttpError(423, 'STORE_PAUSED', 'store is paused', {
       ...(status.resumesAt ? { resumesAt: status.resumesAt } : {}),
     });
