@@ -219,6 +219,33 @@ describe('CRM MCP protocol, discovery & catalog contracts (offline)', () => {
       expect(res.status).toBe(400);
     }
   });
+
+  test('built-in meta-muse client authorizes Meta Muse callbacks and rejects unknown redirect URIs', async () => {
+    const { challenge } = pkcePair();
+    for (const cb of [
+      'https://muse.ai/api/hatch/oauth/callback',
+      'https://agent.meta.ai/api/hatch/oauth/callback',
+      'https://platform.muse.ai/oauth/credential-test/callback',
+    ]) {
+      const url = new URL('http://crm.vendua.test/oauth/authorize');
+      url.searchParams.set('client_id', 'meta-muse');
+      url.searchParams.set('redirect_uri', cb);
+      url.searchParams.set('response_type', 'code');
+      url.searchParams.set('code_challenge', challenge);
+      url.searchParams.set('code_challenge_method', 'S256');
+      const res = await offlineApp.request(url.toString());
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain('Autorizar Meta Muse');
+    }
+
+    const bad = new URL('http://crm.vendua.test/oauth/authorize');
+    bad.searchParams.set('client_id', 'meta-muse');
+    bad.searchParams.set('redirect_uri', 'https://evil.example/callback');
+    bad.searchParams.set('response_type', 'code');
+    bad.searchParams.set('code_challenge', challenge);
+    bad.searchParams.set('code_challenge_method', 'S256');
+    expect((await offlineApp.request(bad.toString())).status).toBe(400);
+  });
 });
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)('CRM MCP end-to-end (db)', () => {
