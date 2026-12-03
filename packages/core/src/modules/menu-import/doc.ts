@@ -152,6 +152,7 @@ export interface MenuImportV1 {
     instagram?: string;
     address?: string;
     city?: string;
+    segment?: 'artesanato';
     coords?: { lat: number; lng: number };
     logoUrl?: string;
     logoRef?: string;
@@ -671,6 +672,7 @@ function storeOf(s: MenuImportV1['store'], note: Note): MenuImportV1['store'] {
   if (address) out.address = cut(address, LIMITS.address, true);
   const city = oneLine(clean(s.city));
   if (city) out.city = cut(city, LIMITS.city, true);
+  if (s.segment === 'artesanato') out.segment = s.segment;
   if (
     s.coords &&
     Number.isFinite(s.coords.lat) &&

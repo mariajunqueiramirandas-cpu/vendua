@@ -359,6 +359,7 @@ export async function applyImport(
     if (instagram) set.instagram = instagram;
     if (s.address) set.address = s.address;
     if (s.city) set.city = s.city;
+    if (s.segment && !settings.segment) set.segment = s.segment;
     if (s.coords) {
       set.latitude = s.coords.lat;
       set.longitude = s.coords.lng;

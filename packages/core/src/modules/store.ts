@@ -95,6 +95,7 @@ export interface StoreSettingsRow {
   hours: StoreHours;
   status_override: 'paused' | 'closed' | null;
   demo_mode?: boolean;
+  segment?: string | null;
   resumes_at: string | null;
   prep_time_minutes: number;
   min_order_cents: number;

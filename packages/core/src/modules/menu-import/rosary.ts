@@ -172,6 +172,7 @@ export function refineRosary(
   });
   return {
     ...doc,
+    store: { ...doc.store, segment: 'artesanato' },
     categories,
     lost: [
       ...(!numberedCrosses && !modelCrosses && crosses

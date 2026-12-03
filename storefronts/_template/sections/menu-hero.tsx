@@ -181,15 +181,20 @@ export default function MenuHero({ settings: s }: SectionProps<typeof schema>) {
   const hasMore =
     !!store && !!(store.address || hasHours || contacts.whatsapp || contacts.instagram);
   const name = store?.name.trim() ?? '';
+  const neutral = store?.demoMode || store?.segment === 'artesanato';
 
   return (
-    <section className="hero" aria-busy={loading && !store ? true : undefined}>
+    <section
+      className="hero"
+      data-neutral={neutral || undefined}
+      aria-busy={loading && !store ? true : undefined}
+    >
       <div className="hero-cover" data-photo={s.cover ? true : undefined}>
         {s.cover ? (
           <Img src={s.cover} alt="" width={1120} height={260} sizes="100vw" priority />
-        ) : (
+        ) : store && !neutral ? (
           <DishPrint />
-        )}
+        ) : null}
       </div>
 
       <div className="hero-body" data-today={showToday || hasMore || undefined}>
@@ -212,7 +217,7 @@ export default function MenuHero({ settings: s }: SectionProps<typeof schema>) {
             {store?.name ?? ' '}
           </h1>
           {store?.tagline ? <p className="hero-tagline">{store.tagline}</p> : null}
-          {status ? (
+          {status && !store?.demoMode ? (
             <p className="hero-status" data-status={status} role="status">
               <span className="hero-dot" aria-hidden="true" />
               <strong>{statusLabel}</strong>
@@ -220,7 +225,7 @@ export default function MenuHero({ settings: s }: SectionProps<typeof schema>) {
             </p>
           ) : null}
 
-          {store ? (
+          {store && !store.demoMode ? (
             <ul className="hero-facts">
               {delivery ? (
                 <li>

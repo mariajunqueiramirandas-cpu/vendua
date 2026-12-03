@@ -80,6 +80,7 @@ test('rosary catalogs retain crucifix choices when the photos have no labels', (
   const choices = refined.categories[0]!.products.map((p) =>
     p.optionGroups.find((g) => g.name === 'Cartela do crucifixo'),
   );
+  expect(refined.store.segment).toBe('artesanato');
   expect(choices).toHaveLength(2);
   expect(choices[0]?.options.map((o) => o.photoRef)).toEqual(['img-2.jpeg', 'img-3.jpeg']);
   expect(choices[1]?.sharedRef).toBe(choices[0]?.sharedRef);
@@ -168,8 +169,10 @@ describe.skipIf(!ownerUrl)('CRM demo lifecycle', () => {
       catalog: {
         pdf: async (bytes, source) => {
           expect(bytes.toString()).toBe('%PDF-test-fixture');
+          const parsed = parseCatalog(JSON.stringify(synthetic), source);
           return {
-            ...parseCatalog(JSON.stringify(synthetic), source),
+            ...parsed,
+            store: { ...parsed.store, segment: 'artesanato' },
             embeddedAssets: {
               'img-logo.png':
                 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -229,6 +232,12 @@ describe.skipIf(!ownerUrl)('CRM demo lifecycle', () => {
       401,
     );
     expect((await call('POST', '/admin/v1/auth/demo', { token: pending })).status).toBe(401);
+    const transferred = (await (await call('GET', '/storefront/v1/store')).json()) as {
+      segment?: string;
+      demoMode?: boolean;
+    };
+    expect(transferred.segment).toBe('artesanato');
+    expect(transferred.demoMode).toBeUndefined();
 
     await call('POST', '/admin/v1/auth/otp/start', { phone });
     const signedIn = await call('POST', '/admin/v1/auth/otp/verify', {

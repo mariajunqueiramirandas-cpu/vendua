@@ -34,6 +34,7 @@ export interface StoreProfile {
   address: string | null;
   status: 'open' | 'closed' | 'paused';
   demoMode?: boolean;
+  segment?: 'artesanato';
   resumesAt?: string;
   /** Kernel 1.14 — while open by its hours: when the current window ends (Core's clock) */
   closesAt?: string;

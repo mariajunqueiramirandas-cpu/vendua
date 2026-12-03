@@ -94,7 +94,7 @@ export const purchasePanel = defineSection({
     product: product(),
     showDescription: boolean({ default: true }),
     addLabel: text({ max: 40, default: 'Adicionar à sacola' }),
-    backLabel: text({ max: 40, default: 'Voltar ao cardápio' }),
+    backLabel: text({ max: 40, default: 'Voltar ao catálogo' }),
     soldOutText: text({ max: 80, default: 'Esgotado no momento.' }),
     afterAdd: select(['cart', 'stay'], { default: 'cart' }),
     /** Kernel 1.21 — "Compartilhar": the share sheet with the product's link */

@@ -828,6 +828,7 @@ export function createApp({
       address: settings?.address ?? null,
       status: status.status,
       ...(settings?.demo_mode ? { demoMode: true } : {}),
+      ...(settings?.segment === 'artesanato' ? { segment: settings.segment } : {}),
       ...(status.resumesAt ? { resumesAt: status.resumesAt } : {}),
       ...(status.closesAt ? { closesAt: status.closesAt } : {}),
       publicUrl,
