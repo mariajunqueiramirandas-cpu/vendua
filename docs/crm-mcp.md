@@ -49,9 +49,14 @@ curl -X POST "https://<VENDUA_CRM_HOST>/control/v1/mcp/tokens" \
 
 3. Enter the `vmcp_pat_...` token **only** in Muse's Secure Credentials Store prompt (never in chat).
 
-### Option B — OAuth 2.1 Sign-In
+### Option B — OAuth 2.1 Sign-In (works directly in Meta Muse mobile & web)
 
-In a Meta Muse chat, request a Custom Connector for `https://<VENDUA_CRM_HOST>/mcp` with **OAuth** authentication. Muse discovers `/.well-known/oauth-protected-resource`, registers via DCR, and opens the Venduá consent screen where you sign in with your CRM staff key (`CONTROL_SECRET`) and pick scopes (`crm:read`, `crm:write`, `crm:admin`).
+1. In a Meta Muse chat, type: `https://<VENDUA_CRM_HOST>/mcp - create a custom connector`.
+2. When Muse opens **Secure credentials store / Armazenamento seguro de credenciais → Add custom connector**:
+   - Keep `<VENDUA_CRM_HOST>` as the server.
+   - Enter **`meta-muse`** in **Client ID / ID do cliente** (no client secret needed — PKCE `S256` is used).
+   - Tap **Add / Adicionar**.
+3. On the Venduá OAuth consent page, sign in with your CRM staff key (`CONTROL_SECRET`), choose the scopes (`crm:read`, `crm:write`, `crm:admin`), and approve.
 
 ### Recommended Muse Permission Tiers
 

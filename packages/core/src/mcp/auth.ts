@@ -245,8 +245,26 @@ export function createMcpAuth(deps: McpAuthDeps) {
     return client;
   }
 
+  const BUILTIN_PUBLIC_CLIENTS: Record<string, ResolvedClient> = {
+    'meta-muse': {
+      clientId: 'meta-muse',
+      clientName: 'Meta Muse',
+      redirectUris: [
+        'https://muse.ai/api/hatch/oauth/callback',
+        'https://agent.meta.ai/api/hatch/oauth/callback',
+        'https://platform.muse.ai/oauth/credential-test/callback',
+      ],
+      tokenEndpointAuthMethod: 'none',
+      clientSecretHash: null,
+      isCimd: true,
+    },
+  };
+
   async function resolveOAuthClient(clientId: string): Promise<ResolvedClient | null> {
     if (!clientId || clientId.length > 500) return null;
+    if (Object.hasOwn(BUILTIN_PUBLIC_CLIENTS, clientId)) {
+      return BUILTIN_PUBLIC_CLIENTS[clientId]!;
+    }
     if (clientId.startsWith('https://')) {
       return resolveCimdClient(clientId);
     }
