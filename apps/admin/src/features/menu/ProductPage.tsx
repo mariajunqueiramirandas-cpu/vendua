@@ -1,3 +1,4 @@
+import { ProductCustomizationEditor } from './ProductCustomizationEditor.tsx';
 import {
   ArrowDown,
   ArrowsDownUp,
@@ -30,7 +31,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { priceDisplay } from '@vendua/kernel/rules';
+import { foldText, priceDisplay } from '@vendua/kernel/rules';
 import {
   api,
   ApiError,
@@ -292,7 +293,7 @@ function Editor({
             </Field>
             <div className="grid gap-5 sm:grid-cols-2 sm:gap-3">
               <Field
-                label="Preço"
+                label={p.pricePending ? 'Preço sob consulta' : 'Preço'}
                 htmlFor="pprice"
                 {...(promo
                   ? { helper: `Na promoção por horário: ${money(promo.priceCents)}.` }
@@ -300,7 +301,7 @@ function Editor({
               >
                 <MoneyField
                   id="pprice"
-                  cents={p.priceCents}
+                  cents={p.pricePending ? null : p.priceCents}
                   validate={(v) =>
                     p.compareAtPriceCents !== null && v >= p.compareAtPriceCents
                       ? `Precisa ficar abaixo do preço “de” (${money(p.compareAtPriceCents)}).`
@@ -308,7 +309,9 @@ function Editor({
                         ? `Precisa ficar acima do preço da promoção (${money(promo.priceCents)}).`
                         : null
                   }
-                  onCommit={(v) => void patch({ priceCents: v ?? 0 })}
+                  onCommit={(v) => {
+                    if (v !== null || !p.pricePending) void patch({ priceCents: v ?? 0 });
+                  }}
                 />
               </Field>
               <Field
@@ -551,6 +554,14 @@ function Editor({
 
           <Disclosure title="Opções" icon={<ListChecks />} summary={groupsSummary}>
             <OptionsEditor p={p} cats={cats} onSaved={put} />
+          </Disclosure>
+
+          <Disclosure
+            title="Personalização"
+            icon={<SlidersHorizontal />}
+            summary="Campos de texto, condições e preços por combinação"
+          >
+            <ProductCustomizationEditor key={p.id} product={p} onSaved={put} />
           </Disclosure>
 
           <Disclosure
@@ -973,7 +984,7 @@ const MAX_GROUPS = 12;
 
 /** a copy of another product's group: no ids, so Core makes new rows for this product */
 const copyOf = (g: OptionGroup): OptionGroup => {
-  const { id: _g, ...rest } = g;
+  const { id: _g, sharedKey: _key, sharedRevision: _revision, linkFrom: _link, ...rest } = g;
   return { ...rest, options: g.options.map(({ id: _o, ...o }) => o) };
 };
 
@@ -1024,6 +1035,10 @@ function OptionsEditor({
   // the group whose options are being put in order
   const [ordering, setOrdering] = useState<number | null>(null);
   const [copying, setCopying] = useState(false);
+  const [queries, setQueries] = useState<Record<number, string>>({});
+  const [pasting, setPasting] = useState<number | null>(null);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteError, setPasteError] = useState<string | null>(null);
   const uid = useId();
   const upd = (i: number, g: Partial<OptionGroup>) =>
     setDraft((d) => d.map((x, k) => (k === i ? fit({ ...x, ...g }) : x)));
@@ -1066,27 +1081,29 @@ function OptionsEditor({
       return n;
     });
   };
-  const paste = (from: string, groups: OptionGroup[]) => {
-    const add = groups.map(copyOf);
+  const paste = (from: string, groups: OptionGroup[], linked = false) => {
+    const add = groups.map((g) => (linked && g.id ? { ...copyOf(g), linkFrom: g.id } : copyOf(g)));
     setDraft((d) => [...d, ...add]);
     setCopying(false);
     const names = add.map((g) => g.name);
-    toast(`${plural(add.length, 'grupo copiado', 'grupos copiados')} de ${from}`, {
-      // the copies are the last groups, unless something changed them since
-      undo: () =>
-        setDraft((d) => {
-          const tail = d.slice(-names.length);
-          return tail.length === names.length && tail.every((g, k) => g.name === names[k])
-            ? d.slice(0, d.length - names.length)
-            : d;
-        }),
-    });
+    toast(
+      `${linked ? plural(add.length, 'grupo vinculado', 'grupos vinculados') : plural(add.length, 'grupo copiado', 'grupos copiados')} de ${from}`,
+      {
+        // the copies are the last groups, unless something changed them since
+        undo: () =>
+          setDraft((d) => {
+            const tail = d.slice(-names.length);
+            return tail.length === names.length && tail.every((g, k) => g.name === names[k])
+              ? d.slice(0, d.length - names.length)
+              : d;
+          }),
+      },
+    );
   };
   const room = MAX_GROUPS - shown.length;
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="t-body text-muted">Ex.: “Escolha a calda”, “Tamanho”.</p>
+      <div className="flex items-center justify-end">
         <SaveMark state={state} />
       </div>
       {shown.map(({ g, i }, pos) => {
@@ -1095,250 +1112,365 @@ function OptionsEditor({
         const full = g.options.length >= MAX_OPTIONS;
         const fullHint = `${uid}-full-${i}`;
         const label = g.name.trim() || `grupo ${pos + 1}`;
+        const query = foldText(queries[i] ?? '').trim();
+        const visibleOptions = g.options
+          .map((o, j) => ({ o, j }))
+          .filter(
+            ({ o }) => !query || foldText(`${o.name} ${o.description ?? ''}`).includes(query),
+          );
         return (
-          <div key={g.id ?? `n${i}`} className="@container rounded-md bg-sunken p-3">
-            <div className="flex items-center gap-1">
-              <div className="min-w-0 flex-1">
-                <TextInput
-                  aria-label="nome do grupo"
-                  placeholder="Nome do grupo"
-                  value={g.name}
-                  maxLength={60}
-                  onChange={(e) => upd(i, { name: e.target.value })}
-                  className="bg-surface"
-                />
-              </div>
-              {shown.length > 1 ? (
-                <>
-                  <IconButton
-                    label={`subir ${label}`}
-                    size="sm"
-                    disabled={pos === 0}
-                    onClick={() => step(pos, -1)}
-                  >
-                    <ArrowUp />
-                  </IconButton>
-                  <IconButton
-                    label={`descer ${label}`}
-                    size="sm"
-                    disabled={pos === shown.length - 1}
-                    onClick={() => step(pos, 1)}
-                  >
-                    <ArrowDown />
-                  </IconButton>
-                </>
-              ) : null}
-              <IconButton label={`apagar ${label}`} size="sm" onClick={() => remove(i)}>
-                <Trash />
-              </IconButton>
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-              <Toggle
-                checked={g.minSelect > 0}
-                onChange={(v) =>
-                  upd(i, {
-                    minSelect: v ? 1 : 0,
-                    maxSelect: Math.max(g.maxSelect, 1),
-                  })
-                }
-                label="Obrigatório"
-              />
-              <div className="flex items-center gap-2">
-                <span className="t-body">Escolhe até</span>
-                <Stepper
-                  label="máximo de escolhas"
-                  value={g.maxSelect}
-                  min={Math.max(1, g.minSelect)}
-                  max={unitsOf(g)}
-                  onChange={(v) => upd(i, { maxSelect: v })}
-                />
-              </div>
-            </div>
-            {counted ? (
-              <p className="t-caption mt-1 text-muted">
-                Conta cada unidade: 2× a mesma opção valem 2 escolhas.
-              </p>
-            ) : null}
-            {g.maxSelect > 1 ? (
-              <div className="mt-3 space-y-1.5">
-                <p className="t-label">Como cobrar as escolhas</p>
-                <Segmented
-                  label="como cobrar as escolhas"
-                  value={rule.value}
-                  onChange={(v) => upd(i, { pricingRule: v })}
-                  options={RULES.map((r) => ({
-                    value: r.value,
-                    label: r.label,
-                  }))}
-                  className="bg-surface"
-                />
-                <p className="t-caption text-muted">{rule.help}</p>
-              </div>
-            ) : null}
-            {ordering === i ? (
-              <ol
-                className="mt-3 divide-y divide-line rounded-sm bg-surface"
-                aria-label={`ordem de ${label}`}
-              >
-                {g.options.map((o, j) => (
-                  <li
-                    key={o.id ?? `o${j}`}
-                    className="flex min-h-12 items-center gap-1 py-1 pl-3 pr-1"
-                  >
-                    <span className="tnum t-caption w-6 shrink-0 text-muted">{j + 1}</span>
-                    <span className="min-w-0 flex-1 truncate">{o.name || 'Opção sem nome'}</span>
+          <Disclosure
+            key={g.id ?? `n${i}`}
+            title={label}
+            defaultOpen={!g.id || shown.length === 1}
+            summary={`${plural(g.options.length, 'opção', 'opções')}${g.sharedKey ? ' · grupo compartilhado' : ''}`}
+          >
+            <div className="@container">
+              <div className="flex items-center gap-1">
+                <div className="min-w-0 flex-1">
+                  <TextInput
+                    aria-label="nome do grupo"
+                    placeholder="Nome do grupo"
+                    value={g.name}
+                    maxLength={60}
+                    onChange={(e) => upd(i, { name: e.target.value })}
+                    className="bg-surface"
+                  />
+                </div>
+                {shown.length > 1 ? (
+                  <>
                     <IconButton
-                      label={`subir ${o.name || 'opção'}`}
+                      label={`subir ${label}`}
                       size="sm"
-                      disabled={j === 0}
-                      onClick={() => {
-                        haptic.tick();
-                        upd(i, { options: moved(g.options, j, -1) });
-                      }}
+                      disabled={pos === 0}
+                      onClick={() => step(pos, -1)}
                     >
                       <ArrowUp />
                     </IconButton>
                     <IconButton
-                      label={`descer ${o.name || 'opção'}`}
+                      label={`descer ${label}`}
                       size="sm"
-                      disabled={j === g.options.length - 1}
-                      onClick={() => {
-                        haptic.tick();
-                        upd(i, { options: moved(g.options, j, 1) });
-                      }}
+                      disabled={pos === shown.length - 1}
+                      onClick={() => step(pos, 1)}
                     >
                       <ArrowDown />
                     </IconButton>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <ul className="mt-3 space-y-2">
-                {g.options.map((o, j) => {
-                  const key = `${i}:${j}`;
-                  const more = open === key;
-                  const qty = o.maxQty ?? 1;
-                  const extras = [
-                    qty > 1 ? `até ${qty}` : null,
-                    o.description ? 'com descrição' : null,
-                    o.imageUrl ? 'com foto' : null,
-                  ].filter(Boolean);
-                  return (
-                    <li key={o.id ?? `o${j}`}>
-                      <div className="flex flex-wrap items-center gap-2 @md:flex-nowrap">
-                        <div className="min-w-0 basis-full @md:basis-auto @md:flex-1">
-                          <TextInput
-                            aria-label="nome da opção"
-                            placeholder="Opção"
-                            value={o.name}
-                            maxLength={60}
-                            className="bg-surface"
-                            onChange={(e) => updOpt(i, j, { name: e.target.value })}
-                          />
-                        </div>
-                        <div className="w-32 shrink-0">
-                          <MoneyField
-                            cents={o.priceDeltaCents}
-                            placeholder="+0,00"
-                            className="bg-surface"
-                            onCommit={(v) => updOpt(i, j, { priceDeltaCents: v ?? 0 })}
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updOpt(i, j, {
-                              status: o.status === 'sold_out' ? 'active' : 'sold_out',
-                            })
-                          }
-                          className={cn(
-                            'press t-caption min-h-11 shrink-0 rounded-full px-2.5 font-semibold ring-1',
-                            o.status === 'sold_out'
-                              ? 'bg-danger-soft text-danger ring-danger/30'
-                              : 'text-muted ring-line',
-                          )}
-                          aria-pressed={o.status === 'sold_out'}
-                        >
-                          {o.status === 'sold_out' ? 'esgotado' : 'tem'}
-                        </button>
-                        <IconButton
-                          label={`detalhes de ${o.name || 'opção'}`}
-                          size="sm"
-                          aria-expanded={more}
-                          className={cn('ml-auto @md:ml-0', more && 'bg-press')}
-                          onClick={() => setOpen(more ? null : key)}
-                        >
-                          <SlidersHorizontal />
-                        </IconButton>
-                        <IconButton
-                          label="apagar opção"
-                          size="sm"
-                          onClick={() => {
-                            setOpen(null);
-                            upd(i, {
-                              options: g.options.filter((_, k) => k !== j),
-                            });
-                          }}
-                        >
-                          <Trash />
-                        </IconButton>
-                      </div>
-                      {!more && extras.length ? (
-                        <p className="t-caption mt-1 px-1 text-muted">{extras.join(' · ')}</p>
-                      ) : null}
-                      {more ? (
-                        <OptionDetails
-                          o={o}
-                          onChange={(next) => updOpt(i, j, next)}
-                          onClose={() => setOpen(null)}
-                        />
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-1">
+                  </>
+                ) : null}
+                <IconButton label={`apagar ${label}`} size="sm" onClick={() => remove(i)}>
+                  <Trash />
+                </IconButton>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+                <Toggle
+                  checked={g.minSelect > 0}
+                  onChange={(v) =>
+                    upd(i, {
+                      minSelect: v ? 1 : 0,
+                      maxSelect: Math.max(g.maxSelect, 1),
+                    })
+                  }
+                  label="Obrigatório"
+                />
+                <div className="flex items-center gap-2">
+                  <span className="t-body">Escolhe até</span>
+                  <Stepper
+                    label="máximo de escolhas"
+                    value={g.maxSelect}
+                    min={Math.max(1, g.minSelect)}
+                    max={unitsOf(g)}
+                    onChange={(v) => upd(i, { maxSelect: v })}
+                  />
+                </div>
+              </div>
+              {counted ? (
+                <p className="t-caption mt-1 text-muted">
+                  Conta cada unidade: 2× a mesma opção valem 2 escolhas.
+                </p>
+              ) : null}
+              {g.maxSelect > 1 ? (
+                <div className="mt-3 space-y-1.5">
+                  <p className="t-label">Como cobrar as escolhas</p>
+                  <Segmented
+                    label="como cobrar as escolhas"
+                    value={rule.value}
+                    onChange={(v) => upd(i, { pricingRule: v })}
+                    options={RULES.map((r) => ({
+                      value: r.value,
+                      label: r.label,
+                    }))}
+                    className="bg-surface"
+                  />
+                  <p className="t-caption text-muted">{rule.help}</p>
+                </div>
+              ) : null}
               {ordering === i ? (
-                <Button variant="secondary" size="sm" onClick={() => setOrdering(null)}>
-                  pronto
-                </Button>
+                <ol
+                  className="mt-3 divide-y divide-line rounded-sm bg-surface"
+                  aria-label={`ordem de ${label}`}
+                >
+                  {g.options.map((o, j) => (
+                    <li
+                      key={o.id ?? `o${j}`}
+                      className="flex min-h-12 items-center gap-1 py-1 pl-3 pr-1"
+                    >
+                      <span className="tnum t-caption w-6 shrink-0 text-muted">{j + 1}</span>
+                      <span className="min-w-0 flex-1 truncate">{o.name || 'Opção sem nome'}</span>
+                      <IconButton
+                        label={`subir ${o.name || 'opção'}`}
+                        size="sm"
+                        disabled={j === 0}
+                        onClick={() => {
+                          haptic.tick();
+                          upd(i, { options: moved(g.options, j, -1) });
+                        }}
+                      >
+                        <ArrowUp />
+                      </IconButton>
+                      <IconButton
+                        label={`descer ${o.name || 'opção'}`}
+                        size="sm"
+                        disabled={j === g.options.length - 1}
+                        onClick={() => {
+                          haptic.tick();
+                          upd(i, { options: moved(g.options, j, 1) });
+                        }}
+                      >
+                        <ArrowDown />
+                      </IconButton>
+                    </li>
+                  ))}
+                </ol>
               ) : (
                 <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon={<Plus />}
-                    disabled={full}
-                    aria-describedby={full ? fullHint : undefined}
-                    onClick={() => upd(i, { options: [...g.options, blankOption()] })}
-                  >
-                    opção
+                  {g.options.length >= 8 && (
+                    <TextInput
+                      type="search"
+                      aria-label={`Buscar em ${label}`}
+                      className="mt-3"
+                      placeholder="Buscar opção"
+                      value={queries[i] ?? ''}
+                      onChange={(event) =>
+                        setQueries((prev) => ({ ...prev, [i]: event.target.value }))
+                      }
+                    />
+                  )}
+                  {visibleOptions.length === 0 && (
+                    <p className="t-caption mt-2 text-muted">Nenhuma opção encontrada.</p>
+                  )}
+                  <ul className="mt-3 space-y-2">
+                    {visibleOptions.map(({ o, j }) => {
+                      const key = `${i}:${j}`;
+                      const more = open === key;
+                      const qty = o.maxQty ?? 1;
+                      const extras = [
+                        qty > 1 ? `até ${qty}` : null,
+                        o.description ? 'com descrição' : null,
+                        o.imageUrl ? 'com foto' : null,
+                      ].filter(Boolean);
+                      return (
+                        <li key={o.id ?? `o${j}`}>
+                          <div className="flex flex-wrap items-center gap-2 @md:flex-nowrap">
+                            <div className="min-w-0 basis-full @md:basis-auto @md:flex-1">
+                              <TextInput
+                                aria-label="nome da opção"
+                                placeholder="Opção"
+                                value={o.name}
+                                maxLength={60}
+                                className="bg-surface"
+                                onChange={(e) => updOpt(i, j, { name: e.target.value })}
+                              />
+                            </div>
+                            <div className="w-32 shrink-0">
+                              <MoneyField
+                                cents={o.priceDeltaCents}
+                                placeholder="+0,00"
+                                className="bg-surface"
+                                onCommit={(v) => updOpt(i, j, { priceDeltaCents: v ?? 0 })}
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updOpt(i, j, {
+                                  status: o.status === 'sold_out' ? 'active' : 'sold_out',
+                                })
+                              }
+                              className={cn(
+                                'press t-caption min-h-11 shrink-0 rounded-full px-2.5 font-semibold ring-1',
+                                o.status === 'sold_out'
+                                  ? 'bg-danger-soft text-danger ring-danger/30'
+                                  : 'text-muted ring-line',
+                              )}
+                              aria-pressed={o.status === 'sold_out'}
+                            >
+                              {o.status === 'sold_out' ? 'esgotado' : 'tem'}
+                            </button>
+                            <IconButton
+                              label={`detalhes de ${o.name || 'opção'}`}
+                              size="sm"
+                              aria-expanded={more}
+                              className={cn('ml-auto @md:ml-0', more && 'bg-press')}
+                              onClick={() => setOpen(more ? null : key)}
+                            >
+                              <SlidersHorizontal />
+                            </IconButton>
+                            <IconButton
+                              label="apagar opção"
+                              size="sm"
+                              onClick={() => {
+                                setOpen(null);
+                                upd(i, {
+                                  options: g.options.filter((_, k) => k !== j),
+                                });
+                              }}
+                            >
+                              <Trash />
+                            </IconButton>
+                          </div>
+                          {!more && extras.length ? (
+                            <p className="t-caption mt-1 px-1 text-muted">{extras.join(' · ')}</p>
+                          ) : null}
+                          {more ? (
+                            <OptionDetails
+                              o={o}
+                              onChange={(next) => updOpt(i, j, next)}
+                              onClose={() => setOpen(null)}
+                            />
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+              <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-1">
+                {ordering === i ? (
+                  <Button variant="secondary" size="sm" onClick={() => setOrdering(null)}>
+                    pronto
                   </Button>
-                  {g.options.length > 1 ? (
+                ) : (
+                  <>
                     <Button
                       variant="ghost"
                       size="sm"
-                      icon={<ArrowsDownUp />}
+                      icon={<Plus />}
+                      disabled={full}
+                      aria-describedby={full ? fullHint : undefined}
+                      onClick={() => upd(i, { options: [...g.options, blankOption()] })}
+                    >
+                      opção
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={full}
                       onClick={() => {
-                        setOpen(null);
-                        setOrdering(i);
+                        setPasting(i);
+                        setPasteText('');
+                        setPasteError(null);
                       }}
                     >
-                      ordem
+                      colar opções
                     </Button>
-                  ) : null}
-                </>
-              )}
-              {full ? (
-                <p id={fullHint} className="t-caption text-muted">
-                  Até {MAX_OPTIONS} opções por grupo.
-                </p>
-              ) : null}
+                    {g.options.length > 1 ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={<ArrowsDownUp />}
+                        onClick={() => {
+                          setOpen(null);
+                          setOrdering(i);
+                        }}
+                      >
+                        ordem
+                      </Button>
+                    ) : null}
+                  </>
+                )}
+                {full ? (
+                  <p id={fullHint} className="t-caption text-muted">
+                    Até {MAX_OPTIONS} opções por grupo.
+                  </p>
+                ) : null}
+              </div>
             </div>
-          </div>
+          </Disclosure>
         );
       })}
+      <Sheet
+        open={pasting !== null}
+        onOpenChange={(v) => !v && setPasting(null)}
+        title="Colar opções"
+        description="Cole um nome por linha. Informe um acréscimo depois de |, se houver."
+        footer={
+          <Button
+            disabled={!pasteText.trim()}
+            onClick={() => {
+              if (pasting === null || !draft[pasting]) return;
+              const group = draft[pasting]!;
+              const existing = new Set(group.options.map((o) => foldText(o.name.trim())));
+              const options: OptionItem[] = [];
+              for (const untrimmed of pasteText.split(/\r?\n/)) {
+                const line = untrimmed.trim();
+                if (!line) continue;
+                const [option = '', extra = '', ...rest] = line
+                  .split('|')
+                  .map((piece) => piece.trim());
+                if (
+                  !option ||
+                  option.length > 60 ||
+                  rest.length ||
+                  (extra && !/^-?\d+(?:[.,]\d{1,2})?$/.test(extra))
+                ) {
+                  setPasteError(`Confira a linha “${line.slice(0, 70)}”.`);
+                  return;
+                }
+                const delta = Math.round(Number(extra.replace(',', '.')) * 100);
+                if (!Number.isSafeInteger(delta) || Math.abs(delta) > 10_000_000) {
+                  setPasteError(`Acréscimo fora do limite em “${option}”.`);
+                  return;
+                }
+                const normalized = foldText(option);
+                if (existing.has(normalized)) continue;
+                existing.add(normalized);
+                options.push({ ...blankOption(), name: option, priceDeltaCents: delta });
+              }
+              const kept = group.options.filter((o) => o.name.trim() || o.id);
+              if (kept.length + options.length > MAX_OPTIONS) {
+                setPasteError(`O grupo aceita até ${MAX_OPTIONS} opções.`);
+                return;
+              }
+              if (!options.length) {
+                setPasteError('As opções já existem neste grupo.');
+                return;
+              }
+              upd(pasting, { options: [...kept, ...options] });
+              setPasting(null);
+            }}
+          >
+            Adicionar opções
+          </Button>
+        }
+      >
+        <textarea
+          rows={9}
+          aria-label="Lista de opções"
+          placeholder={'Azul\nDourado | 2,50'}
+          className="w-full rounded-md border border-line bg-surface p-3"
+          value={pasteText}
+          maxLength={10000}
+          onChange={(event) => {
+            setPasteText(event.target.value);
+            setPasteError(null);
+          }}
+        />
+        {pasteError && (
+          <p className="t-caption text-danger" role="alert">
+            {pasteError}
+          </p>
+        )}
+      </Sheet>
       <div className="grid gap-2 @container sm:grid-cols-2">
         <Button
           variant="secondary"
@@ -1367,7 +1499,7 @@ function OptionsEditor({
           disabled={room <= 0}
           onClick={() => setCopying(true)}
         >
-          copiar de outro produto
+          copiar ou vincular grupos
         </Button>
       </div>
       {room <= 0 ? (
@@ -1399,7 +1531,7 @@ function CopyOptionsSheet({
   self: string;
   cats: Cats;
   room: number;
-  onCopy: (from: string, groups: OptionGroup[]) => void;
+  onCopy: (from: string, groups: OptionGroup[], linked?: boolean) => void;
 }) {
   const [from, setFrom] = useState<{ id: string; name: string } | null>(null);
   const [q, setQ] = useState('');
@@ -1432,10 +1564,10 @@ function CopyOptionsSheet({
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
-      title={from ? `Opções de ${from.name}` : 'Copiar opções de…'}
+      title={from ? `Opções de ${from.name}` : 'Copiar ou vincular grupos'}
       description={
         from
-          ? 'As cópias ficam só neste produto: mudar uma não muda a outra.'
+          ? 'Use Vincular para manter os grupos sincronizados em todos os produtos.'
           : 'Escolha um produto que já tem as opções que você quer.'
       }
       footer={
@@ -1454,7 +1586,21 @@ function CopyOptionsSheet({
                 )
               }
             >
-              {pick.size ? `copiar ${plural(pick.size, 'grupo', 'grupos')}` : 'escolha os grupos'}
+              Copiar
+            </Button>
+            <Button
+              block
+              variant="secondary"
+              disabled={!pick.size || pick.size > room}
+              onClick={() =>
+                onCopy(
+                  from.name,
+                  groups.filter((_, k) => pick.has(k)),
+                  true,
+                )
+              }
+            >
+              Vincular
             </Button>
           </div>
         ) : undefined

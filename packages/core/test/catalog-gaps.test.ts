@@ -348,7 +348,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('catalog model gaps (db)', () =>
     expect((await err({ modifiers: [{ id: crypto.randomUUID() }] })).code).toBe('INVALID_MODIFIER');
     expect((await err({ modifiers: [{ qty: 2 }] })).code).toBe('BAD_REQUEST');
     expect(
-      (await err({ modifiers: Array.from({ length: 33 }, () => ({ id: opt.Bacon })) })).code,
+      (await err({ modifiers: Array.from({ length: 121 }, () => ({ id: opt.Bacon })) })).code,
     ).toBe('BAD_REQUEST');
     // group limits count units: 3× Queijo fills Extras (max 3), Bacon on top is one too many
     expect(
@@ -407,6 +407,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('catalog model gaps (db)', () =>
     expect(item.lineTotalCents).toBe(5851 * 2);
     expect(item.modifiers.find((m: any) => m.name === 'Queijo')).toEqual({
       name: 'Queijo',
+      groupName: 'Extras',
       priceDeltaCents: 300,
       qty: 2,
     });

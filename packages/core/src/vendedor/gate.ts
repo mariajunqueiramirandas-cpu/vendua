@@ -31,10 +31,11 @@ export function cartHash(cart: CartView, draft: CheckoutDraft): string {
         c: i.comboSelections.map((c) => `${c.slotId}:${c.productId}:${c.qty}`).sort(),
         // only when set: a cart without notes keeps the hash it had before notes existed
         ...(i.note ? { n: i.note } : {}),
+        ...(i.customText ? { t: JSON.stringify(Object.entries(i.customText).sort()) } : {}),
       }))
       .sort((a, b) =>
-        (a.p + a.m.join() + a.c.join() + (a.n ?? '')).localeCompare(
-          b.p + b.m.join() + b.c.join() + (b.n ?? ''),
+        (a.p + a.m.join() + a.c.join() + (a.n ?? '') + (a.t ?? '')).localeCompare(
+          b.p + b.m.join() + b.c.join() + (b.n ?? '') + (b.t ?? ''),
         ),
       ),
     fee: cart.totals.deliveryFeeCents,

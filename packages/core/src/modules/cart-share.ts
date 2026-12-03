@@ -1,6 +1,7 @@
 import type { Sql } from '../platform/db.ts';
 import { HttpError, UUID_RE } from '../platform/http.ts';
-import { ITEM_NOTE_MAX, insertLine } from './cart.ts';
+import { ITEM_NOTE_MAX, MAX_OPTION_PICKS, insertLine } from './cart.ts';
+import { parseCustomText, type CustomText } from './customization.ts';
 import { getProductById } from './catalog.ts';
 import { parseSelections, type ComboSelection } from './combos.ts';
 
@@ -18,6 +19,7 @@ export interface ImportLine {
   /** options taken more than once; ids listed only in modifierIds are one unit */
   modifiers?: { id: string; qty: number }[];
   comboSelections?: ComboSelection[];
+  customText?: CustomText;
   /** the line's note ("sem cebola") */
   note?: string;
 }
@@ -48,11 +50,11 @@ export function parseImportLines(v: unknown): ImportLine[] {
       throw new HttpError(422, 'INVALID_IMPORT', 'qty must be 1–99');
     const modifierIds = Array.isArray(r.modifierIds)
       ? r.modifierIds
-          .slice(0, 32)
+          .slice(0, MAX_OPTION_PICKS)
           .filter((m): m is string => typeof m === 'string' && UUID_RE.test(m))
       : [];
     const modifiers = Array.isArray(r.modifiers)
-      ? r.modifiers.slice(0, 32).flatMap((m) => {
+      ? r.modifiers.slice(0, MAX_OPTION_PICKS).flatMap((m) => {
           const o = m as Record<string, unknown> | null;
           if (typeof o?.id !== 'string' || !UUID_RE.test(o.id)) return [];
           const n = o.qty === undefined ? 1 : Number(o.qty);
@@ -77,6 +79,7 @@ export function parseImportLines(v: unknown): ImportLine[] {
       modifierIds,
       ...(modifiers.length ? { modifiers } : {}),
       comboSelections: parseSelections(r.comboSelections),
+      ...(r.customText === undefined ? {} : { customText: parseCustomText(r.customText) }),
       ...(note ? { note } : {}),
     };
   });
@@ -123,6 +126,7 @@ export async function importLines(
             modifierIds: line.modifierIds ?? [],
             modifiers: line.modifiers ?? [],
             comboSelections: line.comboSelections ?? [],
+            ...(line.customText ? { customText: line.customText } : {}),
             ...(line.note ? { note: line.note } : {}),
           },
           getProductById,
@@ -158,11 +162,12 @@ async function snapshotLines(tx: Sql, tenantId: string, cartId: string): Promise
       modifier_ids: string[];
       modifier_qty: Record<string, number>;
       combo_selections: ComboSelection[];
+      custom_text: CustomText;
       note: string;
     }[]
   >`
     select ci.product_id, p.slug, ci.qty, ci.modifier_ids, ci.modifier_qty, ci.combo_selections,
-           ci.note
+           ci.note, ci.custom_text
     from cart_items ci join products p on p.id = ci.product_id
     where ci.tenant_id = ${tenantId} and ci.cart_id = ${cartId} order by ci.created_at
   `;
@@ -174,6 +179,7 @@ async function snapshotLines(tx: Sql, tenantId: string, cartId: string): Promise
     modifierIds: i.modifier_ids,
     ...qtyLines(Object.entries(i.modifier_qty ?? {}).map(([id, qty]) => ({ id, qty }))),
     comboSelections: i.combo_selections,
+    ...(Object.keys(i.custom_text).length ? { customText: i.custom_text } : {}),
     ...(i.note ? { note: i.note } : {}),
   }));
 }
@@ -260,24 +266,28 @@ export async function orderLines(
       product_id: string | null;
       slug: string;
       qty: number;
-      modifiers: { id?: string; qty?: number }[];
+      modifiers: { id?: string; qty?: number; textField?: boolean }[];
+      custom_text: CustomText;
       combo: { slotId?: string; productId?: string; qty: number }[];
       note: string | null;
     }[]
   >`
-    select product_id, slug, qty, modifiers, combo, note from order_items
+    select product_id, slug, qty, modifiers, combo, note, custom_text from order_items
     where tenant_id = ${tenantId} and order_id = ${orderId} order by sort
   `;
   return rows.map((r) => ({
     ...(r.product_id ? { productId: r.product_id } : {}),
     slug: r.slug,
     qty: r.qty,
-    modifierIds: r.modifiers.flatMap((m) => (m.id ? [m.id] : [])),
-    ...qtyLines(r.modifiers.flatMap((m) => (m.id && m.qty ? [{ id: m.id, qty: m.qty }] : []))),
+    modifierIds: r.modifiers.flatMap((m) => (m.id && !m.textField ? [m.id] : [])),
+    ...qtyLines(
+      r.modifiers.flatMap((m) => (m.id && m.qty && !m.textField ? [{ id: m.id, qty: m.qty }] : [])),
+    ),
     comboSelections: r.combo.flatMap((c) =>
       c.slotId && c.productId ? [{ slotId: c.slotId, productId: c.productId, qty: c.qty }] : [],
     ),
     ...(r.note ? { note: r.note } : {}),
+    ...(Object.keys(r.custom_text).length ? { customText: r.custom_text } : {}),
   }));
 }
 

@@ -25,6 +25,7 @@ export const PLATFORMS = [
   'ifood',
 ] as const;
 export type Platform = (typeof PLATFORMS)[number];
+export type ImportPlatform = Platform | 'pdf' | 'web';
 
 /** Settings the merchant ticks; the catalog itself is always applied. */
 export const SECTIONS = ['profile', 'hours', 'delivery', 'payments'] as const;
@@ -63,11 +64,13 @@ export interface ImportOption {
   description?: string;
   /** source CDN; re-hosted by images.ts */
   imageUrl?: string;
+  photoRef?: string;
   soldOut?: boolean;
 }
 
 export interface ImportOptionGroup {
   name: string;
+  sharedRef?: string;
   min: number;
   max: number;
   pricingRule?: 'sum' | 'average' | 'most_expensive';
@@ -97,12 +100,14 @@ export interface ImportProduct {
   description?: string;
   /** the selling price: a promo price lands here */
   priceCents: number;
+  pricePending?: boolean;
   /** the old, struck-through price; must be > priceCents */
   compareAtPriceCents?: number;
   /** badges: "Novidade", "Mais vendido", … */
   tags: string[];
   /** source CDN URLs, at most 12 */
   images: string[];
+  photoRefs?: string[];
   status: 'active' | 'sold_out' | 'archived';
   /** null/absent = not tracked */
   stockQuantity?: number | null;
@@ -130,7 +135,7 @@ export interface Lost {
 }
 
 export interface SourceInfo {
-  platform: Platform;
+  platform: ImportPlatform;
   url: string;
   ref: string;
   readAt: string;
@@ -147,8 +152,10 @@ export interface MenuImportV1 {
     instagram?: string;
     address?: string;
     city?: string;
+    segment?: 'artesanato';
     coords?: { lat: number; lng: number };
     logoUrl?: string;
+    logoRef?: string;
     coverUrl?: string;
     /** one colour; the token set is derived with paletteFrom */
     brandColor?: string;
@@ -167,6 +174,7 @@ export interface MenuImportV1 {
     pix?: { key: string; type: PixKeyType; beneficiary: string; city?: string };
   };
   categories: ImportCategory[];
+  embeddedAssets?: Record<string, string>;
   lost: Lost[];
 }
 
@@ -371,6 +379,14 @@ const intIn = (v: unknown, min: number, max: number): v is number =>
  */
 export function validateDoc(input: MenuImportV1): { doc: MenuImportV1; counts: ImportCounts } {
   const lost: Lost[] = [];
+  const embeddedAssets: Record<string, string> = {};
+  const trackAsset = (ref: string | undefined) => {
+    if (!ref || !/^img-[a-z0-9.-]{1,55}$/i.test(ref)) return false;
+    const base64 = input.embeddedAssets?.[ref];
+    if (!base64 || base64.length > 350_000 || !/^[A-Za-z0-9+/=]+$/.test(base64)) return false;
+    embeddedAssets[ref] = base64;
+    return true;
+  };
   const note = (l: Lost) => {
     if (lost.length >= 500) return;
     const subject = l.subject ? cut(oneLine(clean(l.subject)), 120, true) : '';
@@ -449,6 +465,7 @@ export function validateDoc(input: MenuImportV1): { doc: MenuImportV1; counts: I
     if (tags.length > LIMITS.tags) note({ scope: 'product', subject: name, code: 'tags_dropped' });
 
     const images = [...new Set(p.images.map(httpsUrl).filter((u): u is string => !!u))];
+    const photoRefs = [...new Set(p.photoRefs ?? [])].slice(0, LIMITS.photos).filter(trackAsset);
     if (images.length > LIMITS.photos)
       note({ scope: 'product', subject: name, code: 'photos_dropped' });
 
@@ -473,6 +490,7 @@ export function validateDoc(input: MenuImportV1): { doc: MenuImportV1; counts: I
         if (od) opt.description = od;
         const img = httpsUrl(o.imageUrl);
         if (img) opt.imageUrl = img;
+        if (o.photoRef && trackAsset(o.photoRef)) opt.photoRef = o.photoRef;
         if (o.soldOut) opt.soldOut = true;
         options.push(opt);
       }
@@ -492,6 +510,7 @@ export function validateDoc(input: MenuImportV1): { doc: MenuImportV1; counts: I
       const rule = g.pricingRule ?? 'sum';
       optionGroups.push({
         name: gname,
+        ...(g.sharedRef ? { sharedRef: g.sharedRef } : {}),
         min,
         max: Math.max(1, max),
         ...(rule !== 'sum' ? { pricingRule: rule } : {}),
@@ -557,9 +576,11 @@ export function validateDoc(input: MenuImportV1): { doc: MenuImportV1; counts: I
       name,
       ...(description ? { description } : {}),
       priceCents,
+      ...(p.pricePending ? { pricePending: true } : {}),
       ...(compareAt !== undefined ? { compareAtPriceCents: compareAt } : {}),
       tags: tags.slice(0, LIMITS.tags),
       images: images.slice(0, LIMITS.photos),
+      ...(photoRefs.length ? { photoRefs } : {}),
       status: hidden ? 'archived' : p.status,
       ...(stock !== undefined ? { stockQuantity: stock } : {}),
       ...(sched && sched !== 'overflow' ? { availability: sched } : {}),
@@ -580,6 +601,7 @@ export function validateDoc(input: MenuImportV1): { doc: MenuImportV1; counts: I
   });
 
   const store = storeOf(input.store, note);
+  if (input.store.logoRef && trackAsset(input.store.logoRef)) store.logoRef = input.store.logoRef;
   const hours = hoursOf(input.hours, note);
   const zones = zonesOf(input.zones, note);
   const payments = paymentsOf(input.payments, note);
@@ -594,6 +616,7 @@ export function validateDoc(input: MenuImportV1): { doc: MenuImportV1; counts: I
     ...(zones ? { zones } : {}),
     ...(payments ? { payments } : {}),
     categories: kept,
+    ...(Object.keys(embeddedAssets).length ? { embeddedAssets } : {}),
     lost,
   };
   if (storedBytes(doc) > LIMITS.docBytes) throw new TooLarge('document over 2 MB');
@@ -605,13 +628,13 @@ export function validateDoc(input: MenuImportV1): { doc: MenuImportV1; counts: I
       categories: kept.length,
       products: products.length,
       hidden: products.filter((p) => p.status === 'archived').length,
-      photos: products.reduce((n, p) => n + p.images.length, 0),
+      photos: products.reduce((n, p) => n + p.images.length + (p.photoRefs?.length ?? 0), 0),
       optionGroups: products.reduce((n, p) => n + p.optionGroups.length, 0),
       hours: hours?.length ?? 0,
       zones: zones?.length ?? 0,
       paymentMethods: payments?.methods.length ?? 0,
       pix: !!payments?.pix,
-      logo: !!store.logoUrl,
+      logo: !!(store.logoUrl || store.logoRef),
       cover: !!store.coverUrl,
       lost: lost.length,
     },
@@ -649,6 +672,7 @@ function storeOf(s: MenuImportV1['store'], note: Note): MenuImportV1['store'] {
   if (address) out.address = cut(address, LIMITS.address, true);
   const city = oneLine(clean(s.city));
   if (city) out.city = cut(city, LIMITS.city, true);
+  if (s.segment === 'artesanato') out.segment = s.segment;
   if (
     s.coords &&
     Number.isFinite(s.coords.lat) &&

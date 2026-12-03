@@ -263,6 +263,41 @@ export const proposeCouponChangeTool = defineTool<
   },
 });
 
+const proposeLinkOptionsTool = defineTool<
+  { source: string; group: string; products: string[] },
+  Sql
+>({
+  name: 'propose_link_option_group',
+  description:
+    'Prepara vínculo de um grupo de opções de um produto para outros produtos. Use os códigos de produto do catálogo e o nome exato do grupo. A pessoa confirma no cartão.',
+  effect: 'write',
+  input: s.object({
+    source: s.string({ min: 1, max: 20 }),
+    group: s.string({ min: 1, max: 60 }),
+    products: s.array(s.string({ min: 1, max: 20 }), { min: 1, max: 60 }),
+  }),
+  run: async (ctx: Ctx, input) => {
+    const source = ctx.resolve(input.source, 'product');
+    const groups = await ctx.tx<{ id: string; name: string }[]>`
+      select id, name from modifier_groups where tenant_id = ${ctx.tenantId} and product_id = ${source}
+      order by sort
+    `;
+    const matches = groups.filter(
+      (group) =>
+        group.name.toLocaleLowerCase('pt-BR') === input.group.trim().toLocaleLowerCase('pt-BR'),
+    );
+    if (matches.length !== 1)
+      throw new ToolError(
+        `Confirme um grupo pelo nome. Grupos deste produto: ${groups.map((group) => group.name).join(', ') || 'nenhum'}.`,
+      );
+    const productIds = [
+      ...new Set(input.products.map((code) => ctx.resolve(code, 'product'))),
+    ].filter((id) => id !== source);
+    if (!productIds.length) throw new ToolError('Indique pelo menos um produto de destino.');
+    return propose(ctx, 'products.link_options', { groupId: matches[0]!.id, productIds });
+  },
+});
+
 export const PROPOSE_TOOLS = [
   proposePauseTool,
   proposeResumeTool,
@@ -270,6 +305,7 @@ export const PROPOSE_TOOLS = [
   proposeSpecialDayTool,
   proposeProductTool,
   proposePricesTool,
+  proposeLinkOptionsTool,
   proposeCouponTool,
   proposeCouponChangeTool,
 ];

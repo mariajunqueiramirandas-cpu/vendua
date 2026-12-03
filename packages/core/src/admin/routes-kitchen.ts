@@ -31,7 +31,7 @@ export interface KitchenItem {
   id: string;
   name: string;
   qty: number;
-  modifiers: { name: string; qty: number }[];
+  modifiers: { name: string; groupName?: string; qty: number }[];
   combo: { slotName: string; name: string; qty: number }[];
   /** the shopper's note for this line ("sem cebola"); absent = none */
   note?: string;
@@ -176,7 +176,7 @@ async function ticketsTx(
         orderId: string;
         name: string;
         qty: number;
-        modifiers: { name: string; qty?: number }[];
+        modifiers: { name: string; groupName?: string; qty?: number }[];
         combo: { slotName: string; name: string; qty: number }[];
         note: string | null;
         categoryId: string | null;
@@ -202,7 +202,11 @@ async function ticketsTx(
       id: i.id,
       name: i.name,
       qty: i.qty,
-      modifiers: (i.modifiers ?? []).map((m) => ({ name: m.name, qty: m.qty ?? 1 })),
+      modifiers: (i.modifiers ?? []).map((m) => ({
+        name: m.name,
+        ...(m.groupName ? { groupName: m.groupName } : {}),
+        qty: m.qty ?? 1,
+      })),
       combo: (i.combo ?? []).map((c) => ({ slotName: c.slotName, name: c.name, qty: c.qty })),
       ...(i.note ? { note: i.note } : {}),
       categoryId: i.categoryId,

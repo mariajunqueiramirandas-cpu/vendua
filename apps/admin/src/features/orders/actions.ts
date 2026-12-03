@@ -310,7 +310,7 @@ export function printTicket(o: Order, storeName: string, tz?: string) {
       (i) =>
         `<div class="it"><b>${i.qty}×</b> ${esc(i.name)}${
           i.modifiers.length
-            ? `<div class="sub">${i.modifiers.map((m) => esc((m.qty ?? 1) > 1 ? `${m.qty}x ${m.name}` : m.name)).join(' · ')}</div>`
+            ? `<div class="sub">${i.modifiers.map((m) => esc(`${m.groupName ? `${m.groupName}: ` : ''}${(m.qty ?? 1) > 1 ? `${m.qty}x ` : ''}${m.name}`)).join(' · ')}</div>`
             : ''
         }${i.combo.length ? `<div class="sub">${i.combo.map((c) => `${c.qty}× ${esc(c.name)}`).join(' · ')}</div>` : ''}${
           i.note ? `<div class="sub in">OBS: ${esc(i.note)}</div>` : ''

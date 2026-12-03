@@ -11,7 +11,9 @@ import { qrMatrix, qrSvgPath } from './rules/qr.ts';
 
 export interface ProductPriceProps {
   product: Pick<CatalogProduct, 'basePriceCents'> &
-    Partial<Pick<CatalogProduct, 'compareAtPriceCents' | 'fromPriceCents' | 'promoLabel'>>;
+    Partial<
+      Pick<CatalogProduct, 'compareAtPriceCents' | 'fromPriceCents' | 'promoLabel' | 'pricePending'>
+    >;
   className?: string;
 }
 
@@ -35,7 +37,7 @@ export function ProductPrice({ product, className }: ProductPriceProps) {
       ) : null}
       <span data-part="amount">
         {d.form === 'from' ? <span data-part="from">a partir de </span> : null}
-        {money(d.cents)}
+        {d.form === 'pending' ? 'Preço sob consulta' : money(d.cents)}
       </span>
       {d.promoLabel ? (
         <>

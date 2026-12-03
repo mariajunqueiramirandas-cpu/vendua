@@ -78,10 +78,14 @@ export function CreateStoreSheet({
   lead,
   open,
   onClose,
+  demo = false,
+  onCreated = onClose,
 }: {
   lead: Lead;
   open: boolean;
   onClose: () => void;
+  demo?: boolean;
+  onCreated?: () => void;
 }) {
   const [f, setF] = useState<Form>(() => initial(lead));
   const [slugTouched, setSlugTouched] = useState(false);
@@ -125,6 +129,7 @@ export function CreateStoreSheet({
     create.mutate(
       {
         leadId: lead.id,
+        demo,
         slug: f.slug,
         storeName: f.storeName.trim(),
         planId: f.planId,
@@ -133,7 +138,7 @@ export function CreateStoreSheet({
         ownerEmail: f.ownerEmail.trim(),
       },
       {
-        onSuccess: onClose,
+        onSuccess: onCreated,
         onError: (e) => {
           if (e instanceof ApiError) {
             if (e.code === 'SLUG_TAKEN')
@@ -168,7 +173,7 @@ export function CreateStoreSheet({
     <ResponsiveSheet
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title="criar loja"
+      title={demo ? 'Criar loja de demonstração' : 'criar loja'}
       description={`para ${lead.name}`}
       footer={
         <>
@@ -176,7 +181,7 @@ export function CreateStoreSheet({
             cancelar
           </Button>
           <Button type="submit" form="new-store" disabled={!ready || create.isPending}>
-            {create.isPending ? 'criando…' : 'criar loja'}
+            {create.isPending ? 'criando…' : demo ? 'criar demonstração' : 'criar loja'}
           </Button>
         </>
       }
@@ -241,34 +246,37 @@ export function CreateStoreSheet({
           </Select>
         </Field>
 
-        <div
-          role="group"
-          aria-labelledby="new-store-owner"
-          className="flex flex-col gap-3 border-t pt-3"
-        >
-          <h3
-            id="new-store-owner"
-            className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
+        {!demo && (
+          <div
+            role="group"
+            aria-labelledby="new-store-owner"
+            className="flex flex-col gap-3 border-t pt-3"
           >
-            dono
-          </h3>
-          <Field label="nome" htmlFor="new-store-ownerName" hint={err('ownerName')}>
-            <Input {...input('ownerName')} maxLength={80} autoComplete="off" />
-          </Field>
-          <div className="grid gap-3 md:grid-cols-2">
-            <Field label="whatsapp" htmlFor="new-store-ownerPhone" hint={err('ownerPhone')}>
-              <Input {...input('ownerPhone')} type="tel" inputMode="tel" maxLength={40} />
+            <h3
+              id="new-store-owner"
+              className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
+            >
+              dono
+            </h3>
+            <Field label="nome" htmlFor="new-store-ownerName" hint={err('ownerName')}>
+              <Input {...input('ownerName')} maxLength={80} autoComplete="off" />
             </Field>
-            <Field label="email" htmlFor="new-store-ownerEmail" hint={err('ownerEmail')}>
-              <Input {...input('ownerEmail')} type="email" inputMode="email" maxLength={200} />
-            </Field>
+            <div className="grid gap-3 md:grid-cols-2">
+              <Field label="whatsapp" htmlFor="new-store-ownerPhone" hint={err('ownerPhone')}>
+                <Input {...input('ownerPhone')} type="tel" inputMode="tel" maxLength={40} />
+              </Field>
+              <Field label="email" htmlFor="new-store-ownerEmail" hint={err('ownerEmail')}>
+                <Input {...input('ownerEmail')} type="email" inputMode="email" maxLength={200} />
+              </Field>
+            </div>
           </div>
-        </div>
+        )}
 
         {formError && <p className="text-sm text-destructive-foreground">{formError}</p>}
         <p className="text-xs text-muted-foreground">
-          a loja nasce pausada até o dono ativar o plano no painel. o convite vai por whatsapp e
-          email quando ela estiver no ar.
+          {demo
+            ? 'Use o catálogo do cliente para montar a vitrine. O convite é enviado quando você transferir a loja.'
+            : 'a loja nasce pausada até o dono ativar o plano no painel. o convite vai por whatsapp e email quando ela estiver no ar.'}
         </p>
       </form>
     </ResponsiveSheet>

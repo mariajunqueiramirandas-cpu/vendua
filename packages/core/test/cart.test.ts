@@ -203,11 +203,11 @@ describe('option selection', () => {
     expect(() => normalizeModifiers({ modifiers: [{ id: 'a', qty: 21 }] })).toThrow();
   });
   test('picked options price per group and snapshot qty', () => {
-    const chosen = pickedOptions(product, ['m2', 'm4'], { m4: 2 });
+    const chosen = pickedOptions(product, ['m4', 'm2'], { m4: 2 });
     expect(unitPriceCents(product.basePriceCents, chosen.groups)).toBe(1000 + 400 + 600);
     expect(chosen.snapshot).toEqual([
-      { id: 'm2', name: 'G', priceDeltaCents: 400, qty: 1 },
-      { id: 'm4', name: 'Queijo', priceDeltaCents: 300, qty: 2 },
+      { id: 'm2', name: 'G', groupName: 'Tamanho', priceDeltaCents: 400, qty: 1 },
+      { id: 'm4', name: 'Queijo', groupName: 'Extras', priceDeltaCents: 300, qty: 2 },
     ]);
   });
 });
@@ -429,7 +429,7 @@ describe('line quote: the pricing add-to-cart freezes', () => {
       { modifiers: 'nope:1' },
       { modifiers: `${id}:x` },
       { modifiers: `${id}:1:1` },
-      { modifiers: Array(33).fill(id).join(',') },
+      { modifiers: Array(121).fill(id).join(',') },
       { combo: `${id}:1` },
       { combo: `${id}:${id2}:2:2` },
       { combo: Array(33).fill(`${id}:${id2}`).join(',') },

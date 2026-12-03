@@ -13,6 +13,7 @@ import { validPhone } from '../customer.ts';
 import { customRedirect } from '../domains/redirect.ts';
 import { recordStaffEventTx } from '../staff-events.ts';
 import { RINGS } from '../storefront-platform.ts';
+import { DEMO_PHONE, demoLink, transferDemoTx } from './demo.ts';
 import { BUNDLE_RE, DEFAULT_BUNDLE, RELEASE_RE, type FleetDeps } from './deps.ts';
 import {
   adoptBundleTx,
@@ -440,8 +441,9 @@ export function mountFleet(o: {
         field: 'slug',
         reason: 'reserved',
       });
-    const ownerPhone = validPhone(body.ownerPhone);
-    if (!ownerPhone)
+    const demo = body.demo === true;
+    const ownerPhone = demo ? DEMO_PHONE : validPhone(body.ownerPhone);
+    if (!ownerPhone || (!demo && ownerPhone === DEMO_PHONE))
       throw new HttpError(422, 'BAD_REQUEST', 'ownerPhone must be a BR phone with DDD', {
         field: 'ownerPhone',
       });
@@ -454,9 +456,10 @@ export function mountFleet(o: {
       slug,
       storeName: text(body.storeName, 'storeName', 60, 2),
       planId: body.planId,
-      ownerName: text(body.ownerName, 'ownerName', 80, 2),
+      ownerName: demo ? 'Demonstração Venduá' : text(body.ownerName, 'ownerName', 80, 2),
       ownerPhone,
-      ownerEmail: validEmail(body.ownerEmail, 'ownerEmail'),
+      ownerEmail: demo ? null : validEmail(body.ownerEmail, 'ownerEmail'),
+      demo,
       leadId,
     };
     const res = await claimControl(sql, key, async (tx) => {
@@ -470,6 +473,40 @@ export function mountFleet(o: {
       emitControlEvent('fleet.change');
       if (leadId) emitControlEvent('lead.change', leadId);
       const id = (res.body as { provisioning: { id: string } }).provisioning.id;
+      void advance(d, id).catch(() => undefined);
+    }
+    return reply(c, res);
+  });
+
+  app.post('/control/v1/fleet/provisionings/:id/demo-login', async (c) => {
+    controlGate(c);
+    c.header('cache-control', 'no-store');
+    return c.json(await demoLink(sql, d, uuidParam(c, 'id')));
+  });
+
+  app.post('/control/v1/fleet/provisionings/:id/transfer', async (c) => {
+    controlGate(c);
+    const id = uuidParam(c, 'id');
+    const body = await bodyJson(c);
+    const phone = validPhone(body.ownerPhone);
+    if (!phone || phone === DEMO_PHONE)
+      throw new HttpError(422, 'BAD_REQUEST', 'Informe o WhatsApp do dono com DDD.', {
+        field: 'ownerPhone',
+      });
+    const owner = {
+      name: text(body.ownerName, 'ownerName', 80, 2),
+      phone,
+      email:
+        body.ownerEmail === undefined || body.ownerEmail === ''
+          ? null
+          : validEmail(body.ownerEmail, 'ownerEmail'),
+    };
+    const res = await claimControl(sql, idemKey(c, `transfer:${id}`), async (tx) => ({
+      status: 200,
+      body: { provisioning: provisioningJson(await transferDemoTx(tx, id, owner)) },
+    }));
+    if (!res.replayed) {
+      emitControlEvent('fleet.change');
       void advance(d, id).catch(() => undefined);
     }
     return reply(c, res);

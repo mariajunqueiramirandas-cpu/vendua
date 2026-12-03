@@ -33,6 +33,8 @@ export interface StoreProfile {
   city: string | null;
   address: string | null;
   status: 'open' | 'closed' | 'paused';
+  demoMode?: boolean;
+  segment?: 'artesanato';
   resumesAt?: string;
   /** Kernel 1.14 — while open by its hours: when the current window ends (Core's clock) */
   closesAt?: string;
@@ -261,6 +263,7 @@ export interface CatalogProduct {
   name: string;
   description: string | null;
   basePriceCents: number;
+  pricePending?: boolean;
   status: 'active' | 'sold_out' | 'archived';
   /** Decorative figure slot — storefronts map variants to artwork. */
   figureVariant: 'default' | 'alt';
@@ -339,7 +342,21 @@ export interface CatalogCategory {
   description?: string | null;
 }
 
+export interface ProductCustomization {
+  textFields?: {
+    id: string;
+    label: string;
+    required: boolean;
+    maxLength: number;
+    centsPerLetter: number;
+  }[];
+  conditions?: { optionId: string; requiresId: string }[];
+  prices?: { a: string; b: string; deltaCents: number }[];
+}
+export type CustomText = Record<string, string>;
+
 export interface ProductDetail extends CatalogProduct {
+  customization?: ProductCustomization;
   modifierGroups: {
     id: string;
     name: string;
@@ -436,7 +453,14 @@ export interface CartItem {
   /** Live product availability — 'active' | 'sold_out' | 'archived'. */
   productStatus: string;
   /** Kernel 1.12: `qty` = units of the option (priceDeltaCents is per unit) */
-  modifiers: { id: string; name: string; priceDeltaCents: number; status: string; qty?: number }[];
+  modifiers: {
+    id: string;
+    name: string;
+    groupName?: string;
+    priceDeltaCents: number;
+    status: string;
+    qty?: number;
+  }[];
   lineTotalCents: number;
   /** Kernel 1.2 */
   combo?: {
@@ -740,6 +764,7 @@ export interface ImportReport {
 }
 
 export interface ImportLine {
+  customText?: CustomText;
   productId?: string;
   slug?: string;
   qty: number;
@@ -868,6 +893,7 @@ export interface AddedLine {
 
 /** Kernel 1.14 — a line's configuration for `api.quoteLine` / `useLineQuote`. */
 export interface LinePicks {
+  customText?: CustomText;
   /** picked options with their units (absent qty = 1) */
   modifiers?: { id: string; qty?: number }[];
   comboSelections?: ComboSelection[];
@@ -927,7 +953,7 @@ export interface OrderItem {
   qty: number;
   unitPriceCents: number;
   /** Kernel 1.12: `qty` = units of the option */
-  modifiers: { name: string; priceDeltaCents: number; qty?: number }[];
+  modifiers: { name: string; groupName?: string; priceDeltaCents: number; qty?: number }[];
   combo: { slotName: string; name: string; qty: number }[];
   lineTotalCents: number;
   /** Kernel 1.21 — the shopper's note for this line */
@@ -993,7 +1019,7 @@ export interface OrderTracking {
   items: {
     name: string;
     qty: number;
-    modifiers: { name: string; qty: number }[];
+    modifiers: { name: string; groupName?: string; qty: number }[];
     combo: { slotName: string; name: string; qty: number }[];
     note: string | null;
   }[];
@@ -1417,6 +1443,7 @@ export function createApi(baseUrl = '') {
     modifierQty?: Record<string, number>,
     /** Kernel 1.21 — the line's note ("sem cebola"), ≤ 140 */
     note?: string,
+    customText?: CustomText,
   ): Promise<{ cart: Cart; added?: AddedLine }> => {
     await ensureSessionNow();
     const modifiers = modifierIds
@@ -1432,6 +1459,7 @@ export function createApi(baseUrl = '') {
         ...(modifiers.length ? { modifiers } : {}),
         ...(comboSelections?.length ? { comboSelections } : {}),
         ...(note?.trim() ? { note: note.trim().slice(0, ITEM_NOTE_MAX) } : {}),
+        ...(customText && Object.keys(customText).length ? { customText } : {}),
       }),
     });
     return res.added ? { cart: res.cart, added: res.added } : { cart: res.cart };
@@ -1672,8 +1700,11 @@ export function createApi(baseUrl = '') {
       modifierQty?: Record<string, number>,
       /** Kernel 1.21 — the line's note */
       note?: string,
+      customText?: CustomText,
     ): Promise<Cart> {
-      return (await addLine(productId, qty, modifierIds, comboSelections, modifierQty, note)).cart;
+      return (
+        await addLine(productId, qty, modifierIds, comboSelections, modifierQty, note, customText)
+      ).cart;
     },
     /** Kernel 1.14 — `addItem` with Core's `added` (what this call added, priced by Core) */
     addLine,
@@ -1696,6 +1727,15 @@ export function createApi(baseUrl = '') {
             )
             .join(',')}`,
         );
+      const counts = Object.entries(line.customText ?? {}).flatMap(([id, raw]) => {
+        const value = raw.normalize('NFC').replace(/\s+/gu, ' ').trim();
+        return value
+          ? [
+              `${encodeURIComponent(id)}:${[...value].length}:${value.match(/\p{L}/gu)?.length ?? 0}`,
+            ]
+          : [];
+      });
+      if (counts.length) q.push(`custom=${counts.join(',')}`);
       return apiFetch<LineQuote>(
         sf(`/products/${encodeURIComponent(slug)}/quote?${q.join('&')}`),
         signal ? { signal } : undefined,
@@ -2034,6 +2074,9 @@ export const ERROR_CODES = [
   'MODIFIER_SOLD_OUT',
   'INVALID_MODIFIER',
   'MODIFIER_REQUIRED',
+  'MODIFIER_UNAVAILABLE',
+  'INVALID_CUSTOMIZATION',
+  'PRICE_PENDING',
   'MODIFIER_LIMIT',
   'INVALID_QTY',
   'EMPTY_CART',

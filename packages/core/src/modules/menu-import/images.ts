@@ -66,7 +66,8 @@ async function finishTx(
   await tx`
     update menu_imports set
       images_done = least(images_total, images_done + 1),
-      finished_at = case when images_done + 1 >= images_total then now() else finished_at end
+      finished_at = case when images_done + 1 >= images_total then now() else finished_at end,
+      doc = case when images_done + 1 >= images_total then doc - 'embeddedAssets' else doc end
     where id = ${job.import_id} and tenant_id = ${job.tenant_id}
   `;
   await emitAdminTx(tx, job.tenant_id, 'import', job.import_id);
@@ -81,30 +82,30 @@ const fail = (sql: Sql, job: ImageJob, error: string) =>
  * IMAGE_ATTEMPTS; anything else marks it failed and the product keeps its figure fallback.
  */
 export async function runImageJob(sql: Sql, job: ImageJob, fetcher?: Fetch): Promise<void> {
+  const ref = job.source_url.startsWith('asset:') ? job.source_url.slice(6) : null;
   const platform = await withTenant(
     sql,
     job.tenant_id,
     async (tx) =>
       (
-        await tx<{ platform: string; created_by: string | null }[]>`
-          select platform, created_by from menu_imports where id = ${job.import_id} and tenant_id = ${job.tenant_id}
+        await tx<{ platform: string; created_by: string | null; asset: string | null }[]>`
+          select platform, created_by, doc->'embeddedAssets'->>${ref}::text as asset from menu_imports where id = ${job.import_id} and tenant_id = ${job.tenant_id}
         `
       )[0],
   );
   const adapter = platform ? adapterFor(platform.platform) : null;
-  if (!adapter) {
-    await fail(sql, job, 'no adapter');
+  if (!adapter && !platform?.asset) {
+    await fail(sql, job, 'no catalog image');
     return;
   }
 
   let img: Awaited<ReturnType<typeof processImage>>;
   try {
-    const got = await fetchImage(
-      job.source_url,
-      adapter.hosts.images,
-      fetcher ? { fetch: fetcher } : {},
-    );
-    img = await processImage(got.bytes);
+    const bytes = platform?.asset
+      ? Buffer.from(platform.asset, 'base64')
+      : (await fetchImage(job.source_url, adapter!.hosts.images, fetcher ? { fetch: fetcher } : {}))
+          .bytes;
+    img = await processImage(bytes);
   } catch (e) {
     const code = e instanceof ImportFailure ? e.code : 'UNREADABLE';
     const transient = code === 'TIMEOUT' || (code === 'BLOCKED' && /429|503/.test(String(e)));

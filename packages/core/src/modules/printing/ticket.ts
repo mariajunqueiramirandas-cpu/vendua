@@ -142,7 +142,11 @@ export function renderOrderTicket(
     for (const item of order.items) {
       r.size(1, 2).bold(true).text(`${item.qty}x ${item.name}`).bold(false).size(1);
       for (const c of item.combo) r.text(`${c.qty}x ${c.slotName}: ${c.name}`, 3);
-      for (const m of item.modifiers) r.text(`+ ${m.qty > 1 ? `${m.qty}x ` : ''}${m.name}`, 3);
+      for (const m of item.modifiers)
+        r.text(
+          `+ ${m.groupName ? `${m.groupName}: ` : ''}${m.qty > 1 ? `${m.qty}x ` : ''}${m.name}`,
+          3,
+        );
       if (item.note) r.bold(true).text(`OBS: ${item.note}`, 3).bold(false);
     }
     r.rule();
@@ -222,7 +226,11 @@ export function renderBillTicket(
       if (round.state === 'cancelled' || round.state === 'refunded') continue;
       for (const i of round.items) {
         r.pair(`${i.qty}x ${i.name}`, brl(i.lineTotalCents));
-        for (const m of i.modifiers) r.text(`+ ${m.qty > 1 ? `${m.qty}x ` : ''}${m.name}`, 3);
+        for (const m of i.modifiers)
+          r.text(
+            `+ ${m.groupName ? `${m.groupName}: ` : ''}${m.qty > 1 ? `${m.qty}x ` : ''}${m.name}`,
+            3,
+          );
       }
     }
     r.rule();

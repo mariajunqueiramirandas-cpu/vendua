@@ -2222,6 +2222,35 @@
     display: grid;
     gap: 8px;
   }
+  .v-mod-steps {
+    margin-bottom: 16px;
+  }
+  .v-mod-step-buttons {
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    margin-bottom: 20px;
+  }
+  .v-mod-list[data-layout='grid'] {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr));
+  }
+  .v-mod-list[data-layout='grid'] .v-mod {
+    height: 100%;
+  }
+  .v-mod-list[data-layout='grid'] .v-mod-thumb {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: cover;
+  }
+  .v-mod-swatch {
+    display: inline-block;
+    width: 22px;
+    height: 22px;
+    flex: none;
+    border: 1px solid color-mix(in srgb, var(--v-color-text, #1c1b1a) 30%, transparent);
+    border-radius: 50%;
+  }
   .v-mod {
     width: 100%;
     min-height: 44px;

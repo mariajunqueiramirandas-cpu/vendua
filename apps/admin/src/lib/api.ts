@@ -1,3 +1,4 @@
+import type { ProductCustomization } from '@vendua/kernel';
 import type { PageTemplate, SectionInstance, StorefrontTokens } from '@vendua/templates';
 import { platform, type PushConfig } from '../platform/index.ts';
 import { mpDeviceId, mpDeviceReady } from './mercadopago.ts';
@@ -162,7 +163,7 @@ async function req<T>(path: string, init: Init = {}): Promise<T> {
 
 /** where a sign-in answers with a session (a cookie on the web, `token` in the app) */
 const PUBLIC_AUTH = /^\/(auth\/(?!logout$)|signup(?:\/|$))/;
-const SIGN_IN = /^\/(auth\/(otp\/verify|email\/verify|select)|session\/switch|signup)$/;
+const SIGN_IN = /^\/(auth\/(otp\/verify|email\/verify|select|demo)|session\/switch|signup)$/;
 
 const get = <T>(p: string) => req<T>(p);
 const send = <T>(method: string, p: string, body?: unknown) =>
@@ -354,7 +355,7 @@ export interface Order {
     name: string;
     qty: number;
     unitPriceCents: number;
-    modifiers: { name: string; priceDeltaCents: number; qty?: number }[];
+    modifiers: { name: string; groupName?: string; priceDeltaCents: number; qty?: number }[];
     combo: { slotName: string; name: string; qty: number }[];
     lineTotalCents: number;
     /** the shopper's note for this line ("sem cebola") */
@@ -485,7 +486,7 @@ export interface KitchenItem {
   id: string;
   name: string;
   qty: number;
-  modifiers: { name: string; qty: number }[];
+  modifiers: { name: string; groupName?: string; qty: number }[];
   combo: { slotName: string; name: string; qty: number }[];
   /** the shopper's note for this line ("sem cebola") */
   note?: string | null;
@@ -518,6 +519,7 @@ export interface Product {
   name: string;
   description: string | null;
   priceCents: number;
+  pricePending?: boolean;
   /** "de" price, display-only strike-through; always above priceCents */
   compareAtPriceCents: number | null;
   status: 'active' | 'sold_out' | 'archived';
@@ -667,6 +669,9 @@ export interface OptionItem {
 
 export interface OptionGroup {
   id?: string;
+  sharedKey?: string;
+  sharedRevision?: string | null;
+  linkFrom?: string;
   name: string;
   required?: boolean;
   minSelect: number;
@@ -701,6 +706,7 @@ export interface StorefrontPreview {
 }
 
 export interface ProductDetail extends Product {
+  customization?: ProductCustomization;
   groups: OptionGroup[];
   gallery: { url: string; alt: string | null; width: number | null; height: number | null }[];
   comboSlots: KitSlot[];
@@ -2621,6 +2627,7 @@ export type CopilotActionKind =
   | 'store.special_day'
   | 'product.update'
   | 'products.price'
+  | 'products.link_options'
   | 'coupon.create'
   | 'coupon.update'
   | 'site.build'
@@ -2729,7 +2736,7 @@ export interface PdvQuoteLine {
   qty: number;
   unitPriceCents: number;
   lineTotalCents: number;
-  modifiers: { name: string; qty: number; priceDeltaCents: number }[];
+  modifiers: { name: string; groupName?: string; qty: number; priceDeltaCents: number }[];
   combo: { slotName: string; name: string; qty: number }[];
   note: string | null;
 }
@@ -2859,7 +2866,7 @@ export interface TabRound {
     name: string;
     qty: number;
     lineTotalCents: number;
-    modifiers: { name: string; qty: number }[];
+    modifiers: { name: string; groupName?: string; qty: number }[];
     note: string | null;
   }[];
 }
@@ -2940,6 +2947,7 @@ export const api = {
       ...(signal ? { signal } : {}),
     }),
   auth: {
+    demo: (token: string) => send<{ signedIn: true }>('POST', '/auth/demo', { token }),
     start: (phone: string) =>
       send<{ sent: boolean; devCode?: string; expiresAt: string }>('POST', '/auth/otp/start', {
         phone,

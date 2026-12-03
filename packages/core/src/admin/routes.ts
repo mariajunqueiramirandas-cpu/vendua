@@ -63,6 +63,7 @@ import type { PaymentProvider } from '../modules/payments/provider.ts';
 import { mountSignup } from '../modules/billing/routes-signup.ts';
 import { mountPrintAgent } from '../modules/printing/agent-routes.ts';
 import { publicIncidents, statusProbeHosts } from '../modules/incidents.ts';
+import { consumeDemoLink } from '../modules/fleet/demo.ts';
 import { mountImports } from '../modules/menu-import/routes.ts';
 import { mountAccount } from './routes-account.ts';
 import { mountDomains } from './routes-domains.ts';
@@ -144,6 +145,13 @@ export function mountAdmin(o: MountAdminOpts) {
   // one bucket per client IP for the whole auth surface — codes are the scarce thing
   const ipFlags = { trustForwardedFor: o.trustProxy, proxyHops: o.proxyHops };
   const authLimit = rateLimitByIp(20, ipFlags);
+
+  admin.post('/auth/demo', authLimit, async (c) => {
+    const { token } = await bodyJson(c, 1024);
+    const session = await consumeDemoLink(sql, token);
+    c.header('cache-control', 'no-store');
+    return c.json({ signedIn: true, ...issueSession(c, session, secure(c)) });
+  });
 
   admin.post('/auth/otp/start', authLimit, async (c) => {
     const body = await bodyJson(c);

@@ -58,33 +58,50 @@ export const searchCatalogTool = defineTool<{ query: string }, Sql>({
     }
     const lines = hits.map(({ product: p }) => {
       const id = `${p.slug}.price`;
-      ctx.figure(id, {
-        value: p.fromPriceCents ?? p.basePriceCents,
-        text: p.fromPriceCents ? `a partir de ${brl(p.fromPriceCents)}` : brl(p.basePriceCents),
-        kind: 'money',
-      });
+      if (!p.pricePending)
+        ctx.figure(id, {
+          value: p.fromPriceCents ?? p.basePriceCents,
+          text: p.fromPriceCents ? `a partir de ${brl(p.fromPriceCents)}` : brl(p.basePriceCents),
+          kind: 'money',
+        });
       ctx.figure(`${p.slug}.name`, { value: p.id, text: p.name, kind: 'product' });
-      return `${p.slug} · {{${p.slug}.name}} · {{${id}}} · ${statusWord(p.status, p.availabilityLabel)}${p.needsChoices ? ' · tem opções (get_product)' : ''}`;
+      return `${p.slug} · {{${p.slug}.name}} · ${p.pricePending ? 'preço sob consulta' : `{{${id}}}`} · ${statusWord(p.status, p.availabilityLabel)}${p.needsChoices ? ' · tem opções (get_product)' : ''}`;
     });
     return { content: lines.join('\n') };
   },
 });
 
-export const getProductTool = defineTool<{ product: string }, Sql>({
+const OPTION_LIST_PAGE = 12;
+
+export const getProductTool = defineTool<
+  {
+    product: string;
+    group?: string | undefined;
+    query?: string | undefined;
+    page?: number | undefined;
+  },
+  Sql
+>({
   name: 'get_product',
   description:
-    'Detalhes de um produto pelo código (slug do cardápio): opções com mínimo/máximo e preço de cada uma, combos, informações de alergênicos, disponibilidade agora. Use antes de montar um item com opções.',
+    'Detalhes do produto: grupos, mínimo/máximo, preços e disponibilidade. Em listas grandes pergunte qual grupo ou opção a pessoa quer, depois consulte com group (código [gN]), query (nome/cor/código) ou page. Use antes de montar o item.',
   effect: 'read',
-  input: s.object({ product: s.string({ min: 1, max: 80 }) }),
+  input: s.object({
+    product: s.string({ min: 1, max: 80 }),
+    group: s.string({ max: 80 }).optional(),
+    query: s.string({ max: 100 }).optional(),
+    page: s.int({ min: 1, max: 10 }).optional(),
+  }),
   run: async (ctx: Ctx, input) => {
     const id = await productIdOf(ctx, input.product);
     const p = await getProductById(ctx.tx, ctx.tenantId, id);
     if (!p) throw new ToolError('Produto não encontrado.');
     const base = `${p.slug}.price`;
-    ctx.figure(base, { value: p.basePriceCents, text: brl(p.basePriceCents), kind: 'money' });
+    if (!p.pricePending)
+      ctx.figure(base, { value: p.basePriceCents, text: brl(p.basePriceCents), kind: 'money' });
     ctx.figure(`${p.slug}.name`, { value: p.id, text: p.name, kind: 'product' });
     const out = [
-      `${p.slug} · {{${p.slug}.name}} · base {{${base}}} · ${statusWord(p.status, p.availabilityLabel)}`,
+      `${p.slug} · {{${p.slug}.name}} · ${p.pricePending ? 'preço sob consulta' : `base {{${base}}}`} · ${statusWord(p.status, p.availabilityLabel)}`,
     ];
     if (p.deliveryPolicy === 'pickup_only') out.push('Somente retirada.');
     if (p.deliveryPolicy === 'pickup_or_quote')
@@ -102,7 +119,12 @@ export const getProductTool = defineTool<{ product: string }, Sql>({
       out.push(
         'Alergênicos/dieta: a loja não informou (não afirme nada; use ask_store se perguntarem).',
       );
-    for (const g of p.modifierGroups) {
+    const groupSearch = fold(input.group?.replace(/^\[|\]$/g, '') ?? '');
+    const optionSearch = fold(input.query ?? '');
+    const large = p.modifierGroups.reduce((n, g) => n + g.modifiers.length, 0) > 36;
+    for (const [groupIndex, g] of p.modifierGroups.entries()) {
+      const groupCode = `g${groupIndex + 1}`;
+      if (groupSearch && groupSearch !== groupCode && !fold(g.name).includes(groupSearch)) continue;
       const rule =
         g.pricingRule === 'average'
           ? ' · preço: média das escolhidas'
@@ -110,9 +132,21 @@ export const getProductTool = defineTool<{ product: string }, Sql>({
             ? ' · preço: a mais cara'
             : '';
       out.push(
-        `Grupo "${g.name}"${g.required ? ' (obrigatório)' : ''}: escolher ${g.minSelect}–${g.maxSelect}${rule}`,
+        `Grupo [${groupCode}] "${g.name}"${g.required ? ' (obrigatório)' : ''}: escolher ${g.minSelect}–${g.maxSelect}${rule} · ${g.modifiers.length} opções`,
       );
-      for (const m of g.modifiers) {
+      if (large && !groupSearch && !optionSearch) continue;
+      const matches = optionSearch
+        ? g.modifiers.filter((m) => fold(`${m.name} ${m.description ?? ''}`).includes(optionSearch))
+        : g.modifiers;
+      const offset = ((input.page ?? 1) - 1) * OPTION_LIST_PAGE;
+      const page =
+        large || groupSearch || optionSearch
+          ? matches.slice(offset, offset + OPTION_LIST_PAGE)
+          : matches;
+      if (!page.length) out.push('  Nenhuma opção nessa busca ou página.');
+      if (matches.length > offset + page.length)
+        out.push(`  Mais opções em page=${(input.page ?? 1) + 1} para ${groupCode}.`);
+      for (const m of page) {
         const a = ctx.alias('modifier', m.id);
         ctx.figure(`${a}.price`, {
           value: m.priceDeltaCents,
@@ -124,6 +158,8 @@ export const getProductTool = defineTool<{ product: string }, Sql>({
         );
       }
     }
+    if (large && !groupSearch && !optionSearch)
+      out.push('Informe group ou query para consultar as opções.');
     for (const slot of p.comboSlots) {
       const sa = ctx.alias('slot', slot.id);
       out.push(

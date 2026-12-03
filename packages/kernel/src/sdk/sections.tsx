@@ -286,10 +286,12 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
   const go = useNavigateTo();
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   // units of picked options with maxQty > 1 (absent = 1)
+  const [previewOption, setPreviewOption] = useState<string | null>(null);
   const [modQty, setModQty] = useState<Record<string, number>>({});
   const [combo, setCombo] = useState<ComboSelection[]>([]);
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState('');
+  const [customText, setCustomText] = useState<Record<string, string>>({});
   const [cartError, setCartError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
   const currency = store?.currency ?? 'BRL';
@@ -305,8 +307,32 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
   // the cart took stock since the stepper was set: never offer more than is left
   useEffect(() => setQty((q) => Math.min(q, maxQty)), [maxQty]);
 
-  const groups = useMemo(() => product?.modifierGroups ?? [], [product]);
-  const pickedIds = Object.values(selected).flat();
+  const allGroups = useMemo(() => product?.modifierGroups ?? [], [product]);
+  const conditions = product?.customization?.conditions ?? [];
+  const allows = (id: string, values: Set<string>) => {
+    const dependencies = conditions.filter((rule) => rule.optionId === id);
+    return !dependencies.length || dependencies.some((rule) => values.has(rule.requiresId));
+  };
+  const prune = (state: Record<string, string[]>) => {
+    const allowed = new Set(Object.values(state).flat());
+    let size = -1;
+    while (size !== allowed.size) {
+      size = allowed.size;
+      for (const id of allowed) if (!allows(id, allowed)) allowed.delete(id);
+    }
+    return Object.fromEntries(
+      Object.entries(state).map(([gid, ids]) => [gid, ids.filter((id) => allowed.has(id))]),
+    );
+  };
+  const pickedIds = Object.values(prune(selected)).flat();
+  const pickSet = new Set(pickedIds);
+  const groups = conditions.length
+    ? allGroups.flatMap((group) => {
+        const modifiers = group.modifiers.filter((option) => allows(option.id, pickSet));
+        return modifiers.length ? [{ ...group, modifiers }] : [];
+      })
+    : allGroups;
+  const textFields = product?.customization?.textFields ?? [];
   // units per picked option (a toggle is 1): Core counts a group's min/max in units
   const picks: Record<string, number> = Object.fromEntries(
     pickedIds.map((id) => [id, modQty[id] ?? 1]),
@@ -337,13 +363,17 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
   const comboMissing = slots
     .map((sl) => ({ slot: sl, left: slotMissing(sl, slotUnits(sl, combo)) }))
     .filter((m) => m.left > 0);
-  const complete = missing.length === 0 && comboMissing.length === 0;
+  const complete =
+    missing.length === 0 &&
+    comboMissing.length === 0 &&
+    textFields.every((field) => !field.required || customText[field.id]?.trim());
   // Core's price for this exact line (options, kit picks, qty) — asked only once it can be added
   const line = useLineQuote(
-    product && complete && product.status === 'active' ? product : null,
+    product && complete && product.status === 'active' && !product.pricePending ? product : null,
     {
       modifiers: Object.entries(picks).map(([id, n]) => ({ id, qty: n })),
       comboSelections: combo,
+      customText,
     },
     qty,
   );
@@ -398,6 +428,12 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
 
   const soldOut = product.status !== 'active';
   const shown = priceDisplay(product);
+  const optionPhoto =
+    previewOption && pickedIds.includes(previewOption)
+      ? groups.flatMap((group) => group.modifiers).find((option) => option.id === previewOption)
+          ?.imageUrl
+      : null;
+  const heroPhoto = optionPhoto || product.imageUrl;
   const Title = settings.product ? 'h2' : 'h1';
   const badges = dietaryBadges(product);
   // Kernel 1.21 — the product's own link: the share sheet, else the clipboard
@@ -436,19 +472,19 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
         <div className="v-pp-media" data-part="media" data-vt-dst={`product:${product.slug}`}>
           <BlockArea name="media" only={['media']} className="v-pp-media-custom" />
           <BlockArea name="media" only={['badge']} className="v-pp-media-badges" />
-          {customMedia ? null : (product.gallery?.length ?? 0) > 1 ? (
+          {customMedia ? null : !optionPhoto && (product.gallery?.length ?? 0) > 1 ? (
             <Slot
               name="catalog.Gallery"
               images={product.gallery!.map((g) => ({ url: g.url, alt: g.alt }))}
               productName={product.name}
               figureVariant={product.figureVariant}
             />
-          ) : product.imageUrl ? (
+          ) : heroPhoto ? (
             <img
-              src={product.imageUrl}
-              {...(mediaSrcSet(product.imageUrl)
+              src={heroPhoto}
+              {...(mediaSrcSet(heroPhoto)
                 ? {
-                    srcSet: mediaSrcSet(product.imageUrl),
+                    srcSet: mediaSrcSet(heroPhoto),
                     sizes: '(max-width: 719px) 100vw, 560px',
                   }
                 : {})}
@@ -481,7 +517,7 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
                 a partir de{' '}
               </span>
             ) : null}
-            {money(shown.cents)}
+            {shown.form === 'pending' ? 'Preço sob consulta' : money(shown.cents)}
           </p>
           {shown.promoLabel ? (
             <p className="v-pp-promo" data-part="promo">
@@ -531,6 +567,13 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
               quantities={pickedQty}
               onChange={(gid, ids) => {
                 setCartError(null);
+                const group = groups.find((entry) => entry.id === gid);
+                const choice = ids.find(
+                  (id) =>
+                    !selected[gid]?.includes(id) &&
+                    group?.modifiers.some((option) => option.id === id && option.imageUrl),
+                );
+                if (choice) setPreviewOption(choice);
                 // an option the picker dropped forgets its units
                 const gone = (selected[gid] ?? []).filter((id) => !ids.includes(id));
                 if (gone.length)
@@ -539,16 +582,18 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
                     for (const id of gone) delete rest[id];
                     return rest;
                   });
-                setSelected((prev) => ({ ...prev, [gid]: ids }));
+                setSelected((prev) => prune({ ...prev, [gid]: ids }));
               }}
               onQtyChange={(gid, mid, n) => {
                 const g = groups.find((x) => x.id === gid);
                 if (!g || !g.modifiers.some((x) => x.id === mid)) return;
                 const next = Math.max(0, Math.min(modifierMax(g, mid, picks), Math.floor(n)));
+                if (next > 0 && g.modifiers.some((option) => option.id === mid && option.imageUrl))
+                  setPreviewOption(mid);
                 setCartError(null);
                 setSelected((prev) => {
                   const ids = (prev[gid] ?? []).filter((id) => id !== mid);
-                  return { ...prev, [gid]: next > 0 ? [...ids, mid] : ids };
+                  return prune({ ...prev, [gid]: next > 0 ? [...ids, mid] : ids });
                 });
                 setModQty((prev) => {
                   const rest = { ...prev };
@@ -571,7 +616,27 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
               }}
             />
           ) : null}
-          {settings.showNote && !soldOut ? (
+          {textFields.map((field) => (
+            <div className="v-field v-pp-note" key={field.id}>
+              <label className="v-label" htmlFor={`custom-${field.id}`}>
+                {field.label}{' '}
+                {field.required ? <span className="v-muted">(obrigatório)</span> : null}
+              </label>
+              <input
+                id={`custom-${field.id}`}
+                className="v-input"
+                type="text"
+                maxLength={field.maxLength}
+                aria-required={field.required}
+                value={customText[field.id] ?? ''}
+                onChange={(e) => setCustomText((prev) => ({ ...prev, [field.id]: e.target.value }))}
+              />
+              {field.centsPerLetter > 0 && (
+                <span className="v-muted">{money(field.centsPerLetter)} por letra</span>
+              )}
+            </div>
+          ))}
+          {settings.showNote && !soldOut && !product.pricePending ? (
             <div className="v-field v-pp-note" data-part="note">
               <label className="v-label" htmlFor={`pp-note-${product.id}`}>
                 Alguma observação? <span className="v-muted">(opcional)</span>
@@ -582,7 +647,7 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
                 className="v-input v-textarea"
                 rows={2}
                 maxLength={ITEM_NOTE_MAX}
-                placeholder="Ex.: sem cebola, ponto da carne"
+                placeholder="Detalhes para a loja"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
@@ -599,7 +664,7 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
             <p className="v-alert" role="status" data-part="sold-out">
               {settings.soldOutText}
             </p>
-          ) : (
+          ) : product.pricePending ? null : (
             <div className="v-pp-buy" data-part="buy">
               <span className="v-qty" role="group" aria-label="Quantidade">
                 <button
@@ -633,11 +698,13 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
                 {...(Object.keys(pickedQty).length ? { modifierQty: pickedQty } : {})}
                 {...(slots.length ? { comboSelections: combo } : {})}
                 {...(settings.showNote && note.trim() ? { note } : {})}
+                {...(textFields.length ? { customText } : {})}
                 asChild
                 onAdded={() => {
                   setAdded(true);
                   // the next one starts plain: a note belongs to the line just added
                   setNote('');
+                  setCustomText({});
                   // the full sacola, as before 1.11: a sheet would sit over the page's own triggers
                   if (settings.afterAdd === 'cart') go(resolvePaths(config).cart);
                 }}

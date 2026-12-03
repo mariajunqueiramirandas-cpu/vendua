@@ -21,6 +21,7 @@ export const ACTION_KINDS = [
   'store.special_day',
   'product.update',
   'products.price',
+  'products.link_options',
   'coupon.create',
   'coupon.update',
   'site.build',
@@ -504,6 +505,38 @@ const prices: KindDef<PriceInput, PriceSnap> = {
     b.map((p) => [p.id, p.priceCents] as const).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)),
 };
 
+type LinkOptionsInput = { groupId: string; productIds: string[] };
+type LinkOptionsSnap = { name: string; revision: string | null; linked: string[] };
+const linkOptions: KindDef<LinkOptionsInput, LinkOptionsSnap> = {
+  route: 'products.bulk',
+  money: () => false,
+  replay: async (_tx, _t, input) => ({
+    body: { action: 'link_options', groupId: input.groupId, ids: input.productIds },
+  }),
+  snapshot: async (tx, tenantId, input) => {
+    const [row] = await tx<LinkOptionsSnap[]>`
+      select g.name, g.shared_revision as revision,
+        array(select member.product_id from modifier_groups member
+          where member.tenant_id = g.tenant_id and member.shared_key = g.shared_key
+            and member.product_id = any(${input.productIds}::uuid[]) order by member.product_id) as linked
+      from modifier_groups g where g.tenant_id = ${tenantId} and g.id = ${input.groupId}
+    `;
+    if (!row) throw gone('option group');
+    return row;
+  },
+  title: (_input, before) => `Vincular “${before.name}”`,
+  lines: (before, after) => [
+    {
+      label: 'Produtos vinculados nesta seleção',
+      from: String(before.linked.length),
+      to: String(after.linked.length),
+    },
+  ],
+  done: (after) => `Grupo “${after.name}” vinculado`,
+  link: () => '/cardapio',
+  basis: (before) => before,
+};
+
 const couponCreate: KindDef<CouponInput, null> = {
   route: 'coupon.create',
   money: () => true,
@@ -676,6 +709,7 @@ const KINDS: Record<ActionKind, KindDef<never, unknown>> = {
   'store.special_day': specialDay as KindDef<never, unknown>,
   'product.update': product as KindDef<never, unknown>,
   'products.price': prices as KindDef<never, unknown>,
+  'products.link_options': linkOptions as KindDef<never, unknown>,
   'coupon.create': couponCreate as KindDef<never, unknown>,
   'coupon.update': couponUpdate as KindDef<never, unknown>,
   'site.build': siteBuild as KindDef<never, unknown>,
@@ -775,6 +809,10 @@ function targetsOf(kind: ActionKind, input: unknown): string[] {
       return [`day:${String(i.date)}`];
     case 'product.update':
       return fields('productId').map((f) => `product:${String(i.productId)}:${f}`);
+    case 'products.link_options':
+      return ((i.productIds as string[] | undefined) ?? []).map(
+        (id) => `product:${id}:group:${String(i.groupId)}`,
+      );
     case 'products.price':
       return ((i.productIds as string[] | undefined) ?? []).map((id) => `product:${id}:priceCents`);
     case 'coupon.create':

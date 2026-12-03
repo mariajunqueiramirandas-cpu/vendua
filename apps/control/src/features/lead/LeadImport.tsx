@@ -21,15 +21,16 @@ const SECTIONS: [ImportSection, string, string][] = [
 ];
 
 const READ_ERROR: Record<string, string> = {
-  NOT_FOUND: 'a loja não existe nesse link',
+  NOT_FOUND: 'não encontramos produtos nesse catálogo',
   BLOCKED: 'a plataforma bloqueou a leitura agora — tente mais tarde',
-  UNREADABLE: 'a loja abriu mas o cardápio veio num formato que não entendemos',
-  TOO_LARGE: 'cardápio grande demais (mais de 1000 produtos)',
+  UNREADABLE: 'não foi possível ler o catálogo',
+  TOO_LARGE: 'o catálogo excede o limite de leitura',
   TIMEOUT: 'a plataforma demorou demais para responder',
 };
 
 /** Staff words for the commonest notes; the rest show their code. */
 const NOTE: Record<string, string> = {
+  price_pending: 'preço sob consulta',
   hidden_items: 'categoria vazia (itens ocultos na plataforma)',
   loyalty: 'programa de pontos',
   referral: 'indicação',
@@ -70,48 +71,24 @@ const NOTE: Record<string, string> = {
   never_available: 'produto nunca à venda',
 };
 
-/** The store links Core reads today (its `ADAPTERS`); a lead's site on one of them prefills. */
-const READABLE: [name: string, host: RegExp][] = [
-  ['instadelivery', /(^|\.)instadelivery\.com\.br$/i],
-  ['cardápio web', /(^|\.)cardapioweb\.com$/i],
-  ['olaclick', /\.ola\.click$/i],
-  ['takeat', /^pedido\.takeat\.app$/i],
-  ['delivery direto', /(^|\.)deliverydireto\.com\.br$/i],
-  [
-    'saipos',
-    /^(?!(www|app|api|conta|meajuda|delivery-api|static|blog)\.)[a-z0-9-]+\.saipos\.com$/i,
-  ],
-  [
-    'goomer',
-    /^(?!(api|api-go|mobile|static|ssr-api|blog|app|admin|painel|ajuda|help|status)\.)([a-z0-9-]+\.)?goomer\.app$/i,
-  ],
-];
-const readable = (site: string | null | undefined) => {
-  try {
-    const host = new URL(/^https?:\/\//i.test(site ?? '') ? site! : `https://${site}`).hostname;
-    return READABLE.some(([, re]) => re.test(host));
-  } catch {
-    return false;
-  }
-};
-const READABLE_NAMES = READABLE.map(([n]) => n).join(', ');
-
 export function LeadImport({
   lead,
   slug,
+  demo = false,
   open,
   onClose,
 }: {
   lead: Lead;
   slug: string;
+  demo?: boolean;
   open: boolean;
   onClose: () => void;
 }) {
   const qc = useQueryClient();
   const [id, setId] = useState<string | null>(null);
-  const [url, setUrl] = useState(() =>
-    lead.website && readable(lead.website) ? lead.website : '',
-  );
+  const [source, setSource] = useState<'url' | 'pdf'>('url');
+  const [pdf, setPdf] = useState<File | null>(null);
+  const [url, setUrl] = useState(lead.website ?? '');
   const [sections, setSections] = useState<Set<ImportSection>>(
     () => new Set(['profile', 'hours', 'delivery']),
   );
@@ -145,7 +122,10 @@ export function LeadImport({
   });
 
   const start = useMutation({
-    mutationFn: () => api.startStoreImport(slug, url.trim()),
+    mutationFn: () => {
+      if (source === 'pdf' && !pdf) throw new Error('Escolha um PDF.');
+      return api.startStoreImport(slug, source === 'pdf' ? pdf! : url.trim());
+    },
     onSuccess: (r) => setId(r.id),
     onError: (e) => {
       if (e instanceof ApiError && e.code === 'IMPORT_IN_PROGRESS' && e.details?.id) {
@@ -158,7 +138,7 @@ export function LeadImport({
         e instanceof ApiError && e.code === 'IMPORT_UNSUPPORTED'
           ? platform
             ? `ainda não lemos ${platform}`
-            : `link não reconhecido — por enquanto: ${READABLE_NAMES}`
+            : 'link não reconhecido'
           : e instanceof ApiError && e.code === 'IMPORT_BLOCKED'
             ? `${platform} bloqueia leitura externa`
             : errorMessage(e),
@@ -209,13 +189,16 @@ export function LeadImport({
     ) : !id || d?.status === 'failed' || d?.status === 'expired' ? (
       <Button
         className="ml-auto"
-        disabled={url.trim().length < 4 || start.isPending}
+        disabled={
+          (source === 'pdf' ? !pdf || pdf.size > 10 * 1024 * 1024 : url.trim().length < 4) ||
+          start.isPending
+        }
         onClick={() => {
           reset();
           start.mutate();
         }}
       >
-        {start.isPending ? 'enviando…' : 'ler cardápio'}
+        {start.isPending ? 'enviando…' : 'ler catálogo'}
       </Button>
     ) : null;
 
@@ -223,29 +206,55 @@ export function LeadImport({
     <ResponsiveSheet
       open={open}
       onOpenChange={(v) => !v && onClose()}
-      title="importar cardápio"
-      description="traz produtos, fotos e configurações da loja antiga para a loja da venduá"
+      title="Importar catálogo"
+      description="Confira os produtos e as opções encontrados antes de montar a vitrine."
       width="max-w-lg"
       footer={footer}
     >
       <div className="flex flex-col gap-3 text-sm">
         {!id || d?.status === 'failed' || d?.status === 'expired' ? (
           <>
-            <Field
-              label="link da loja antiga"
-              htmlFor="lead-import-url"
-              hint={`por enquanto: ${READABLE_NAMES}`}
-            >
-              <Input
-                id="lead-import-url"
-                inputMode="url"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder="link da loja no app antigo"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-            </Field>
+            <Segmented
+              value={source}
+              onChange={setSource}
+              options={[
+                ['url', 'Link'],
+                ['pdf', 'PDF'],
+              ]}
+            />
+            {source === 'pdf' ? (
+              <Field
+                label="Catálogo em PDF"
+                htmlFor="lead-import-pdf"
+                hint="Até 10 MB. A leitura inclui as imagens das páginas."
+              >
+                <Input
+                  id="lead-import-pdf"
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  onChange={(e) => setPdf(e.target.files?.[0] ?? null)}
+                />
+                {pdf && pdf.size > 10 * 1024 * 1024 && (
+                  <p role="alert">O PDF pode ter até 10 MB.</p>
+                )}
+              </Field>
+            ) : (
+              <Field
+                label="Link do catálogo"
+                htmlFor="lead-import-url"
+                hint="Use uma página pública ou um link direto para o PDF."
+              >
+                <Input
+                  id="lead-import-url"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="https://"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                />
+              </Field>
+            )}
             {d?.status === 'failed' && (
               <p className="text-xs text-destructive">
                 não deu: {READ_ERROR[d.errorCode ?? ''] ?? 'erro ao ler'}
@@ -262,6 +271,7 @@ export function LeadImport({
         ) : d.status === 'ready' ? (
           <Ready
             d={d}
+            demo={demo}
             sections={sections}
             setSections={setSections}
             mode={mode}
@@ -279,6 +289,7 @@ export function LeadImport({
 
 function Ready({
   d,
+  demo,
   sections,
   setSections,
   mode,
@@ -287,6 +298,7 @@ function Ready({
   setAuthorized,
 }: {
   d: MenuImport;
+  demo: boolean;
   sections: Set<ImportSection>;
   setSections: (s: Set<ImportSection>) => void;
   mode: 'add' | 'replace';
@@ -295,8 +307,14 @@ function Ready({
   setAuthorized: (v: boolean) => void;
 }) {
   const c = d.counts!;
-  const notes = d.lost.map(
-    (l) => `${NOTE[l.code] ?? l.code.replace(/_/g, ' ')}${l.subject ? ` · ${l.subject}` : ''}`,
+  const notes = d.lost.map((l) =>
+    [
+      l.code === 'ai_review' ? null : (NOTE[l.code] ?? l.code.replace(/_/g, ' ')),
+      l.subject,
+      l.detail,
+    ]
+      .filter(Boolean)
+      .join(' · '),
   );
   return (
     <>
@@ -321,14 +339,64 @@ function Ready({
             <li key={cat.name} className="flex justify-between gap-2">
               <span className="truncate">{cat.name}</span>
               <span className="shrink-0 text-muted-foreground tnum">
-                {cat.products.length} · a partir de{' '}
-                {fmtMoney(Math.min(...cat.products.map((p) => p.priceCents)))}
+                {cat.products.length} produtos
               </span>
             </li>
           ))}
         </ul>
       </div>
 
+      <div className="space-y-2">
+        {d.preview?.categories.flatMap((cat) =>
+          cat.products.map((product, index) => (
+            <details key={`${cat.name}:${index}`} className="rounded-lg border px-3 py-2">
+              <summary className="cursor-pointer font-medium">
+                {product.name} ·{' '}
+                {product.pricePending ? 'Preço sob consulta' : fmtMoney(product.priceCents)}
+              </summary>
+              {product.optionGroups.map((group, i) => (
+                <details key={i} className="mt-2 pl-3 text-xs">
+                  <summary className="cursor-pointer">
+                    {group.name} · {group.options} opções{group.shared ? ' · compartilhado' : ''}
+                  </summary>
+                  {group.choices && (
+                    <ul className="mt-1 list-disc pl-4">
+                      {group.choices.map((choice, j) => (
+                        <li key={j}>
+                          {choice.name}
+                          {choice.priceDeltaCents ? ` · ${fmtMoney(choice.priceDeltaCents)}` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </details>
+              ))}
+            </details>
+          )),
+        )}
+      </div>
+
+      {d.preview?.store &&
+        (d.preview.store.brandColor || d.preview.store.logoPreview || d.preview.store.logoUrl) && (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
+            {(d.preview.store.logoPreview || d.preview.store.logoUrl) && (
+              <img
+                className="size-12 rounded object-contain"
+                alt="Logo encontrado no catálogo"
+                src={d.preview.store.logoPreview || d.preview.store.logoUrl}
+              />
+            )}
+            {d.preview.store.brandColor && (
+              <div className="flex items-center gap-2 text-xs">
+                <span
+                  className="size-5 rounded-full border"
+                  style={{ backgroundColor: d.preview.store.brandColor }}
+                />
+                Cor da vitrine {d.preview.store.brandColor}
+              </div>
+            )}
+          </div>
+        )}
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-xs font-medium text-muted-foreground">também trazer</legend>
         {SECTIONS.map(([k, label, hint]) => (
@@ -385,7 +453,11 @@ function Ready({
           checked={authorized}
           onCheckedChange={(v) => setAuthorized(v === true)}
         />
-        <span>o lojista é dono dessa loja e pediu a importação</span>
+        <span>
+          {demo
+            ? 'Confirmei que o catálogo pode ser usado na demonstração.'
+            : 'O lojista autorizou a importação deste catálogo.'}
+        </span>
       </label>
     </>
   );
@@ -409,9 +481,7 @@ function Applied({ d }: { d: MenuImport }) {
           {d.images.failed ? ` · ${d.images.failed} não vieram` : ''}
         </p>
       )}
-      <p className="text-xs text-muted-foreground">
-        o lojista confere os produtos ocultos e cadastra o pix no painel.
-      </p>
+      <p className="text-xs text-muted-foreground">Você já pode abrir a vitrine pelo CRM.</p>
     </div>
   );
 }

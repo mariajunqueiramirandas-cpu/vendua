@@ -5,7 +5,7 @@ import { formatCents } from './format.ts';
 
 export interface PriceDisplay {
   /** plain = the price; from = "a partir de" (options set it); promo = "de … por …" */
-  form: 'plain' | 'from' | 'promo';
+  form: 'plain' | 'from' | 'promo' | 'pending';
   /** the price to show */
   cents: number;
   /** the struck "de" price (promo only — never beside a from-price) */
@@ -15,9 +15,12 @@ export interface PriceDisplay {
 }
 
 export type PriceInput = Pick<CatalogProduct, 'basePriceCents'> &
-  Partial<Pick<CatalogProduct, 'compareAtPriceCents' | 'fromPriceCents' | 'promoLabel'>>;
+  Partial<
+    Pick<CatalogProduct, 'compareAtPriceCents' | 'fromPriceCents' | 'promoLabel' | 'pricePending'>
+  >;
 
 export function priceDisplay(p: PriceInput): PriceDisplay {
+  if (p.pricePending) return { form: 'pending', cents: 0, struckCents: null, promoLabel: null };
   const promoLabel = p.promoLabel ?? null;
   if (p.fromPriceCents != null && p.fromPriceCents > p.basePriceCents)
     return { form: 'from', cents: p.fromPriceCents, struckCents: null, promoLabel };
@@ -33,6 +36,7 @@ export function priceDisplay(p: PriceInput): PriceDisplay {
 
 /** The price read aloud: `a partir de R$ 22,90` / `de R$ 24,00 por R$ 18,00` / `R$ 18,00`. */
 export function priceWords(d: PriceDisplay, currency = 'BRL'): string {
+  if (d.form === 'pending') return 'Preço sob consulta';
   if (d.form === 'from') return `a partir de ${formatCents(d.cents, currency)}`;
   if (d.form === 'promo' && d.struckCents != null)
     return `de ${formatCents(d.struckCents, currency)} por ${formatCents(d.cents, currency)}`;

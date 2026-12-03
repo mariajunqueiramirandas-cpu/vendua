@@ -338,6 +338,15 @@ img {
   background: var(--v-color-surface, #fffdf8);
 }
 
+.hero[data-neutral] .hero-logo {
+  background: var(--v-color-accent, #123c32);
+  color: var(--v-color-on-accent, #fffdf8);
+}
+
+.hero[data-neutral] .hero-logo img {
+  object-fit: contain;
+}
+
 /* the name set like the sign over the door */
 .hero-name {
   margin: 16px 0 0;

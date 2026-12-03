@@ -5,7 +5,10 @@ import type { Sql } from '../../platform/db.ts';
 import { HttpError, bodyJson, uuidParam } from '../../platform/http.ts';
 import { oneOf, roleAtLeast, type AdminDeps, type Merchant } from '../../admin/context.ts';
 import { handlers } from '../../admin/handlers.ts';
+import { sniffImage } from '../../admin/media.ts';
 import { emitAdminTx } from '../../admin/live.ts';
+import { isPdf } from './ai-catalog.ts';
+import { catalogUrl } from './public-source.ts';
 import { recognise } from './adapters/index.ts';
 import { applyImport, type ApplyOptions, type ApplyResult } from './apply.ts';
 import { SECTIONS, type ImportCounts, type Lost, type MenuImportV1, type Section } from './doc.ts';
@@ -42,8 +45,14 @@ function maskKey(key: string) {
 /** The preview: what the merchant confirms. Source thumbnails are the platform's CDN links. */
 function preview(doc: MenuImportV1, seePix: boolean) {
   const p = doc.payments;
+  const { logoRef, ...store } = doc.store;
+  const asset = logoRef ? doc.embeddedAssets?.[logoRef] : undefined;
+  const mime = asset ? sniffImage(Buffer.from(asset, 'base64')) : null;
   return {
-    store: doc.store,
+    store: {
+      ...store,
+      ...(mime && asset ? { logoPreview: `data:${mime};base64,${asset}` } : {}),
+    },
     hours: doc.hours ?? [],
     operations: doc.operations ?? {},
     zones: (doc.zones ?? []).map((z) => ({
@@ -78,17 +87,27 @@ function preview(doc: MenuImportV1, seePix: boolean) {
         name: pr.name,
         description: pr.description ?? null,
         priceCents: pr.priceCents,
+        pricePending: !!pr.pricePending,
         compareAtPriceCents: pr.compareAtPriceCents ?? null,
         status: pr.status,
         stockQuantity: pr.stockQuantity ?? null,
         tags: pr.tags,
         image: pr.images[0] ?? null,
-        photos: pr.images.length,
+        photos: pr.images.length + (pr.photoRefs?.length ?? 0),
         optionGroups: pr.optionGroups.map((g) => ({
           name: g.name,
           min: g.min,
           max: g.max,
           options: g.options.length,
+          shared: !!g.sharedRef,
+          ...(doc.source.platform === 'pdf' || doc.source.platform === 'web'
+            ? {
+                choices: g.options.map((o) => ({
+                  name: o.name,
+                  priceDeltaCents: o.priceDeltaCents,
+                })),
+              }
+            : {}),
         })),
         scheduled: !!pr.availability,
       })),
@@ -166,53 +185,66 @@ export async function startImportTx(
   tenantId: string,
   createdBy: string | null,
   body: Record<string, unknown>,
+  allowAi = false,
+  pdf?: { bytes: Buffer; filename: string },
 ): Promise<{ id: string; platform: string | null }> {
-  if (typeof body.url !== 'string' || !body.url.trim() || body.url.length > 500)
-    throw new HttpError(422, 'BAD_REQUEST', 'paste the link to your store', { field: 'url' });
-  const r = recognise(body.url);
-  if (r.kind === 'invalid')
-    throw new HttpError(422, 'BAD_REQUEST', 'that does not look like a link', { field: 'url' });
-  if (r.kind === 'blocked')
-    throw new HttpError(422, 'IMPORT_BLOCKED', 'this platform does not let us read its menus', {
-      platform: r.platform,
-    });
-  if (r.kind === 'unsupported')
-    throw new HttpError(422, 'IMPORT_UNSUPPORTED', 'we cannot read menus from this link yet', {
-      platform: r.platform,
-    });
-  // one in flight per store, a handful an hour
+  let source: { platform: string | null; url: string; ref: string };
+  if (pdf && allowAi) {
+    if (!isPdf(pdf.bytes)) throw new HttpError(422, 'BAD_REQUEST', 'Envie um PDF válido.');
+    source = { platform: 'pdf', url: pdf.filename, ref: 'upload' };
+  } else {
+    if (typeof body.url !== 'string' || !body.url.trim() || body.url.length > 500)
+      throw new HttpError(422, 'BAD_REQUEST', 'paste the link to your store', { field: 'url' });
+    const r = recognise(body.url);
+    const web = allowAi ? catalogUrl(body.url.trim()) : null;
+    if (r.kind === 'ok') {
+      source = { platform: r.adapter.platform, url: r.url.href.slice(0, 500), ref: r.ref };
+    } else if (r.kind === 'custom') {
+      source = {
+        platform: web?.pathname.toLowerCase().endsWith('.pdf') ? 'web' : null,
+        url: r.url.href.slice(0, 500),
+        ref: r.host,
+      };
+    } else if (web) {
+      source = { platform: 'web', url: web.href, ref: web.hostname };
+    } else if (r.kind === 'blocked' || r.kind === 'unsupported') {
+      throw new HttpError(
+        422,
+        r.kind === 'blocked' ? 'IMPORT_BLOCKED' : 'IMPORT_UNSUPPORTED',
+        'we cannot read menus from this link yet',
+        { platform: r.platform },
+      );
+    } else {
+      throw new HttpError(422, 'BAD_REQUEST', 'that does not look like a link', { field: 'url' });
+    }
+  }
   await tx`select pg_advisory_xact_lock(hashtext(${`menu-import:${tenantId}`}))`;
-  const reading = (
+  const active = (
     await tx<{ id: string }[]>`
-      select id from menu_imports where tenant_id = ${tenantId} and status = 'reading' limit 1
+      select id from menu_imports where tenant_id = ${tenantId} and status in ('reading', 'applying')
+      order by created_at desc limit 1
     `
   )[0];
-  if (reading)
-    throw new HttpError(409, 'IMPORT_IN_PROGRESS', 'an import is already being read', {
-      id: reading.id,
+  if (active)
+    throw new HttpError(409, 'IMPORT_IN_PROGRESS', 'another import is still running', {
+      id: active.id,
     });
-  const recent = (
-    await tx<{ n: number }[]>`
-      select count(*)::int as n from menu_imports
-      where tenant_id = ${tenantId} and created_at > now() - interval '1 hour'
-    `
-  )[0]!.n;
-  if (recent >= PER_HOUR)
+  const [{ n }] = await tx<[{ n: number }]>`
+    select count(*)::int as n from menu_imports
+    where tenant_id = ${tenantId} and created_at > now() - interval '1 hour'
+  `;
+  if (n >= PER_HOUR)
     throw new HttpError(429, 'IMPORT_RATE_LIMITED', 'too many imports in the last hour');
-  // a custom domain is read as a host; the job places it on a platform first
-  const platform = r.kind === 'ok' ? r.adapter.platform : null;
-  const row = (
-    await tx<{ id: string }[]>`
-      insert into menu_imports (tenant_id, created_by, platform, source_url, source_ref)
-      values (${tenantId}, ${createdBy}, ${platform}, ${r.url.href.slice(0, 500)},
-        ${r.kind === 'ok' ? r.ref : r.host})
-      returning id
-    `
-  )[0]!;
+
+  const [row] = await tx<[{ id: string }]>`
+    insert into menu_imports (tenant_id, created_by, platform, source_url, source_ref, allow_ai, source_pdf)
+    values (${tenantId}, ${createdBy}, ${source.platform}, ${source.url}, ${source.ref}, ${allowAi}, ${pdf?.bytes ?? null})
+    returning id
+  `;
   await emitAdminTx(tx, tenantId, 'import', row.id);
   // the job starts it once this commits; the tick picks it up regardless
   setTimeout(kickImports, 50);
-  return { id: row.id, platform };
+  return { id: row.id, platform: source.platform };
 }
 
 /** The apply body: mode + sections. Pagamentos only for whoever may change payments. */
@@ -260,13 +292,14 @@ export async function applyImportTx(
   const result = await applyImport(tx, tenantId, actor, id, row.doc, opts);
   // another preview of the old store would apply the same menu twice
   await tx`
-    update menu_imports set status = 'expired', doc = null
+    update menu_imports set status = 'expired', doc = null, source_pdf = null
     where tenant_id = ${tenantId} and status = 'ready' and id <> ${id}
   `;
   const done = (
     await tx<ImportRow[]>`
       update menu_imports set status = 'applied', mode = ${opts.mode}, sections = ${tx.json(opts.sections)},
         result = ${tx.json(result as never)}, images_total = ${result.images}, images_done = 0,
+        doc = case when ${result.images} = 0 then doc - 'embeddedAssets' else doc end,
         applied_at = now(), finished_at = ${result.images ? null : tx`now()`}
       where tenant_id = ${tenantId} and id = ${id}
       returning *
@@ -281,7 +314,7 @@ export async function applyImportTx(
 export async function discardImportTx(tx: Sql, tenantId: string, id: string, seePix: boolean) {
   const row = (
     await tx<ImportRow[]>`
-      update menu_imports set status = 'expired', doc = null, lease_until = null
+      update menu_imports set status = 'expired', doc = null, source_pdf = null, lease_until = null
       where tenant_id = ${tenantId} and id = ${id} and status in ('reading', 'ready', 'failed')
       returning *
     `

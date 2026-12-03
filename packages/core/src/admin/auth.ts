@@ -62,7 +62,7 @@ function detach(run: () => Promise<void>, msg: string) {
 export function validAdminPhone(v: unknown): string | null {
   if (typeof v !== 'string' || v.length > 40) return null;
   const p = normalizePhone(v);
-  return /^\d{10,11}$/.test(p) ? p : null;
+  return /^\d{10,11}$/.test(p) && p !== '00000000000' ? p : null;
 }
 
 /** pre-tenant rows (login codes) live behind this GUC, like the CRM's vendua.control */
@@ -589,6 +589,7 @@ type GateRow = {
   slug: string;
   tname: string;
   tstatus: string;
+  demo_account: boolean;
 };
 
 // A valid session row, remembered for a few seconds: the gate otherwise costs a whole DB
@@ -641,7 +642,7 @@ export function adminGate(
       found = await withTenant(sql, parsed.tenantId, async (tx) => {
         const rows = await tx<GateRow[]>`
           select s.secret_hash, s.expires_at, s.last_seen_at, u.id as user_id, u.name, u.phone, u.role,
-                 t.slug, t.name as tname, t.status as tstatus
+                 t.slug, t.name as tname, t.status as tstatus, u.demo_account
           from merchant_sessions s
             join merchant_users u on u.id = s.user_id
             join tenants t on t.id = s.tenant_id
@@ -651,7 +652,7 @@ export function adminGate(
         const row = rows[0];
         if (!row || !safeEq(row.secret_hash, sha256(parsed.secret))) return null;
         // sliding expiry, written at most hourly
-        if (Date.now() - new Date(row.last_seen_at).getTime() > 3_600_000) {
+        if (!row.demo_account && Date.now() - new Date(row.last_seen_at).getTime() > 3_600_000) {
           await tx`
             update merchant_sessions set last_seen_at = now(),
               expires_at = now() + make_interval(days => ${SESSION_DAYS})
@@ -661,12 +662,18 @@ export function adminGate(
         }
         return row;
       });
-      if (found) {
+      if (found && !found.demo_account) {
         if (gateCache.size >= GATE_MAX) gateCache.clear();
         gateCache.set(ck, { row: found, until: Date.now() + GATE_TTL_MS });
       } else gateCache.delete(ck);
     }
     if (!found) throw new HttpError(401, 'UNAUTHENTICATED', 'session expired — sign in again');
+    if (found.demo_account && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method))
+      throw new HttpError(
+        403,
+        'DEMO_READ_ONLY',
+        'O painel de demonstração está em modo de leitura.',
+      );
     if (found.tstatus !== 'active') throw new HttpError(423, 'TENANT_SUSPENDED', 'store suspended');
     const merchant: Merchant = {
       userId: found.user_id,

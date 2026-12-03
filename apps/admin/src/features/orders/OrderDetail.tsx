@@ -174,7 +174,10 @@ export function OrderDetail({
                 {i.modifiers.length ? (
                   <p className="t-body text-muted">
                     {i.modifiers
-                      .map((m) => ((m.qty ?? 1) > 1 ? `${m.qty}× ${m.name}` : m.name))
+                      .map(
+                        (m) =>
+                          `${m.groupName ? `${m.groupName}: ` : ''}${(m.qty ?? 1) > 1 ? `${m.qty}× ` : ''}${m.name}`,
+                      )
                       .join(' · ')}
                   </p>
                 ) : null}

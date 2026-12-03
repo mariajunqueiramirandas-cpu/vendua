@@ -6,6 +6,8 @@ import { withTenant, type Sql } from '../../platform/db.ts';
 import { log } from '../../platform/log.ts';
 import { emitAdminTx } from '../../admin/live.ts';
 import { controlTx } from '../control.ts';
+import type { CatalogReader } from './ai-catalog.ts';
+import { readPublicCatalog } from './public-source.ts';
 import { ADAPTERS, adapterFor } from './adapters/index.ts';
 import { TooLarge, validateDoc } from './doc.ts';
 import { PLACE_MS, placeHost, type Dns, type Fingerprint } from './custom-domain.ts';
@@ -18,6 +20,7 @@ const TICK_MS = 3_000;
 // a read must end before its lease does, or a second worker reclaims the row mid-read; a
 // custom domain is placed first
 const READ_LEASE = `${(Math.max(LIMITS.importMs, ...ADAPTERS.map((a) => a.limits?.importMs ?? 0)) + PLACE_MS) / 1000 + 30} seconds`;
+const AI_READ_LEASE = '8 minutes';
 const IMAGE_LEASE = '2 minutes';
 const READ_ATTEMPTS = 3;
 const PER_PLATFORM = 2;
@@ -32,6 +35,7 @@ export interface ImportJobDeps {
   /** tests fake the custom-domain DNS and the GET to the merchant's host */
   dns?: Partial<Dns>;
   fingerprint?: Fingerprint;
+  catalog?: CatalogReader;
 }
 
 interface Claimed {
@@ -42,13 +46,16 @@ interface Claimed {
   source_url: string;
   source_ref: string;
   attempts: number;
+  allow_ai?: boolean;
 }
 
 /** One `reading` row, leased; at most PER_PLATFORM leases per platform at a time. */
 async function claimRead(sql: Sql): Promise<Claimed | null> {
   return controlTx(sql, async (tx) => {
     const rows = await tx<Claimed[]>`
-      update menu_imports set lease_until = now() + ${READ_LEASE}::interval, attempts = attempts + 1
+      update menu_imports set lease_until = now() + case when allow_ai and (platform is null or platform in ('pdf', 'web'))
+        then ${AI_READ_LEASE}::interval else ${READ_LEASE}::interval end,
+        attempts = attempts + 1
       where id = (
         select m.id from menu_imports m
         where m.status = 'reading' and (m.lease_until is null or m.lease_until < now())
@@ -61,7 +68,7 @@ async function claimRead(sql: Sql): Promise<Claimed | null> {
         limit 1
         for update skip locked
       )
-      returning id, tenant_id, platform, source_url, source_ref, attempts
+      returning id, tenant_id, platform, source_url, source_ref, attempts, allow_ai
     `;
     return rows[0] ?? null;
   });
@@ -70,8 +77,8 @@ async function claimRead(sql: Sql): Promise<Claimed | null> {
 async function fail(sql: Sql, row: Claimed, code: FailCode) {
   await withTenant(sql, row.tenant_id, async (tx) => {
     await tx`
-      update menu_imports set status = 'failed', error_code = ${code}, lease_until = null, read_at = now()
-      where id = ${row.id} and tenant_id = ${row.tenant_id} and status = 'reading'
+      update menu_imports set status = 'failed', error_code = ${code}, lease_until = null, read_at = now(), source_pdf = null
+      where id = ${row.id} and tenant_id = ${row.tenant_id} and status = 'reading' and attempts = ${row.attempts}
     `;
     await emitAdminTx(tx, row.tenant_id, 'import', row.id);
   });
@@ -129,31 +136,58 @@ export async function readImport(d: ImportJobDeps, claimed: Claimed): Promise<vo
   const started = Date.now();
   try {
     if (!row.platform) {
-      const placed = await place(d, row);
-      if (!placed) return;
-      row = placed;
+      try {
+        const placed = await place(d, row);
+        if (!placed) return;
+        row = placed;
+      } catch (err) {
+        if (!row.allow_ai || !(err instanceof ImportFailure) || err.code !== 'NOT_FOUND') throw err;
+        row = { ...row, platform: 'web' };
+      }
     }
-    const adapter = adapterFor(row.platform ?? '');
-    if (!adapter) return fail(d.sql, row, 'UNREADABLE');
-    const http = createImportHttp({
-      hosts: adapter.hosts.api,
-      ...(adapter.limits ? { limits: adapter.limits } : {}),
-      ...(d.fetch ? { fetch: d.fetch } : {}),
-    });
-    const raw = await adapter.read(row.source_ref, http);
-    const { doc, counts } = validateDoc(
-      adapter.map(raw, {
-        platform: adapter.platform,
-        url: row.source_url,
-        ref: row.source_ref,
-        readAt: new Date().toISOString(),
-      }),
-    );
+    const source = {
+      url: row.source_url,
+      ref: row.source_ref,
+      readAt: new Date().toISOString(),
+    };
+    let requests = 0;
+    const document = async () => {
+      if (row.platform === 'pdf' || row.platform === 'web') {
+        if (!d.catalog) throw new ImportFailure('UNREADABLE', 'catalog AI is not configured');
+        if (row.platform === 'pdf') {
+          const [file] = await withTenant(
+            d.sql,
+            row.tenant_id,
+            (tx) =>
+              tx<{ source_pdf: Buffer | null }[]>`
+              select source_pdf from menu_imports where id = ${row.id} and tenant_id = ${row.tenant_id}
+            `,
+          );
+          if (!file?.source_pdf) throw new ImportFailure('UNREADABLE', 'PDF upload is missing');
+          return d.catalog.pdf(file.source_pdf, { ...source, platform: 'pdf' }, row.tenant_id);
+        }
+        const page = await readPublicCatalog(row.source_url);
+        return 'pdf' in page
+          ? d.catalog.pdf(page.pdf, { ...source, platform: 'web' }, row.tenant_id)
+          : d.catalog.text(page.text, { ...source, platform: 'web' }, row.tenant_id);
+      }
+      const adapter = adapterFor(row.platform ?? '');
+      if (!adapter) throw new ImportFailure('UNREADABLE', 'platform has no adapter');
+      const http = createImportHttp({
+        hosts: adapter.hosts.api,
+        ...(adapter.limits ? { limits: adapter.limits } : {}),
+        ...(d.fetch ? { fetch: d.fetch } : {}),
+      });
+      const raw = await adapter.read(row.source_ref, http);
+      requests = http.used;
+      return adapter.map(raw, { ...source, platform: adapter.platform });
+    };
+    const { doc, counts } = validateDoc(await document());
     await withTenant(d.sql, row.tenant_id, async (tx) => {
       await tx`
         update menu_imports set status = 'ready', doc = ${tx.json(doc as never)}, counts = ${tx.json(counts as never)},
-          lease_until = null, read_at = now()
-        where id = ${row.id} and tenant_id = ${row.tenant_id} and status = 'reading'
+          platform = ${doc.source.platform}, source_pdf = null, lease_until = null, read_at = now()
+        where id = ${row.id} and tenant_id = ${row.tenant_id} and status = 'reading' and attempts = ${row.attempts}
       `;
       await emitAdminTx(tx, row.tenant_id, 'import', row.id);
     });
@@ -163,7 +197,7 @@ export async function readImport(d: ImportJobDeps, claimed: Claimed): Promise<vo
         platform: row.platform,
         ms: Date.now() - started,
         products: counts.products,
-        requests: http.used,
+        requests,
       },
       'menu read',
     );
@@ -210,7 +244,7 @@ export async function sweepImports(sql: Sql): Promise<void> {
       returning id, tenant_id
     `;
     const stuck = await tx<{ id: string; tenant_id: string }[]>`
-      update menu_imports set status = 'failed', error_code = 'TIMEOUT', lease_until = null
+      update menu_imports set status = 'failed', error_code = 'TIMEOUT', lease_until = null, source_pdf = null
       where status = 'reading' and attempts >= ${READ_ATTEMPTS} and lease_until < now()
       returning id, tenant_id
     `;
@@ -222,7 +256,7 @@ export async function sweepImports(sql: Sql): Promise<void> {
     const finished = await tx<{ id: string; tenant_id: string }[]>`
       update menu_imports m set
         images_done = (select count(*) from menu_import_images i where i.import_id = m.id and i.status <> 'pending'),
-        finished_at = now()
+        finished_at = now(), doc = doc - 'embeddedAssets'
       where m.status = 'applied' and m.finished_at is null and m.images_total > 0
         and not exists (select 1 from menu_import_images i where i.import_id = m.id and i.status = 'pending')
       returning id, tenant_id
