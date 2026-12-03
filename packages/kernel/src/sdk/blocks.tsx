@@ -68,6 +68,7 @@ export function StockCounter({ settings }: BlockProps<typeof S.stockCounter>) {
  *  Kernel 1.2: a sold-out product joins Core's restock waitlist and shows who else waits. */
 export function NotifyMe({ settings }: BlockProps<typeof S.notifyMe>) {
   const product = usePageProduct();
+  const { store } = useStore();
   const { status, label } = useStoreStatus();
   const inputId = useId();
   const [phone, setPhone] = useState('');
@@ -79,7 +80,7 @@ export function NotifyMe({ settings }: BlockProps<typeof S.notifyMe>) {
   useEffect(() => {
     setDone(false);
   }, [product?.id, subject]);
-  if (!subject) return null;
+  if (!subject || store?.demoMode || product?.pricePending) return null;
   if (done || waitlist.joined)
     return (
       <p className="v-note" role="status" data-part="done">

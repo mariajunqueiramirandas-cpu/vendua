@@ -179,6 +179,7 @@ function AddButton({ p, d, labels }: { p: CatalogProduct; d: DishState; labels: 
 
 // Core's price in the form the Kernel decides: "a partir de", "de … por …" or plain
 function DishPrice({ shown }: { shown: PriceDisplay }) {
+  if (shown.form === 'pending') return <span className="dish-price">Preço sob consulta</span>;
   if (shown.form === 'from')
     return (
       <span className="dish-price">

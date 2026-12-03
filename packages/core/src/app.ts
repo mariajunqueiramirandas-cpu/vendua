@@ -827,6 +827,7 @@ export function createApp({
       city: settings?.city ?? null,
       address: settings?.address ?? null,
       status: status.status,
+      ...(settings?.demo_mode ? { demoMode: true } : {}),
       ...(status.resumesAt ? { resumesAt: status.resumesAt } : {}),
       ...(status.closesAt ? { closesAt: status.closesAt } : {}),
       publicUrl,

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { createApp } from '../src/app.ts';
 import { parseCatalog } from '../src/modules/menu-import/ai-catalog.ts';
+import { refineRosary } from '../src/modules/menu-import/rosary.ts';
 import { runImages, runReads } from '../src/modules/menu-import/jobs.ts';
 import { migrate } from '../src/platform/db.ts';
 
@@ -54,6 +55,34 @@ test('structured catalog creates base variants with local colors and shared comp
   expect(resin?.optionGroups[0]?.options[0]?.name).toBe('Vermelho');
   expect(wood?.optionGroups[1]?.sharedRef).toBe('santos');
   expect(resin?.optionGroups[1]).toEqual(wood?.optionGroups[1]);
+});
+
+test('rosary catalogs retain crucifix choices when the photos have no labels', () => {
+  const input = structuredClone(synthetic);
+  input.categories[0]!.products[0]!.shared = ['santos', 'fio'];
+  const doc = parseCatalog(JSON.stringify(input), {
+    platform: 'pdf',
+    url: 'artesanal.pdf',
+    ref: 'upload',
+    readAt: '2026-12-03',
+  });
+  const refined = refineRosary(
+    doc,
+    [
+      { text: 'ESCOLHA A COR E O ESTILO DAS CONTAS (AVE MARIA E PAI NOSSO)', photos: [] },
+      {
+        text: 'Entremeio e Crucifixo — Terço Infantil',
+        photos: ['img-1.jpeg', 'img-2.jpeg', 'img-3.jpeg'],
+      },
+    ],
+    '',
+  );
+  const choices = refined.categories[0]!.products.map((p) =>
+    p.optionGroups.find((g) => g.name === 'Cartela do crucifixo'),
+  );
+  expect(choices).toHaveLength(2);
+  expect(choices[0]?.options.map((o) => o.photoRef)).toEqual(['img-2.jpeg', 'img-3.jpeg']);
+  expect(choices[1]?.sharedRef).toBe(choices[0]?.sharedRef);
 });
 
 describe.skipIf(!ownerUrl)('CRM demo lifecycle', () => {

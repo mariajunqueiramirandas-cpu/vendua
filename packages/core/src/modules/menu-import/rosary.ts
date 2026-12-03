@@ -67,7 +67,7 @@ export function refineRosary(
 
   const generalParts = pages.find((p) => fold(p.text).includes('entremeio e crucifixo'));
   const visual = fold(transcription);
-  const crosses =
+  const numberedCrosses =
     generalParts &&
     /\b9 (?:cruzes|crucifixos)\b/.test(visual) &&
     ['prata', 'dourad', 'bronze'].every((word) => visual.includes(word))
@@ -85,6 +85,29 @@ export function refineRosary(
           ),
         } satisfies ImportOptionGroup)
       : undefined;
+  const crossPhotos =
+    generalParts?.photos.slice(fold(generalParts.text).includes('terco infantil') ? 1 : 0) ?? [];
+  const modelCrosses = bases
+    .flatMap((product) => product.optionGroups)
+    .find((group) => /crucifixo/.test(fold(group.name)));
+  const crosses: ImportOptionGroup | undefined =
+    numberedCrosses ??
+    (modelCrosses
+      ? { ...modelCrosses, sharedRef: 'rosary-cross' }
+      : crossPhotos.length
+        ? {
+            name: 'Cartela do crucifixo',
+            sharedRef: 'rosary-cross',
+            min: 1,
+            max: 1,
+            options: crossPhotos.map((photoRef, i) => ({
+              name: `Cartela ${i + 1}`,
+              priceDeltaCents: 0,
+              photoRef,
+              description: 'Confira o modelo pela foto.',
+            })),
+          }
+        : undefined);
   const kids =
     generalParts && /\banjos\b/.test(visual) && /\bcruzes\b/.test(visual)
       ? ['Entremeio infantil', 'Crucifixo infantil'].map((name): ImportOptionGroup => ({
@@ -151,6 +174,16 @@ export function refineRosary(
     ...doc,
     categories,
     lost: [
+      ...(!numberedCrosses && !modelCrosses && crosses
+        ? [
+            {
+              scope: 'store' as const,
+              code: 'ai_review',
+              detail:
+                'Os crucifixos sem marcação aparecem por cartela. Confira os modelos individuais nas fotos.',
+            },
+          ]
+        : []),
       ...doc.lost.filter(
         (note) => !center || !/grupos separados|escolhas separadas/i.test(note.detail ?? ''),
       ),
