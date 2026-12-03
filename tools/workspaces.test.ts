@@ -132,8 +132,10 @@ describe('runAll', () => {
 
   test('jobs > 1: a failure stops the others with its exit code; --keep-going does not', async () => {
     const root = tree({
-      'packages/a': { check: 'exit 3' },
-      'packages/b': { check: 'sleep 5; touch ran-b' },
+      'packages/a': {
+        check: 'for i in $(seq 1 100); do [ -f ../b/started ] && exit 3; sleep 0.05; done; exit 4',
+      },
+      'packages/b': { check: 'touch started; sleep 5; touch ran-b' },
       'packages/c': { check: 'touch ran-c' },
     });
     expect(await runAll('check', { root, jobs: 2 })).toBe(3);
@@ -147,7 +149,7 @@ describe('runAll', () => {
     expect(await runAll('check', { root: all, jobs: 2, keepGoing: true })).toBe(1);
     expect(existsSync(join(all, 'packages/b/ran-b'))).toBe(true);
     expect(existsSync(join(all, 'packages/c/ran-c'))).toBe(true);
-  });
+  }, 15_000);
 
   test('--jobs takes a positive integer', async () => {
     expect(await main(['check', '--jobs', '0'])).toBe(2);
