@@ -163,7 +163,7 @@ async function req<T>(path: string, init: Init = {}): Promise<T> {
 
 /** where a sign-in answers with a session (a cookie on the web, `token` in the app) */
 const PUBLIC_AUTH = /^\/(auth\/(?!logout$)|signup(?:\/|$))/;
-const SIGN_IN = /^\/(auth\/(otp\/verify|email\/verify|select)|session\/switch|signup)$/;
+const SIGN_IN = /^\/(auth\/(otp\/verify|email\/verify|select|demo)|session\/switch|signup)$/;
 
 const get = <T>(p: string) => req<T>(p);
 const send = <T>(method: string, p: string, body?: unknown) =>
@@ -2947,6 +2947,7 @@ export const api = {
       ...(signal ? { signal } : {}),
     }),
   auth: {
+    demo: (token: string) => send<{ signedIn: true }>('POST', '/auth/demo', { token }),
     start: (phone: string) =>
       send<{ sent: boolean; devCode?: string; expiresAt: string }>('POST', '/auth/otp/start', {
         phone,

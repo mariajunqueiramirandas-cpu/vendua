@@ -150,7 +150,7 @@ export function mountAdmin(o: MountAdminOpts) {
     const { token } = await bodyJson(c, 1024);
     const session = await consumeDemoLink(sql, token);
     c.header('cache-control', 'no-store');
-    return c.json(issueSession(c, session, secure(c)));
+    return c.json({ signedIn: true, ...issueSession(c, session, secure(c)) });
   });
 
   admin.post('/auth/otp/start', authLimit, async (c) => {

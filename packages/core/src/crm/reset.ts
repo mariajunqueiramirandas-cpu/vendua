@@ -67,6 +67,7 @@ export const CRM_RESET_KEEPS = [
   'control_integrations',
   'control_saved_views',
   'control_sessions',
+  'demo_admin_links',
   'github_deliveries',
   'ig_auth_state',
   'job_leases',

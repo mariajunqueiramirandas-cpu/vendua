@@ -13,22 +13,10 @@ import { clearPersisted, persistCache, restoreCache } from './lib/persist.ts';
 import { applyTheme } from './lib/theme.ts';
 import { BASE } from './app/paths.ts';
 import { platform } from './platform/index.ts';
+import { api } from './lib/api.ts';
 
 const demoToken = new URLSearchParams(location.hash.slice(1)).get('demo');
-if (demoToken) {
-  history.replaceState(history.state, '', location.pathname + location.search);
-  await clearPersisted();
-  const result = await fetch('/admin/v1/auth/demo', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token: demoToken }),
-  }).catch(() => null);
-  if (!result?.ok) {
-    document.getElementById('root')!.textContent =
-      'Acesso de demonstração indisponível. Gere um novo link pelo CRM.';
-    throw new Error('Demo access link could not be used');
-  }
-}
+if (demoToken) history.replaceState(history.state, '', location.pathname + location.search);
 
 applyTheme();
 dropStaleDraft();
@@ -36,6 +24,15 @@ dropStaleDraft();
 // the website's service worker (prod only: in dev a cache would fight vite HMR), or the app's
 // session token and bundle update check
 await platform.ready();
+if (demoToken) {
+  await clearPersisted();
+  const result = await api.auth.demo(demoToken).catch(() => null);
+  if (!result?.signedIn) {
+    document.getElementById('root')!.textContent =
+      'Acesso de demonstração indisponível. Gere um novo link pelo CRM.';
+    throw new Error('Demo access link could not be used');
+  }
+}
 void navigator.storage?.persist?.().catch(() => undefined);
 
 // iOS only paints :active (the `press` feedback) once the page listens for touches
