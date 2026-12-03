@@ -115,6 +115,8 @@ const app = createApp({
   sql,
   sessionSecret,
   controlSecret: process.env.CONTROL_SECRET || undefined,
+  mcpToken: process.env.CONTROL_MCP_TOKEN || undefined,
+  crmHost: process.env.VENDUA_CRM_HOST || undefined,
   publishSecret: process.env.VENDUA_PUBLISH_SECRET || undefined,
   adminHub,
   paymentProvider,

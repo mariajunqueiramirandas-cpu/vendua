@@ -295,6 +295,7 @@ import { mountSiteCatalog } from './modules/billing/routes-signup.ts';
 import { mountTelegram } from './modules/telegram/routes.ts';
 import { recordStaffEventTx } from './modules/staff-events.ts';
 import type { TelegramFetch } from './modules/telegram/rest.ts';
+import { mountCrmMcp } from './mcp/index.ts';
 
 const agentLog = log.child({ mod: 'agent' });
 const waLog = log.child({ mod: 'whatsapp' });
@@ -304,6 +305,12 @@ export interface AppDeps {
   sessionSecret: string;
   /** distinct from sessionSecret so a staff key never doubles as the session signing key */
   controlSecret?: string | undefined;
+  /** Optional static Bearer token for the CRM MCP server (/mcp) alongside OAuth 2.1 and DB PATs */
+  mcpToken?: string | undefined;
+  /** Public CRM host (VENDUA_CRM_HOST) used as canonical OAuth issuer / protected resource origin */
+  crmHost?: string | undefined;
+  /** Injectable fetch for OAuth Client ID Metadata Documents (CIMD) in tests */
+  cimdFetch?: typeof fetch | undefined;
   /** CI's storefront publish key: registers releases (POST /control/v1/fleet/releases) and
    *  nothing else — never a staff login, so the repo's secrets don't hold the staff key */
   publishSecret?: string | undefined;
@@ -593,6 +600,9 @@ export function createApp({
   sql,
   sessionSecret,
   controlSecret,
+  mcpToken,
+  crmHost,
+  cimdFetch,
   publishSecret,
   cepLookup,
   geocoder,
@@ -1453,15 +1463,19 @@ export function createApp({
     };
   };
   // Resolved once per request by the middleware below; controlGate stays synchronous.
+  const internalMcpRequests = new WeakSet<Request>();
   const staffAuth = new WeakMap<
     Request,
     { viaHeader: boolean; viaPublishKey: boolean; sessionToken: string | null }
   >();
   app.use('/control/v1/*', async (c, next) => {
+    const isInternalMcp = internalMcpRequests.has(c.req.raw);
     const header = c.req.header('x-vendua-control');
     let viaHeader = false;
     let viaPublishKey = false;
-    if (header !== undefined) {
+    if (isInternalMcp) {
+      viaHeader = true;
+    } else if (header !== undefined) {
       const miss = staffGuessGate(c);
       viaHeader = constantTimeEqual(header, staffSecret);
       if (!viaHeader) viaPublishKey = constantTimeEqual(header, publishSecret ?? '');
@@ -3229,6 +3243,21 @@ export function createApp({
   // site sob medida: the CRM's queue and GitHub's webhook (signed, so no controlGate)
   mountSiteBuilder({ app, sql, controlGate, deps: fleetD.site });
   mountDomainRoutes({ app, sql, controlGate, syncSecret });
+  mountCrmMcp({
+    app,
+    sql,
+    sessionSecret,
+    staffSecret,
+    mcpToken,
+    crmHost: crmHost ?? process.env.VENDUA_CRM_HOST,
+    trustProxy,
+    proxyHops: Number.isInteger(proxyHops) && proxyHops >= 0 ? proxyHops : 0,
+    staffGuessGate,
+    controlGate,
+    requireIdemKey,
+    markInternalRequest: (req) => internalMcpRequests.add(req),
+    cimdFetch,
+  });
 
   mountStorefrontPlatform({
     app,
