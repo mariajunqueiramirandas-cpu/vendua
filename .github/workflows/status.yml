@@ -70,4 +70,17 @@ jobs:
         run: |
           left=$(( STARTED + 290 - $(date +%s) ))
           if [ "$left" -gt 0 ]; then sleep "$left"; fi
-          gh workflow run status.yml --repo "$REPO" --ref main
+          for attempt in 1 2 3; do
+            if output=$(gh workflow run status.yml --repo "$REPO" --ref main 2>&1); then
+              printf '%s\n' "$output"
+              exit 0
+            fi
+            printf '%s\n' "$output" >&2
+            case "$output" in
+              *'HTTP 5'[0-9][0-9]:*)
+                if [ "$attempt" -lt 3 ]; then sleep "$(( attempt * 5 ))"; fi
+                ;;
+              *) exit 1 ;;
+            esac
+          done
+          exit 1

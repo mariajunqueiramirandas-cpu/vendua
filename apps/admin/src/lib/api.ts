@@ -319,6 +319,7 @@ export interface Order {
     promisedTo?: string | null;
     /** minutes "atrasou" pushed the promise back, summed */
     delayMinutes?: number;
+    trackingUrl?: string;
     lat?: number;
     lng?: number;
   };
@@ -3119,7 +3120,7 @@ export const api = {
   transition: (
     id: string,
     to: OrderState,
-    extra: { prepMinutes?: number; reason?: string } = {},
+    extra: { prepMinutes?: number; reason?: string; trackingUrl?: string } = {},
     idem?: string,
     /** keepalive: the request outlives the page (the kitchen sends a held "pronto" on leaving) */
     opts: { keepalive?: boolean } = {},

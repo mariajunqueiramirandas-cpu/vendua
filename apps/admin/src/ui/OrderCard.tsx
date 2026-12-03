@@ -12,7 +12,7 @@ import { dateShort, minutesSince, money } from '../lib/format.ts';
 import { haptic } from '../lib/haptics.ts';
 import { reducedMotion, SPRING, springEasing } from '../lib/spring.ts';
 import { cn } from './cn.ts';
-import { deliveryQuoteAction, modeOf } from './orderMode.ts';
+import { canTrackDelivery, deliveryQuoteAction, modeOf } from './orderMode.ts';
 import { PaymentChip } from './PaymentChip.tsx';
 import { nextStep, STATE_META, StateChip } from './StateChip.tsx';
 
@@ -279,7 +279,14 @@ export function OrderCard({
     if (e.type === 'pointercancel') return settle(s.dx, v);
     const right = !!next && ((frac > COMMIT && v > -FLING) || (v > FLING && s.dx > 24));
     const left = !right && ((frac < -COMMIT && v < FLING) || (v < -FLING && s.dx < -24));
-    if (right) return flyOut(s.dx, s.w, v);
+    if (right) {
+      if (next && canTrackDelivery(order.delivery.mode, next.to)) {
+        settle(s.dx, v);
+        advance();
+        return;
+      }
+      return flyOut(s.dx, s.w, v);
+    }
     settle(s.dx, v);
     if (left) {
       haptic.commit();

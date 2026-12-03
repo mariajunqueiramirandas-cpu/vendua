@@ -829,6 +829,7 @@ export interface Order {
     /** when Core promised it (null for scheduled orders) */
     promisedFrom?: string | null;
     promisedTo?: string | null;
+    trackingUrl?: string;
   };
   payment: {
     method: string;
@@ -1007,6 +1008,7 @@ export interface OrderTracking {
     etaMax: number | null;
     quoteStatus?: 'pending' | 'quoted';
     feeCents?: number;
+    trackingUrl?: string;
   };
   scheduledFor: string | null;
   placedAt: string;
