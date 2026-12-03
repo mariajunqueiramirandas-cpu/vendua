@@ -580,6 +580,22 @@ function OrderView({ id }: { id: string }) {
     shown ? `Pedido #${shown.number} · ${stateWord(shown.state, shown.delivery.mode)}` : null,
   );
   const talk = shown ? whatsappUrl(store?.whatsapp, `Oi! Sobre o pedido #${shown.number}.`) : null;
+  const trackingHref = shown?.delivery.trackingUrl;
+  const trackDelivery =
+    trackingHref &&
+    /^https?:\/\//i.test(trackingHref) &&
+    shown.delivery.mode === 'delivery' &&
+    (shown.state === 'out_for_delivery' || shown.state === 'delivered') ? (
+      <a
+        href={trackingHref}
+        className="v-btn v-btn-accent"
+        data-vendua="delivery-tracking"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Rastrear entrega<span className="v-sr"> (abre em outra aba)</span>
+      </a>
+    ) : null;
   const params = new URLSearchParams(search);
   const isNew = params.has('novo');
   const trackedCard = tracking?.payment?.method === 'card_online' ? tracking.payment : null;
@@ -646,6 +662,7 @@ function OrderView({ id }: { id: string }) {
           />
           {!tracking.delivery.quoteStatus ? trackingPay : null}
           <p className="v-section-cta v-order-actions" data-part="actions">
+            {trackDelivery}
             {talk ? (
               <a
                 href={talk}
@@ -749,6 +766,7 @@ function OrderView({ id }: { id: string }) {
             />
           ) : null}
           <p className="v-section-cta v-order-actions" data-part="actions">
+            {trackDelivery}
             {talk ? (
               <a
                 href={talk}

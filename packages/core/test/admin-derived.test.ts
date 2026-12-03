@@ -129,6 +129,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('admin: Core-derived fields (db)
     const out = await move(pickup, 'out_for_delivery');
     expect(out.status).toBe(422);
     expect(out.body.error.code).toBe('INVALID_ORDER_TRANSITION');
+    const link = await owner('POST', `/orders/${pickup}/transition`, {
+      to: 'delivered',
+      trackingUrl: 'https://entregas.example/rastreio',
+    });
+    expect(link.status).toBe(422);
     expect((await move(pickup, 'delivered')).body.order.state).toBe('delivered');
 
     const delivery = await order({ mode: 'delivery' });

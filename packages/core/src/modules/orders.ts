@@ -74,6 +74,7 @@ export interface OrderRow {
     promisedTo?: string | null;
     /** minutes the store pushed the promise back after accepting ("atrasou"), summed */
     delayMinutes?: number;
+    trackingUrl?: string;
     /** dine_in: the table's label (null at the counter) and its comanda */
     table?: string | null;
     tabId?: string | null;
@@ -359,6 +360,7 @@ export interface OrderStatusView {
     promisedTo: string | null;
     etaMin: number | null;
     etaMax: number | null;
+    trackingUrl?: string;
     /** dine_in: the table's label (ADR 0036) */
     table?: string | null;
   };
@@ -464,6 +466,9 @@ export function orderStatusOf(o: OrderView, storeName: string): OrderStatusView 
       promisedTo: d.promisedTo ?? null,
       etaMin: d.etaMin ?? null,
       etaMax: d.etaMax ?? null,
+      ...(d.trackingUrl && (o.state === 'out_for_delivery' || o.state === 'delivered')
+        ? { trackingUrl: d.trackingUrl }
+        : {}),
       ...(d.mode === 'dine_in' ? { table: d.table ?? null } : {}),
     },
     scheduledFor: o.scheduledFor,
@@ -560,6 +565,7 @@ export async function transitionOrder(
   to: OrderState,
   actor: string,
   meta: Record<string, unknown> = {},
+  trackingUrl?: string,
 ): Promise<void> {
   // the lock also reads whether the store has the WhatsApp sender or an auto printer: the hooks
   // below re-check everything in a savepoint of their own, the flags only skip a store with neither
@@ -585,6 +591,10 @@ export async function transitionOrder(
   `;
   const order = rows[0];
   if (!order) throw new HttpError(404, 'ORDER_NOT_FOUND', 'order not found');
+  if (trackingUrl && order.mode !== 'delivery')
+    throw new HttpError(422, 'BAD_REQUEST', 'tracking URL is only for delivery orders', {
+      field: 'trackingUrl',
+    });
   if (to === 'confirmed') {
     if (order.quote_status === 'pending')
       throw new HttpError(409, 'DELIVERY_QUOTE_PENDING', 'the delivery fee has not been quoted');
@@ -605,7 +615,9 @@ export async function transitionOrder(
   // one batch, executed in this order; the notifies are delivered on commit — live waiters
   // (order-live.ts) and the admin wake then, never on a rolled-back change
   await Promise.all([
-    tx`update orders set state = ${to}, updated_at = now() where id = ${orderId}`.execute(),
+    tx`update orders set state = ${to}, updated_at = now()
+       ${trackingUrl ? tx`, delivery = delivery || ${tx.json({ trackingUrl })}` : tx``}
+       where tenant_id = ${tenantId} and id = ${orderId}`.execute(),
     tx`
       insert into order_events (tenant_id, order_id, from_state, to_state, actor, meta)
       values (${tenantId}, ${orderId}, ${order.state}, ${to}, ${actor}, ${tx.json(meta as never)})

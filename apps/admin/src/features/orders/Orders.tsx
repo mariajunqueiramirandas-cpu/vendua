@@ -27,7 +27,8 @@ import {
   PrintChoice,
   SoldOutList,
 } from './OrderDetail.tsx';
-import { holdMove, useHeldStates, withHeld } from './transition.ts';
+import { useDeliveryAdvance } from './DeliveryAdvance.tsx';
+import { useHeldStates, withHeld } from './transition.ts';
 import { OrdersTabs } from './OrdersTabs.tsx';
 import { usePreload } from '../../app/routes.ts';
 
@@ -86,6 +87,7 @@ export default function Orders() {
   const [moreId, setMoreId] = useState<string | null>(null);
   const [cancel, setCancel] = useState<Order | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
+  const deliveryAdvance = useDeliveryAdvance();
   const known = useRef<Set<string> | null>(null);
   const prepDefault = store?.operations.prepTimeMinutes ?? 30;
 
@@ -125,12 +127,12 @@ export default function Orders() {
   // button, keyboard, swipe and drag all hold the move: it reaches Core after "desfazer"
   const advance = (o: Order, prepMinutes?: number) => {
     const n = nextStep(o.state, o.delivery.mode);
-    if (n) holdMove(o, n.to, prepMinutes);
+    if (n) deliveryAdvance.advance(o, n.to, prepMinutes);
   };
   const dropOn = (l: (typeof LANES)[number], id: string) => {
     const o = orders.find((x) => x.id === id);
     if (!o || !l.drop || l.states.includes(o.state)) return;
-    holdMove(o, l.drop, prepDefault);
+    deliveryAdvance.advance(o, l.drop, prepDefault);
   };
 
   const open = (o: Order) => {
@@ -400,6 +402,7 @@ export default function Orders() {
       {cancel ? (
         <CancelSheet order={cancel} open onOpenChange={(v) => !v && setCancel(null)} />
       ) : null}
+      {deliveryAdvance.sheet}
     </div>
   );
 }

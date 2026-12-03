@@ -38,7 +38,7 @@ import { cn } from '../../ui/cn.ts';
 import { Chips, Field, TextArea, TextInput } from '../../ui/fields.tsx';
 import { HoldButton } from '../../ui/HoldButton.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
-import { deliveryQuoteAction, modeOf } from '../../ui/orderMode.ts';
+import { deliveryQuoteAction, deliveryTrackingHref, modeOf } from '../../ui/orderMode.ts';
 import { nextStep, STATE_META, StateChip } from '../../ui/StateChip.tsx';
 import { payError, payLabel, PaymentChip } from '../../ui/PaymentChip.tsx';
 import { toast } from '../../ui/Toast.tsx';
@@ -56,7 +56,8 @@ import {
 import { PaymentSection } from './PaymentSection.tsx';
 import { paymentTotals } from './payment-totals.ts';
 import { RefundSheet } from './RefundSheet.tsx';
-import { afterHeld, holdMove, useHeldStates, withHeld } from './transition.ts';
+import { useDeliveryAdvance } from './DeliveryAdvance.tsx';
+import { afterHeld, useHeldStates, withHeld } from './transition.ts';
 
 export function OrderDetail({
   order: shown,
@@ -86,8 +87,10 @@ export function OrderDetail({
   const quoteAction = deliveryQuoteAction(order);
   const next = quoteAction ? null : nextStep(order.state, order.delivery.mode);
   const nm = next ? STATE_META[next.to] : null;
+  const deliveryAdvance = useDeliveryAdvance();
   const advance = () =>
-    next && holdMove(order, next.to, order.state === 'placed' ? prepDefault : undefined);
+    next &&
+    deliveryAdvance.advance(order, next.to, order.state === 'placed' ? prepDefault : undefined);
   const products = soldOutItems(order);
   const hasPayment =
     ['paid', 'partially_refunded', 'refunded', 'charged_back', 'in_mediation'].includes(
@@ -96,6 +99,7 @@ export function OrderDetail({
   const cancellable =
     !['delivered', 'cancelled', 'refunded'].includes(order.state) && (manager || !hasPayment);
   const d = order.delivery;
+  const trackingHref = deliveryTrackingHref(d.trackingUrl);
   const ModeIcon = modeOf(d).Icon;
   const pdvOpen = featureOpen(s, 'pdv');
   const tz = useStoreQuery().data?.hours.timezone ?? 'America/Sao_Paulo';
@@ -343,6 +347,16 @@ export function OrderDetail({
                 ) : null}
               </p>
             ) : null}
+            {trackingHref ? (
+              <a
+                href={trackingHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="t-body inline-flex min-h-11 items-center gap-1.5 font-semibold underline underline-offset-2"
+              >
+                <ArrowSquareOut className="size-4" aria-hidden /> Abrir link de rastreio
+              </a>
+            ) : null}
             <DelayChips order={order} className="mt-2" />
           </div>
           {mapHref ? (
@@ -475,6 +489,7 @@ export function OrderDetail({
         </div>
       ) : null}
 
+      {deliveryAdvance.sheet}
       <CancelSheet
         order={order}
         open={cancelOpen && (cancellable || (manager && order.state === 'delivered' && !online))}

@@ -327,6 +327,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('order tracking (db)', () => {
       insert into store_settings (tenant_id, hours, prep_time_minutes, min_order_cents, currency, vocabulary, city)
       values (${tenantId}, ${sql.json({ timezone: 'America/Sao_Paulo', windows: [{ days: [0, 1, 2, 3, 4, 5, 6], open: '00:00', close: '00:00' }] })},
               25, 0, 'BRL', ${sql.json({})}, 'Saquarema')`;
+    await sql`
+      insert into delivery_zones (tenant_id, name, neighborhoods, fee_cents, eta_min_minutes, eta_max_minutes)
+      values (${tenantId}, 'Centro', ${sql.json(['Centro'])}, 500, 30, 50)`;
     await sql`insert into merchant_users (tenant_id, name, phone, role) values (${tenantId}, 'Maria Souza', ${ownerPhone}, 'owner')`;
     await sql`insert into store_whatsapp (tenant_id, wanted, state) values (${tenantId}, true, 'open')`;
     owner = await signIn(ownerPhone);
@@ -441,6 +444,54 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('order tracking (db)', () => {
       authorization: `Bearer ${vot}`,
     });
     expect(cross.status).toBe(404);
+  });
+
+  test('the merchant can attach a tracking link when dispatching or delivering an order', async () => {
+    const trackingUrl = 'https://entregas.example/rastreio?id=42&token=test#mapa';
+    for (const attachAt of ['out_for_delivery', 'delivered']) {
+      const s = await call('POST', '/checkout/v1/session', undefined, { host });
+      const auth = { host, authorization: `Bearer ${s.body.sessionToken}` };
+      await call('POST', '/checkout/v1/cart/items', { productId, qty: 1 }, auth);
+      const placed = await call(
+        'POST',
+        '/checkout/v1/checkout',
+        {
+          customer: { name: 'Joana Lima', phone: '(22) 98888-7777' },
+          delivery: { mode: 'delivery', neighborhood: 'Centro', address: 'Rua das Flores, 12' },
+          payment: { method: 'pix' },
+        },
+        auth,
+      );
+      expect(placed.status).toBe(201);
+      const { id, placedAt } = placed.body.order;
+      const move = (to: string, url?: string) =>
+        owner('POST', `/orders/${id}/transition`, { to, trackingUrl: url });
+      const statusAuth = track(orderTrackToken('s', tenantId, id, placedAt));
+      const read = (headers: Record<string, string>) =>
+        call('GET', `/checkout/v1/orders/${id}`, undefined, headers);
+
+      expect((await move('confirmed', trackingUrl)).status).toBe(422);
+      for (const to of ['confirmed', 'preparing', 'ready'])
+        expect((await move(to)).status).toBe(200);
+      expect((await move('out_for_delivery', '/rastreio')).status).toBe(422);
+      expect((await read(statusAuth)).body.order.state).toBe('ready');
+
+      const dispatched = await move(
+        'out_for_delivery',
+        attachAt === 'out_for_delivery' ? trackingUrl : undefined,
+      );
+      expect(dispatched.status).toBe(200);
+      expect((await read(statusAuth)).body.order.delivery.trackingUrl).toBe(
+        attachAt === 'out_for_delivery' ? trackingUrl : undefined,
+      );
+      const delivered = await move('delivered', attachAt === 'delivered' ? trackingUrl : undefined);
+      expect(delivered.status).toBe(200);
+      expect(delivered.body.order.delivery.trackingUrl).toBe(trackingUrl);
+      expect((await read(auth)).body.order.delivery.trackingUrl).toBe(trackingUrl);
+      const limited = (await read(statusAuth)).body.order;
+      expect(limited.delivery.trackingUrl).toBe(trackingUrl);
+      expect(limited.delivery.address).toBeUndefined();
+    }
   });
 
   test('a Pix order’s link can ask for its Pix; card and reorder refuse it', async () => {

@@ -20,6 +20,7 @@ export interface MoveVars {
   to: OrderState;
   prepMinutes?: number;
   reason?: string;
+  trackingUrl?: string;
   idem: string;
 }
 
@@ -58,21 +59,26 @@ function ahead(o: Order, to: OrderState) {
   return path.indexOf(to) > path.indexOf(o.state);
 }
 
+function moveOrder(v: MoveVars, opts?: { keepalive?: boolean }) {
+  return api.transition(
+    v.order.id,
+    v.to,
+    {
+      ...(v.prepMinutes ? { prepMinutes: v.prepMinutes } : {}),
+      ...(v.reason ? { reason: v.reason } : {}),
+      ...(v.trackingUrl ? { trackingUrl: v.trackingUrl } : {}),
+    },
+    v.idem,
+    opts,
+  );
+}
+
 /** The transition mutation, shared by the screens' hook and the held sends. */
 export function transitionOptions(): MutationOptions<{ order: Order }, Error, MoveVars> {
   const qc = queryClient;
   return {
     mutationKey: TRANSITION,
-    mutationFn: (v) =>
-      api.transition(
-        v.order.id,
-        v.to,
-        {
-          ...(v.prepMinutes ? { prepMinutes: v.prepMinutes } : {}),
-          ...(v.reason ? { reason: v.reason } : {}),
-        },
-        v.idem,
-      ),
+    mutationFn: (v) => moveOrder(v),
     onMutate: async (v) => {
       if (v.order.state === 'placed') markOrdersSeen([v.order.id]);
       await Promise.all([
@@ -183,19 +189,7 @@ function send(steps: MoveVars[], opts: { keepalive?: boolean } = {}): Promise<vo
   changed();
   // the page is going away: the first step straight to Core, outliving it (the rest replay)
   if (opts.keepalive) {
-    const v = steps[0]!;
-    void api
-      .transition(
-        v.order.id,
-        v.to,
-        {
-          ...(v.prepMinutes ? { prepMinutes: v.prepMinutes } : {}),
-          ...(v.reason ? { reason: v.reason } : {}),
-        },
-        v.idem,
-        { keepalive: true },
-      )
-      .catch(() => undefined);
+    void moveOrder(steps[0]!, { keepalive: true }).catch(() => undefined);
   }
   const run = (tails.get(id) ?? Promise.resolve()).then(async () => {
     try {
@@ -245,10 +239,14 @@ function undo(id: string) {
 
 /**
  * Move `order` along its own path to `target` (a transition skips no step; pickup never "sai"),
- * on screen now and at Core after the undo window. `idem` keys each step: the same step from
- * any gesture is the same request, so Core never applies it twice.
+ * on screen now and at Core after the undo window. The tracking URL goes with the target step.
  */
-export function holdMove(order: Order, target: OrderState, prepMinutes?: number) {
+export function holdMove(
+  order: Order,
+  target: OrderState,
+  prepMinutes?: number,
+  trackingUrl?: string,
+) {
   if (deliveryQuoteAction(order)) return;
   const path = orderPath(pathMode(order.delivery.mode)) as OrderState[];
   // a move already held on this order goes out now; this one waits behind it
@@ -259,11 +257,14 @@ export function holdMove(order: Order, target: OrderState, prepMinutes?: number)
   if (i < 0 || j <= i) return;
   let cur: Order = from;
   const steps = path.slice(i + 1, j + 1).map((to) => {
+    // A request with a link must get its own result if a quick move won the race.
+    const link = to === target ? trackingUrl : undefined;
     const v: MoveVars = {
       order: cur,
       to,
       ...(to === 'confirmed' && prepMinutes ? { prepMinutes } : {}),
-      idem: `adv-${order.id}-${to}`,
+      ...(link ? { trackingUrl: link } : {}),
+      idem: link ? crypto.randomUUID() : `adv-${order.id}-${to}`,
     };
     cur = { ...cur, state: to };
     return v;

@@ -819,6 +819,18 @@ export function mountOrders(d: AdminDeps) {
     const reason = optText(body.reason, 'reason', 200) ?? null;
     if (to === 'cancelled' && !reason)
       throw new HttpError(422, 'REASON_REQUIRED', 'tell the customer why', { field: 'reason' });
+    const trackingUrl = optText(body.trackingUrl, 'trackingUrl', 2048) ?? undefined;
+    if (trackingUrl) {
+      const url = URL.parse(trackingUrl);
+      if (!/^https?:\/\//i.test(trackingUrl) || !url || url.username || url.password)
+        throw new HttpError(422, 'BAD_REQUEST', 'invalid delivery tracking URL', {
+          field: 'trackingUrl',
+        });
+      if (to !== 'out_for_delivery' && to !== 'delivered')
+        throw new HttpError(422, 'BAD_REQUEST', 'tracking URL is only for delivery steps', {
+          field: 'trackingUrl',
+        });
+    }
     const prep =
       body.prepMinutes === undefined || body.prepMinutes === null
         ? null
@@ -958,7 +970,7 @@ export function mountOrders(d: AdminDeps) {
             where tenant_id = ${t.id} and id = ${id}
           `;
       }
-      await transitionOrder(tx, t.id, id, to, 'merchant', meta);
+      await transitionOrder(tx, t.id, id, to, 'merchant', meta, trackingUrl);
       // the audit row and the answer's read go out together
       const [, order] = await Promise.all([
         audit(tx, t.id, m, {
