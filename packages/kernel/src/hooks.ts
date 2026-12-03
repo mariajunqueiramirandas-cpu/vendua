@@ -199,6 +199,7 @@ export interface CartMutations {
     modifierQty?: Record<string, number>,
     /** Kernel 1.21 — the line's note ("sem cebola", ≤ 140): another note is another line */
     note?: string,
+    customText?: Record<string, string>,
   ) => Promise<Cart>;
   /** Kernel 1.14 — `add`, also answering what Core added (`added`: units and Core's price).
    *  Optional here so a store's own `CartMutations` (a wrapper, a test double) still type-checks;
@@ -210,6 +211,7 @@ export interface CartMutations {
     comboSelections?: ComboSelection[],
     modifierQty?: Record<string, number>,
     note?: string,
+    customText?: Record<string, string>,
   ) => Promise<{ cart: Cart; added?: AddedLine }>;
   updateQty: (itemId: string, qty: number) => Promise<Cart>;
   /** Kernel 1.21 — a line's note ('' clears it); the line folds into an identical one. Optional
@@ -275,13 +277,25 @@ export function useCart(): {
 
   const mutations = useMemo<KernelCartMutations>(
     () => ({
-      add: (productId, qty = 1, modifierIds = [], comboSelections, modifierQty, note) =>
-        api.addItem(productId, qty, modifierIds, comboSelections, modifierQty, note).then(bump),
-      addLine: (productId, qty = 1, modifierIds = [], comboSelections, modifierQty, note) =>
-        api.addLine(productId, qty, modifierIds, comboSelections, modifierQty, note).then((r) => {
-          bump(r.cart);
-          return r;
-        }),
+      add: (productId, qty = 1, modifierIds = [], comboSelections, modifierQty, note, customText) =>
+        api
+          .addItem(productId, qty, modifierIds, comboSelections, modifierQty, note, customText)
+          .then(bump),
+      addLine: (
+        productId,
+        qty = 1,
+        modifierIds = [],
+        comboSelections,
+        modifierQty,
+        note,
+        customText,
+      ) =>
+        api
+          .addLine(productId, qty, modifierIds, comboSelections, modifierQty, note, customText)
+          .then((r) => {
+            bump(r.cart);
+            return r;
+          }),
       updateQty: (itemId, qty) => api.updateItem(itemId, qty).then(bump),
       setNote: (itemId, note) => api.setItemNote(itemId, note).then(bump),
       remove: (itemId) => api.removeItem(itemId).then(bump),
@@ -1299,6 +1313,7 @@ export function useLineQuote(
           qty,
           (picks?.modifiers ?? []).map((m) => [m.id, m.qty ?? 1]),
           (picks?.comboSelections ?? []).map((c) => [c.slotId, c.productId, c.qty]),
+          picks?.customText ?? {},
         ])
       : null;
   const [state, setState] = useState<{
@@ -1308,11 +1323,12 @@ export function useLineQuote(
   }>({ key: null, quote: null, error: null });
   useEffect(() => {
     if (!key) return;
-    const [slug, n, mods, combo] = JSON.parse(key) as [
+    const [slug, n, mods, combo, customText] = JSON.parse(key) as [
       string,
       number,
       [string, number][],
       [string, string, number][],
+      Record<string, string>,
     ];
     const ctrl = new AbortController();
     const t = setTimeout(() => {
@@ -1321,6 +1337,7 @@ export function useLineQuote(
           slug,
           {
             qty: n,
+            ...(Object.keys(customText).length ? { customText } : {}),
             ...(mods.length ? { modifiers: mods.map(([id, q]) => ({ id, qty: q })) } : {}),
             ...(combo.length
               ? {

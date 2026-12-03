@@ -204,7 +204,7 @@ export function CartLineItem({
               className="v-input v-textarea"
               rows={2}
               maxLength={noteMax}
-              placeholder="Ex.: sem cebola"
+              placeholder="Detalhes para a loja"
               value={note}
               autoFocus
               onChange={(e) => setNote(e.target.value)}
@@ -695,7 +695,9 @@ export function ProductCard({
                       a partir de{' '}
                     </span>
                   ) : null}
-                  {formatCents(price.cents, currency)}
+                  {price.form === 'pending'
+                    ? 'Preço sob consulta'
+                    : formatCents(price.cents, currency)}
                 </span>
                 {quickAdd ? null : (
                   <span className="v-card-go" aria-hidden="true">
@@ -720,6 +722,29 @@ export function ProductCard({
 
 // Kernel 1.13 — a group with more options than this gets a filter above them
 const FILTER_FROM = 12;
+const OPTION_COLORS: [RegExp, string][] = [
+  [/verde abacate|verde alface/, '#94a63b'],
+  [/verde menta|verde claro/, '#9ed69f'],
+  [/verde floresta|verde folha|verde oliva/, '#3f6741'],
+  [/azul turquesa|tiffany/, '#49aaa7'],
+  [/azul bebe|azul claro/, '#9ad6eb'],
+  [/azul jeans|azul royal|azul escuro/, '#285496'],
+  [/rosa bebe|rosa claro/, '#f1b4c7'],
+  [/rosa queimado|marrom rosado/, '#ad7481'],
+  [/dourad|ouro/, '#c0993e'],
+  [/prata/, '#a8a9af'],
+  [/branc|marfim|creme|argila|bege/, '#f0e8d4'],
+  [/preto/, '#29252a'],
+  [/amarel/, '#f2cb3f'],
+  [/laranj|salm|pessego/, '#ef9569'],
+  [/vermelh|vinho/, '#a62d37'],
+  [/lilas|ametista/, '#a97cbc'],
+  [/roxo/, '#684276'],
+  [/pink|fuchsia|rosa/, '#d86b9b'],
+  [/chocolate|mogno|marrom|cappuccino/, '#7e5a4d'],
+  [/azul/, '#3b7db8'],
+  [/verde/, '#63a05c'],
+];
 
 const PRICING_RULE_HINT: Record<string, string> = {
   most_expensive: 'Vale o preço da opção mais cara.',
@@ -736,6 +761,9 @@ export function ModifierPicker({
   onQtyChange,
 }: SlotProps['catalog.ModifierPicker']) {
   const uid = useId();
+  const [step, setStep] = useState(0);
+  const guided = groups.length >= 5;
+  const activeStep = Math.min(step, groups.length - 1);
   // per group; a filtered-out pick stays in `value`
   const [queries, setQueries] = useState<Record<string, string>>({});
   const setQuery = (gid: string, q: string) => setQueries((x) => ({ ...x, [gid]: q }));
@@ -749,7 +777,28 @@ export function ModifierPicker({
     ) : null;
   return (
     <div className="v-mods" data-vendua="modifier-picker" data-part="root">
-      {groups.map((g) => {
+      {guided && (
+        <nav className="v-mod-steps" aria-label="Etapas da personalização">
+          <label className="v-label" htmlFor={`${uid}-step`}>
+            Personalização
+          </label>
+          <select
+            id={`${uid}-step`}
+            className="v-input"
+            value={activeStep}
+            onChange={(e) => setStep(Number(e.target.value))}
+          >
+            {groups.map((g, i) => (
+              <option key={g.id} value={i}>
+                {i + 1}. {g.name}
+                {value[g.id]?.length ? ' ✓' : ''}
+              </option>
+            ))}
+          </select>
+        </nav>
+      )}
+      {groups.map((g, i) => {
+        if (guided && i !== activeStep && !errors[g.id]) return null;
         const single = g.maxSelect === 1;
         const sel = value[g.id] ?? [];
         // a group's min/max count units: an option picked twice takes two
@@ -768,6 +817,8 @@ export function ModifierPicker({
               return terms.every((t) => hay.includes(t));
             })
           : g.modifiers;
+        const colors = /\bcores?\b|acabamento/.test(foldText(g.name));
+        const visual = colors || g.modifiers.some((m) => !!m.imageUrl);
         const flavours = /sabor/.test(foldText(g.name));
         const [one, many] = flavours ? ['sabor', 'sabores'] : ['opção', 'opções'];
         const listId = `${uid}-${g.id}-list`;
@@ -856,12 +907,16 @@ export function ModifierPicker({
             <ul
               id={listId}
               className="v-mod-list"
+              data-layout={visual ? 'grid' : undefined}
               role={single ? 'radiogroup' : 'group'}
               aria-label={g.name}
             >
               {mods.map((m) => {
                 const on = sel.includes(m.id);
                 const soldOut = m.status !== 'active';
+                const color = colors
+                  ? OPTION_COLORS.find(([re]) => re.test(foldText(m.name)))?.[1]
+                  : null;
                 const text = (
                   <>
                     {m.imageUrl ? (
@@ -874,6 +929,12 @@ export function ModifierPicker({
                         height={40}
                         loading="lazy"
                         decoding="async"
+                      />
+                    ) : color ? (
+                      <span
+                        className="v-mod-swatch"
+                        style={{ backgroundColor: color }}
+                        aria-hidden="true"
                       />
                     ) : null}
                     <span className="v-mod-text">
@@ -965,6 +1026,23 @@ export function ModifierPicker({
           </fieldset>
         );
       })}
+      {guided && (
+        <div className="v-mod-step-buttons">
+          <button
+            type="button"
+            className="v-btn"
+            disabled={activeStep === 0}
+            onClick={() => setStep(activeStep - 1)}
+          >
+            Anterior
+          </button>
+          {activeStep < groups.length - 1 && (
+            <button type="button" className="v-btn" onClick={() => setStep(activeStep + 1)}>
+              Próxima opção
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

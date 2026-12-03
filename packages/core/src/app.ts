@@ -70,6 +70,7 @@ import {
   whatsappDigits,
   type StoreSettingsRow,
 } from './modules/store.ts';
+import { parseCustomText, quoteCustomText } from './modules/customization.ts';
 import { normalizeStaff } from './modules/staff-config.ts';
 import { composeNotices, type PageMeta, type SurfacesEnvelope } from './modules/notices.ts';
 import {
@@ -78,6 +79,7 @@ import {
   loadCartView,
   loadStoreSettings,
   loadZoneRows,
+  MAX_OPTION_PICKS,
   distancePricingOf,
   parseItemNote,
   priceLine,
@@ -975,6 +977,7 @@ export function createApp({
     const line = priceLine(product, {
       modifiers: q.modifiers,
       comboSelections: q.comboSelections,
+      customText: quoteCustomText(c.req.query('custom')),
     });
     return c.json({
       qty: q.qty,
@@ -1196,14 +1199,22 @@ export function createApp({
         throw new HttpError(422, 'BAD_REQUEST', 'productId must be a uuid');
       }
       const qty = lineQty(body.qty ?? 1);
-      if (Array.isArray(body.modifierIds) && body.modifierIds.length > 32) {
-        throw new HttpError(422, 'BAD_REQUEST', 'modifierIds accepts at most 32 entries');
+      if (Array.isArray(body.modifierIds) && body.modifierIds.length > MAX_OPTION_PICKS) {
+        throw new HttpError(
+          422,
+          'BAD_REQUEST',
+          `modifierIds accepts at most ${MAX_OPTION_PICKS} entries`,
+        );
       }
       const modifierIds = Array.isArray(body.modifierIds)
         ? body.modifierIds.map((m) => str(m, 'modifierId', 64))
         : [];
-      if (Array.isArray(body.modifiers) && body.modifiers.length > 32) {
-        throw new HttpError(422, 'BAD_REQUEST', 'modifiers accepts at most 32 entries');
+      if (Array.isArray(body.modifiers) && body.modifiers.length > MAX_OPTION_PICKS) {
+        throw new HttpError(
+          422,
+          'BAD_REQUEST',
+          `modifiers accepts at most ${MAX_OPTION_PICKS} entries`,
+        );
       }
       const modifiers = Array.isArray(body.modifiers)
         ? body.modifiers.map((m) => {
@@ -1216,12 +1227,13 @@ export function createApp({
         : [];
       const comboSelections = parseSelections(body.comboSelections);
       const note = parseItemNote(body.note);
+      const customText = parseCustomText(body.customText);
       const tz = settings?.hours?.timezone || 'America/Sao_Paulo';
       const { cart, added } = await addItem(
         tx,
         tenant.id,
         cartId,
-        { productId, qty, modifierIds, modifiers, comboSelections, note },
+        { productId, qty, modifierIds, modifiers, comboSelections, note, customText },
         (t, tid, id) => getProductById(t, tid, id, { tz }),
         { cart: locked, settings },
       );

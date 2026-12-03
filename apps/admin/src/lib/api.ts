@@ -1,3 +1,4 @@
+import type { ProductCustomization } from '@vendua/kernel';
 import type { PageTemplate, SectionInstance, StorefrontTokens } from '@vendua/templates';
 import { platform, type PushConfig } from '../platform/index.ts';
 import { mpDeviceId, mpDeviceReady } from './mercadopago.ts';
@@ -354,7 +355,7 @@ export interface Order {
     name: string;
     qty: number;
     unitPriceCents: number;
-    modifiers: { name: string; priceDeltaCents: number; qty?: number }[];
+    modifiers: { name: string; groupName?: string; priceDeltaCents: number; qty?: number }[];
     combo: { slotName: string; name: string; qty: number }[];
     lineTotalCents: number;
     /** the shopper's note for this line ("sem cebola") */
@@ -485,7 +486,7 @@ export interface KitchenItem {
   id: string;
   name: string;
   qty: number;
-  modifiers: { name: string; qty: number }[];
+  modifiers: { name: string; groupName?: string; qty: number }[];
   combo: { slotName: string; name: string; qty: number }[];
   /** the shopper's note for this line ("sem cebola") */
   note?: string | null;
@@ -518,6 +519,7 @@ export interface Product {
   name: string;
   description: string | null;
   priceCents: number;
+  pricePending?: boolean;
   /** "de" price, display-only strike-through; always above priceCents */
   compareAtPriceCents: number | null;
   status: 'active' | 'sold_out' | 'archived';
@@ -667,6 +669,9 @@ export interface OptionItem {
 
 export interface OptionGroup {
   id?: string;
+  sharedKey?: string;
+  sharedRevision?: string | null;
+  linkFrom?: string;
   name: string;
   required?: boolean;
   minSelect: number;
@@ -701,6 +706,7 @@ export interface StorefrontPreview {
 }
 
 export interface ProductDetail extends Product {
+  customization?: ProductCustomization;
   groups: OptionGroup[];
   gallery: { url: string; alt: string | null; width: number | null; height: number | null }[];
   comboSlots: KitSlot[];
@@ -2621,6 +2627,7 @@ export type CopilotActionKind =
   | 'store.special_day'
   | 'product.update'
   | 'products.price'
+  | 'products.link_options'
   | 'coupon.create'
   | 'coupon.update'
   | 'site.build'
@@ -2729,7 +2736,7 @@ export interface PdvQuoteLine {
   qty: number;
   unitPriceCents: number;
   lineTotalCents: number;
-  modifiers: { name: string; qty: number; priceDeltaCents: number }[];
+  modifiers: { name: string; groupName?: string; qty: number; priceDeltaCents: number }[];
   combo: { slotName: string; name: string; qty: number }[];
   note: string | null;
 }
@@ -2859,7 +2866,7 @@ export interface TabRound {
     name: string;
     qty: number;
     lineTotalCents: number;
-    modifiers: { name: string; qty: number }[];
+    modifiers: { name: string; groupName?: string; qty: number }[];
     note: string | null;
   }[];
 }

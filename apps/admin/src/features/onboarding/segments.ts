@@ -6,6 +6,7 @@ import {
   Fish,
   ForkKnife,
   Hamburger,
+  Package,
   IceCream,
   Pizza,
   Wine,
@@ -26,6 +27,7 @@ export type SegmentId =
   | 'padaria'
   | 'japonesa'
   | 'bebidas'
+  | 'artesanato'
   | 'outro';
 
 export type HoursPreset = 'todos' | 'sab' | 'semana' | 'fim' | 'tdom';
@@ -161,13 +163,23 @@ export const SEGMENTS: Segment[] = [
     hours: { preset: 'todos', open: '10:00', close: '23:00' },
   },
   {
+    id: 'artesanato',
+    label: 'Artesanato e personalizados',
+    Icon: Package,
+    praise: 'Vamos montar seu catálogo.',
+    category: 'Peças personalizadas',
+    examples: ['Terço personalizado', 'Pulseira artesanal', 'Lembrança sob encomenda'],
+    taglines: ['Feito à mão', 'Peças personalizadas', 'Encomendas e pronta entrega'],
+    hours: { preset: 'semana', open: '09:00', close: '18:00' },
+  },
+  {
     id: 'outro',
     label: 'Outra coisa',
     Icon: ForkKnife,
     praise: 'Que legal!',
-    category: 'Cardápio',
+    category: 'Produtos',
     examples: ['Seu produto mais vendido', 'O segundo mais pedido', 'Aquele que todo mundo ama'],
-    taglines: ['Feito com carinho', 'Tudo fresquinho', 'Entrega rápida', 'O melhor da cidade'],
+    taglines: ['Feito com carinho', 'Sob encomenda', 'Entrega rápida', 'Confira nossas novidades'],
     hours: { preset: 'sab', open: '09:00', close: '18:00' },
   },
 ];

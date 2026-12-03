@@ -108,6 +108,7 @@ export async function editLineTx(
           where t.tenant_id = l.tenant_id and t.cart_id = l.cart_id and t.id <> l.id
             and t.product_id = l.product_id and t.modifier_ids = l.modifier_ids
             and t.modifier_qty = l.modifier_qty and t.combo_selections = l.combo_selections
+            and t.custom_text = l.custom_text
             and t.note = ${note}
           limit 1
         ) t on true

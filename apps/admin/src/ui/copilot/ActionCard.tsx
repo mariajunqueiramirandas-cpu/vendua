@@ -30,6 +30,7 @@ const KIND_ICON: Record<CopilotActionKind, Icon> = {
   'store.special_day': CalendarStar,
   'product.update': Package,
   'products.price': Tag,
+  'products.link_options': Package,
   'coupon.create': Ticket,
   'coupon.update': Ticket,
   'site.build': MagicWand,

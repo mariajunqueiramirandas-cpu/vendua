@@ -123,7 +123,7 @@ export interface OrderItemView {
   name: string;
   qty: number;
   unitPriceCents: number;
-  modifiers: { name: string; priceDeltaCents: number; qty: number }[];
+  modifiers: { name: string; groupName?: string; priceDeltaCents: number; qty: number }[];
   combo: { slotName: string; name: string; qty: number }[];
   lineTotalCents: number;
   /** the shopper's note for this line ("sem cebola"); null = none */
@@ -193,7 +193,7 @@ type OrderViewRow = OrderRow & {
     name: string;
     qty: number;
     unit_price_cents: number;
-    modifiers: { name: string; priceDeltaCents: number; qty?: number }[];
+    modifiers: { name: string; groupName?: string; priceDeltaCents: number; qty?: number }[];
     combo: { slotName: string; name: string; qty: number }[];
     line_total_cents: number;
     note: string | null;
@@ -269,6 +269,7 @@ function orderViewOf(order: OrderViewRow): OrderView {
       unitPriceCents: i.unit_price_cents,
       modifiers: i.modifiers.map((m) => ({
         name: m.name,
+        ...(m.groupName ? { groupName: m.groupName } : {}),
         priceDeltaCents: m.priceDeltaCents,
         qty: m.qty ?? 1,
       })),
@@ -370,7 +371,7 @@ export interface OrderStatusView {
   items: {
     name: string;
     qty: number;
-    modifiers: { name: string; qty: number }[];
+    modifiers: { name: string; groupName?: string; qty: number }[];
     combo: { slotName: string; name: string; qty: number }[];
     note: string | null;
   }[];
@@ -475,7 +476,11 @@ export function orderStatusOf(o: OrderView, storeName: string): OrderStatusView 
     items: o.items.map((i) => ({
       name: i.name,
       qty: i.qty,
-      modifiers: i.modifiers.map((m) => ({ name: m.name, qty: m.qty })),
+      modifiers: i.modifiers.map((m) => ({
+        name: m.name,
+        ...(m.groupName ? { groupName: m.groupName } : {}),
+        qty: m.qty,
+      })),
       combo: i.combo.map((c) => ({ slotName: c.slotName, name: c.name, qty: c.qty })),
       note: i.note ?? null,
     })),

@@ -100,6 +100,7 @@ const TOUCHES: Record<CopilotActionKind, QueryKey[]> = {
   'store.special_day': [qk.store, qk.home],
   'product.update': [['catalog'], qk.home],
   'products.price': [['catalog'], qk.home],
+  'products.link_options': [['catalog']],
   'coupon.create': [qk.marketing],
   'coupon.update': [qk.marketing],
   'site.build': [qk.account],

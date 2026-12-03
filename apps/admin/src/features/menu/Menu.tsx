@@ -41,6 +41,7 @@ import { toast } from '../../ui/Toast.tsx';
 import {
   BulkCategorySheet,
   BulkMoreSheet,
+  BulkLinkOptionsSheet,
   BulkPreorderSheet,
   BulkPriceSheet,
   BulkScheduleSheet,
@@ -104,6 +105,7 @@ type Sheet_ =
   | 'bulk-preorder'
   | 'bulk-vehicle'
   | 'bulk-stock'
+  | 'bulk-link-options'
   | 'bulk-schedule';
 
 /** what the toast says after the count; [one, many] when it agrees with it */
@@ -860,6 +862,14 @@ export default function Menu() {
         onApply={(categoryId, name) =>
           run('category', [`movido para ${name}`, `movidos para ${name}`], { categoryId })
         }
+      />
+      <BulkLinkOptionsSheet
+        open={sheet === 'bulk-link-options'}
+        onOpenChange={(v) => setSheet(v ? 'bulk-link-options' : null)}
+        products={cats.flatMap((category) => category.products)}
+        count={picked.size}
+        loading={bulk.isPending}
+        onApply={(groupId) => run('link_options', 'grupo vinculado', { groupId })}
       />
       <BulkStockSheet
         open={sheet === 'bulk-stock'}

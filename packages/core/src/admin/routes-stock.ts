@@ -46,10 +46,11 @@ async function listAddons(tx: Sql, tenantId: string, only?: string): Promise<Adm
         status: string;
         product_id: string;
         product_name: string;
+        group_name: string | null;
       }[]
     >`
       select m.stock_key as key, m.name, m.price_delta_cents, m.status, p.id as product_id,
-             p.name as product_name
+             p.name as product_name, case when m.stock_scope is not null then g.name end as group_name
       from modifiers m
         join modifier_groups g on g.id = m.group_id
         join products p on p.id = g.product_id
@@ -86,7 +87,8 @@ async function listAddons(tx: Sql, tenantId: string, only?: string): Promise<Adm
       soldOut: true,
       products: new Map(),
     };
-    a.names.set(o.name, (a.names.get(o.name) ?? 0) + 1);
+    const label = o.group_name ? `${o.group_name} · ${o.name}` : o.name;
+    a.names.set(label, (a.names.get(label) ?? 0) + 1);
     a.prices.set(o.price_delta_cents, (a.prices.get(o.price_delta_cents) ?? 0) + 1);
     a.soldOut &&= o.status === 'sold_out';
     a.products.set(o.product_id, o.product_name);

@@ -6,6 +6,7 @@ import { controlTx } from '../control.ts';
 import { emitControlEvent } from '../control-events.ts';
 import { updateLeadTx } from '../leads.ts';
 import { recordStaffEventTx } from '../staff-events.ts';
+import { DEMO_PHONE } from './demo.ts';
 import type { FleetDeps } from './deps.ts';
 import { lockOpsTx, pendingTx, reconcileTx } from './deploy.ts';
 import { fleetLog, openIncidentTx, resolveIncidentTx } from './incidents.ts';
@@ -25,7 +26,8 @@ export type ProvisionState = 'release' | 'verify' | 'invite' | 'live';
 export interface ProvisioningRow {
   id: string;
   tenant_id: string;
-  source: 'signup' | 'invite';
+  source: 'signup' | 'invite' | 'demo';
+  demo_transferred_at?: Date | null;
   lead_id: string | null;
   state: ProvisionState;
   attempts: number;
@@ -77,7 +79,7 @@ async function factsTx(tx: Sql, d: FleetDeps, tenantId: string): Promise<StoreFa
   const owner = (
     await tx<{ name: string; phone: string; email: string | null }[]>`
       select name, phone, email from merchant_users
-      where tenant_id = ${tenantId} and role = 'owner' order by created_at limit 1
+      where tenant_id = ${tenantId} and role = 'owner' and status = 'active' and not demo_account order by created_at limit 1
     `
   )[0];
   return {
@@ -165,6 +167,7 @@ async function sendInvite(d: FleetDeps, p: ProvisioningRow, f: StoreFacts): Prom
 }
 
 function inviteStep(p: ProvisioningRow, invite: Invite | null): Step | 'send' {
+  if (p.source === 'demo') return { next: 'live', note: 'demonstração pronta' };
   if (p.source !== 'invite')
     return { next: 'live', note: 'cadastro próprio: o dono já está no painel' };
   if (!invite) return 'send';
@@ -242,7 +245,7 @@ async function pass(d: FleetDeps, id: string, invite: Invite | null): Promise<Pa
             { step: 'live' },
             { tenantId: p.tenant_id, dedupeKey: `onboarding:${p.tenant_id}:live` },
           );
-          if (leadId) await moveLeadTx(tx, leadId, 'live', facts.origin);
+          if (leadId && p.source !== 'demo') await moveLeadTx(tx, leadId, 'live', facts.origin);
           await resolveIncidentTx(tx, 'provisioning_stuck', p.id, 'a loja ficou no ar');
         }
         continue;
@@ -365,7 +368,8 @@ export interface InviteInput {
   planId: string;
   ownerName: string;
   ownerPhone: string;
-  ownerEmail: string;
+  ownerEmail: string | null;
+  demo?: boolean;
   leadId: string | null;
 }
 
@@ -378,26 +382,33 @@ export async function createInviteTx(
 ): Promise<ProvisioningRow> {
   if (i.leadId) {
     const lead = (
-      await tx<{ tenant_id: string | null }[]>`select tenant_id from leads where id = ${i.leadId}`
+      await tx<
+        { tenant_id: string | null }[]
+      >`select tenant_id from leads where id = ${i.leadId} for update`
     )[0];
     if (!lead) throw new HttpError(404, 'LEAD_NOT_FOUND', 'lead not found');
     if (lead.tenant_id) throw new HttpError(409, 'LEAD_HAS_STORE', 'this lead already has a store');
   }
   if (!(await tx`select 1 from plans where id = ${i.planId}`)[0])
     throw new HttpError(422, 'BAD_REQUEST', 'unknown plan', { field: 'planId' });
+  const source = i.demo ? 'demo' : 'invite';
   let tenantId: string;
   try {
     tenantId = (
       await tx<{ id: string }[]>`
         select provision_store(${i.slug}, ${i.storeName}, ${i.planId},
           ${platformHost(i.slug, d.storeDomain)}, ${i.ownerName}, ${i.ownerPhone}, ${i.ownerEmail},
-          'invite', ${i.leadId}, ${actor}) as id
+          ${source}, ${i.leadId}, ${actor}) as id
       `
     )[0]!.id;
   } catch (err) {
     if ((err as { code?: string }).code === '23505')
       throw new HttpError(409, 'SLUG_TAKEN', 'this address is taken', { field: 'slug' });
     throw err;
+  }
+  if (i.demo) {
+    await tx`update merchant_users set demo_account = true where tenant_id = ${tenantId} and phone = ${DEMO_PHONE}`;
+    await tx`update store_settings set pause_message = 'Loja de demonstração' where tenant_id = ${tenantId}`;
   }
   await recordStaffEventTx(
     tx,
@@ -433,6 +444,7 @@ export function provisioningJson(
     host: p.host ?? null,
     storeName: p.name ?? null,
     source: p.source,
+    demoTransferredAt: p.demo_transferred_at ?? null,
     leadId: p.lead_id,
     leadName: p.lead_name ?? null,
     state: p.state,

@@ -1,3 +1,5 @@
+import { parseCustomization, type Customization } from '../modules/customization.ts';
+import { linkOptionGroup, lockSharedOptions, syncOptionGroup } from './shared-options.ts';
 import type { Sql } from '../platform/db.ts';
 import {
   HttpError,
@@ -131,6 +133,7 @@ export interface AdminProductRow {
   dominant: string | null;
   mediaCount: number;
   groupCount: number;
+  customization: Customization;
   waiting: number;
   /** unit cost; null = not stated */
   costCents: number | null;
@@ -146,7 +149,7 @@ export interface AdminProductRow {
 }
 
 const productCols = (tx: Sql) => tx`
-  p.id, p.category_id as "categoryId", p.slug, p.name, p.description, p.base_price_cents as "priceCents",
+  p.id, p.category_id as "categoryId", p.slug, p.name, p.description, p.base_price_cents as "priceCents", p.price_pending as "pricePending", p.customization,
   p.compare_at_price_cents as "compareAtPriceCents", p.status, p.kind,
   p.stock_quantity as "stockQuantity", p.low_stock_threshold as "lowStockThreshold",
   p.requires_preorder as "requiresPreorder", p.preorder_lead_days as "preorderLeadDays",
@@ -219,9 +222,11 @@ async function productDetail(tx: Sql, tenantId: string, id: string) {
         min_select: number;
         max_select: number;
         pricing_rule: string;
+        shared_key: string | null;
+        shared_revision: string | null;
       }[]
     >`
-      select id, name, required, min_select, max_select, pricing_rule from modifier_groups
+      select id, name, required, min_select, max_select, pricing_rule, shared_key, shared_revision from modifier_groups
       where tenant_id = ${tenantId} and product_id = ${id} order by sort, name
     `,
     tx<
@@ -268,6 +273,7 @@ async function productDetail(tx: Sql, tenantId: string, id: string) {
         minSelect: g.min_select,
         maxSelect: g.max_select,
         pricingRule: g.pricing_rule,
+        ...(g.shared_key ? { sharedKey: g.shared_key, sharedRevision: g.shared_revision } : {}),
         options: options
           .filter((o) => o.group_id === g.id)
           .map((o) => ({
@@ -580,8 +586,19 @@ export function mountCatalog(d: AdminDeps) {
         set.description = optText(body.description, 'description', 1000) ?? null;
         changes.push('descrição');
       }
+      if (body.customization !== undefined) {
+        await lockSharedOptions(tx, t.id);
+        const options = await tx<{ id: string; sort: number; groupId: string }[]>`
+          select m.id, g.sort, g.id as "groupId" from modifiers m
+          join modifier_groups g on g.id = m.group_id
+          where g.tenant_id = ${t.id} and g.product_id = ${id}
+        `;
+        set.customization = tx.json(parseCustomization(body.customization, options) as never);
+        changes.push('personalização');
+      }
       if (body.priceCents !== undefined) {
         set.base_price_cents = int(body.priceCents, 'priceCents', 0, MAX_PRICE);
+        set.price_pending = false;
         changes.push('preço');
       }
       if (body.pricing !== undefined && body.costCents !== undefined)
@@ -900,6 +917,8 @@ export function mountCatalog(d: AdminDeps) {
           );
         return {
           id: typeof g.id === 'string' && UUID_RE.test(g.id) ? g.id : null,
+          linkFrom: typeof g.linkFrom === 'string' && UUID_RE.test(g.linkFrom) ? g.linkFrom : null,
+          sharedRevision: typeof g.sharedRevision === 'string' ? g.sharedRevision : null,
           name,
           required: minSelect > 0,
           minSelect,
@@ -908,6 +927,7 @@ export function mountCatalog(d: AdminDeps) {
           options: parsed,
         };
       });
+      await lockSharedOptions(tx, t.id);
       const p = await productRow(tx, t.id, id);
       const keepGroups = groups.map((g) => g.id).filter(Boolean) as string[];
       await tx`
@@ -915,6 +935,24 @@ export function mountCatalog(d: AdminDeps) {
           and not (id = any(${keepGroups}::uuid[]))
       `;
       for (const [gs, g] of groups.entries()) {
+        if (g.linkFrom && !g.id) {
+          await linkOptionGroup(tx, t.id, id, g.linkFrom, gs);
+          continue;
+        }
+        const current = g.id
+          ? (
+              await tx<{ shared_key: string | null; shared_revision: string | null }[]>`
+              select shared_key, shared_revision from modifier_groups
+              where tenant_id = ${t.id} and product_id = ${id} and id = ${g.id}
+            `
+            )[0]
+          : undefined;
+        if (current?.shared_key && current.shared_revision !== g.sharedRevision)
+          throw new HttpError(
+            409,
+            'SHARED_GROUP_CHANGED',
+            'O grupo compartilhado mudou. Recarregue para editar.',
+          );
         const existing = g.id
           ? (
               await tx<{ id: string }[]>`
@@ -929,8 +967,9 @@ export function mountCatalog(d: AdminDeps) {
           (
             await tx<{ id: string }[]>`
               insert into modifier_groups (tenant_id, product_id, name, required, min_select, max_select,
-                                           pricing_rule, sort)
-              values (${t.id}, ${id}, ${g.name}, ${g.required}, ${g.minSelect}, ${g.maxSelect}, ${g.pricingRule}, ${gs})
+                                           pricing_rule, sort, stock_scope)
+              values (${t.id}, ${id}, ${g.name}, ${g.required}, ${g.minSelect}, ${g.maxSelect},
+                      ${g.pricingRule}, ${gs}, vendua_stock_key(${g.name}))
               returning id
             `
           )[0]!.id;
@@ -972,6 +1011,7 @@ export function mountCatalog(d: AdminDeps) {
                         ${col(fresh, 'sort')}::int[])
               as v(name, delta, status, max_qty, description, image_url, sort)
           `;
+        if (current?.shared_key) await syncOptionGroup(tx, t.id, gid, current.shared_key);
       }
       await audit(tx, t.id, m, {
         action: 'product.options',
@@ -979,7 +1019,7 @@ export function mountCatalog(d: AdminDeps) {
         entityId: id,
         summary: `editou as opções de "${p.name}" (${groups.length} grupos)`,
       });
-      await emitAdminTx(tx, t.id, 'catalog', id);
+      await emitAdminTx(tx, t.id, 'catalog');
       return { status: 200, body: await productDetail(tx, t.id, id) };
     }),
   );
@@ -1082,6 +1122,7 @@ export function mountCatalog(d: AdminDeps) {
       const body = await bodyOf(c, 512 * 1024);
       const action = oneOf(body.action, 'action', BULK_ACTIONS);
       if (action === 'revert') return revertBulk(tx, t.id, m, body.items);
+      if (action === 'link_options') await lockSharedOptions(tx, t.id);
       const ids = uuidList(body.ids, 'ids', 300);
       // id order, the same as checkout's row locks
       const rows = (
@@ -1090,13 +1131,36 @@ export function mountCatalog(d: AdminDeps) {
           where p.tenant_id = ${t.id} and p.id = any(${ids}::uuid[]) order by p.id for update
         `
       ).filter((r) => (action === 'restore' ? r.deleted : !r.deleted));
-      const live = rows.map((r) => r.id);
+      let live = rows.map((r) => r.id);
       let summary = '';
       let before: Record<string, unknown>[] | undefined;
       let created: string[] | undefined;
       let woken = 0;
       const n = `${live.length} ${live.length === 1 ? 'produto' : 'produtos'}`;
-      if (action === 'category') {
+      if (action === 'link_options') {
+        if (live.length > BULK_COPY_MAX)
+          throw new HttpError(
+            422,
+            'BAD_REQUEST',
+            `Escolha até ${BULK_COPY_MAX} produtos para vincular.`,
+          );
+        const groupId = uuidList([body.groupId], 'groupId', 1)[0]!;
+        const sorts = await tx<{ product_id: string; next: number }[]>`
+          select product_id, (max(sort) + 1)::int as next from modifier_groups
+          where tenant_id = ${t.id} and product_id = any(${live}::uuid[]) group by product_id
+        `;
+        const byProduct = new Map(sorts.map((r) => [r.product_id, r.next]));
+        const linked = [];
+        before = [];
+        for (const id of live) {
+          const group = await linkOptionGroup(tx, t.id, id, groupId, byProduct.get(id) ?? 0, true);
+          if (!group) continue;
+          linked.push(id);
+          before.push({ id, linkedGroupId: group.id, linkedRevision: group.shared_revision });
+        }
+        live = linked;
+        summary = `vinculou um grupo de opções a ${live.length} produtos`;
+      } else if (action === 'category') {
         const categoryId = await categoryOf(tx, t.id, body.categoryId);
         before = rows.map((r) => ({ id: r.id, categoryId: r.categoryId }));
         await tx`update products set category_id = ${categoryId} where tenant_id = ${t.id} and id = any(${live}::uuid[])`;
@@ -1143,12 +1207,13 @@ export function mountCatalog(d: AdminDeps) {
         before = rows.map((r) => ({
           id: r.id,
           priceCents: r.priceCents,
+          pricePending: r.pricePending,
           compareAtPriceCents: r.compareAtPriceCents,
           promoSchedule: r.promoSchedule,
         }));
         if (next.length)
           await tx`
-            update products p set base_price_cents = v.base, compare_at_price_cents = v.cmp,
+            update products p set base_price_cents = v.base, price_pending = p.price_pending and v.base = 0, compare_at_price_cents = v.cmp,
               promo_schedule = case when v.promo is not null
                 then jsonb_set(p.promo_schedule, '{priceCents}', to_jsonb(v.promo)) end
             from unnest(${live}::uuid[], ${next.map((x) => x.base)}::int[],
@@ -1263,6 +1328,7 @@ export function mountCatalog(d: AdminDeps) {
           ids: live,
           ...pickBody(body, [
             'categoryId',
+            'groupId',
             'percent',
             'amountCents',
             'stockQuantity',
@@ -1583,13 +1649,13 @@ async function duplicateTx(tx: Sql, tenantId: string, id: string, to: string | n
   const name = moved ? src.name : `${src.name} (cópia)`.slice(0, 120);
   const copy = (
     await tx<{ id: string }[]>`
-      insert into products (tenant_id, category_id, slug, name, description, base_price_cents,
+      insert into products (tenant_id, category_id, slug, name, description, base_price_cents, price_pending,
                             compare_at_price_cents, promo_schedule, status, sold_out_until,
                             figure_variant, tags, kind, requires_preorder, preorder_lead_days,
                             preorder_when_sold_out, delivery_vehicle, delivery_policy, availability_schedule, sort,
                             low_stock_threshold, dietary)
       select tenant_id, ${moved ? to : tx`category_id`}, ${await uniqueSlug(tx, 'products', tenantId, name)}, ${name}, description,
-             base_price_cents, compare_at_price_cents, promo_schedule,
+             base_price_cents, price_pending, compare_at_price_cents, promo_schedule,
              ${moved ? tx`status` : 'archived'}, ${moved ? tx`sold_out_until` : null},
              figure_variant, tags, kind, requires_preorder, preorder_lead_days,
              preorder_when_sold_out, delivery_vehicle, delivery_policy, availability_schedule,
@@ -1611,12 +1677,13 @@ async function duplicateTx(tx: Sql, tenantId: string, id: string, to: string | n
   const groups = await tx<
     { id: string }[]
   >`select id from modifier_groups where tenant_id = ${tenantId} and product_id = ${id}`;
+  const optionIds = new Map<string, string>();
   for (const g of groups) {
     const ng = (
       await tx<{ id: string }[]>`
         insert into modifier_groups (tenant_id, product_id, name, required, min_select, max_select,
-                                     pricing_rule, sort)
-        select tenant_id, ${copy}, name, required, min_select, max_select, pricing_rule, sort
+                                     pricing_rule, sort, stock_scope)
+        select tenant_id, ${copy}, name, required, min_select, max_select, pricing_rule, sort, stock_scope
         from modifier_groups where id = ${g.id}
         returning id
       `
@@ -1627,6 +1694,13 @@ async function duplicateTx(tx: Sql, tenantId: string, id: string, to: string | n
       select tenant_id, ${ng}, name, price_delta_cents, status, max_qty, description, image_url, sort
       from modifiers where group_id = ${g.id}
     `;
+    const options = await tx<{ source: string; copy: string }[]>`
+      select source.id as source, new.id as copy from modifiers source
+      join modifiers new on new.tenant_id = source.tenant_id and new.group_id = ${ng}
+        and new.name = source.name and new.sort = source.sort
+      where source.tenant_id = ${tenantId} and source.group_id = ${g.id}
+    `;
+    for (const option of options) optionIds.set(option.source, option.copy);
     // each option's ficha goes to its copy (same name and place in the group)
     await tx`
       insert into recipe_lines (tenant_id, modifier_id, ingredient_id, qty_milli, mode, sort)
@@ -1639,6 +1713,23 @@ async function duplicateTx(tx: Sql, tenantId: string, id: string, to: string | n
         ) nm on true
       where r.tenant_id = ${tenantId}
     `;
+  }
+  if (src.customization && Object.keys(src.customization).length) {
+    const config: Customization = {
+      ...src.customization,
+      conditions: (src.customization.conditions ?? []).flatMap(({ optionId, requiresId }) => {
+        const target = optionIds.get(optionId);
+        const prerequisite = optionIds.get(requiresId);
+        return target && prerequisite ? [{ optionId: target, requiresId: prerequisite }] : [];
+      }),
+      prices: (src.customization.prices ?? []).flatMap(({ a, b, deltaCents }) => {
+        const first = optionIds.get(a);
+        const second = optionIds.get(b);
+        return first && second ? [{ a: first, b: second, deltaCents }] : [];
+      }),
+    };
+    await tx`update products set customization = ${tx.json(config as never)}
+      where tenant_id = ${tenantId} and id = ${copy}`;
   }
   await tx`
     insert into recipe_lines (tenant_id, product_id, ingredient_id, qty_milli, mode, sort)
@@ -1670,6 +1761,7 @@ const BULK_ACTIONS = [
   'sold_out',
   'hidden',
   'category',
+  'link_options',
   'price_percent',
   'price_amount',
   'stock',
@@ -1691,6 +1783,7 @@ interface BulkRow {
   id: string;
   name: string;
   priceCents: number;
+  pricePending: boolean;
   compareAtPriceCents: number | null;
   promoSchedule: PromoSchedule | null;
   status: string;
@@ -1706,7 +1799,7 @@ interface BulkRow {
 }
 
 const bulkCols = (tx: Sql) => tx`
-  p.id, p.name, p.base_price_cents as "priceCents", p.compare_at_price_cents as "compareAtPriceCents",
+  p.id, p.name, p.base_price_cents as "priceCents", p.price_pending as "pricePending", p.compare_at_price_cents as "compareAtPriceCents",
   p.promo_schedule as "promoSchedule", p.status, p.sold_out_until as "soldOutUntil",
   p.category_id as "categoryId", p.stock_quantity as "stockQuantity",
   p.availability_schedule as "availabilitySchedule", p.requires_preorder as "requiresPreorder",
@@ -1735,7 +1828,8 @@ async function restore(tx: Sql, tenantId: string, ids: string[]) {
 interface Revert {
   id: string;
   categoryId?: string;
-  price?: { base: number; cmp: number | null; promo: PromoSchedule | null };
+  price?: { base: number; pending: boolean; cmp: number | null; promo: PromoSchedule | null };
+  linkedGroup?: { id: string; revision: string };
   status?: { status: 'active' | 'sold_out' | 'archived'; until: Date | null };
   stock?: number | null;
   schedule?: AvailabilitySchedule | null;
@@ -1749,6 +1843,11 @@ function parseRevert(x: unknown, i: number): Revert {
   if (!isObj(x) || typeof x.id !== 'string' || !UUID_RE.test(x.id))
     throw new HttpError(422, 'BAD_REQUEST', `${at}.id must be an id`, { field: `${at}.id` });
   const out: Revert = { id: x.id.toLowerCase() };
+  if (x.linkedGroupId !== undefined) {
+    const [id] = uuidList([x.linkedGroupId], 'linkedGroupId', 1);
+    const [revision] = uuidList([x.linkedRevision], 'linkedRevision', 1);
+    out.linkedGroup = { id: id!, revision: revision! };
+  }
   if (x.categoryId !== undefined) {
     if (typeof x.categoryId !== 'string' || !UUID_RE.test(x.categoryId))
       throw new HttpError(422, 'BAD_REQUEST', 'pick a category', { field: `${at}.categoryId` });
@@ -1769,7 +1868,7 @@ function parseRevert(x: unknown, i: number): Revert {
       throw new HttpError(422, 'BAD_REQUEST', 'the promotion price must be below the price', {
         field: `${at}.promoSchedule.priceCents`,
       });
-    out.price = { base, cmp, promo };
+    out.price = { base, pending: x.pricePending === true && base === 0, cmp, promo };
   }
   if (x.status !== undefined) {
     const status = oneOf(x.status, `${at}.status`, ['active', 'sold_out', 'archived'] as const);
@@ -1811,6 +1910,7 @@ async function revertBulk(tx: Sql, tenantId: string, m: Merchant, raw: unknown) 
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > 300)
     throw new HttpError(422, 'BAD_REQUEST', 'items must list 1–300 products', { field: 'items' });
   const byId = new Map(raw.map((x, i) => parseRevert(x, i)).map((r) => [r.id, r]));
+  if ([...byId.values()].some((entry) => entry.linkedGroup)) await lockSharedOptions(tx, tenantId);
   const ids = [...byId.keys()].sort();
   const live = (
     await tx<{ id: string }[]>`
@@ -1828,8 +1928,17 @@ async function revertBulk(tx: Sql, tenantId: string, m: Merchant, raw: unknown) 
       if (!cats.has(x.categoryId)) cats.add(await categoryOf(tx, tenantId, x.categoryId));
       set.category_id = x.categoryId;
     }
+    if (x.linkedGroup) {
+      const removed = await tx`
+        delete from modifier_groups where tenant_id = ${tenantId} and product_id = ${id}
+          and id = ${x.linkedGroup.id} and shared_revision = ${x.linkedGroup.revision} returning id
+      `;
+      if (!removed.length)
+        throw new HttpError(409, 'SHARED_GROUP_CHANGED', 'O grupo mudou desde a vinculação.');
+    }
     if (x.price) {
       set.base_price_cents = x.price.base;
+      set.price_pending = x.price.pending;
       set.compare_at_price_cents = x.price.cmp;
       set.promo_schedule = x.price.promo ? tx.json(x.price.promo as never) : null;
     }

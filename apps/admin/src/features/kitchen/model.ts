@@ -101,8 +101,8 @@ export function allergySegments(text: string): { text: string; hit: boolean }[] 
   return out;
 }
 
-export const modifierLabel = (m: { name: string; qty: number }) =>
-  m.qty > 1 ? `${m.qty}× ${m.name}` : m.name;
+export const modifierLabel = (m: { name: string; groupName?: string; qty: number }) =>
+  `${m.groupName ? `${m.groupName}: ` : ''}${m.qty > 1 ? `${m.qty}× ` : ''}${m.name}`;
 
 export interface AllDayRow {
   /** the dish, folded so "X-Burger" and "x-burger " count together */

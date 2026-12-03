@@ -47,6 +47,7 @@ import { startDomainJobs } from './modules/domains/jobs.ts';
 import { signupAccessCode } from './modules/billing/signup.ts';
 import { fleetDeps } from './modules/fleet/deps.ts';
 import { startFleetJobs } from './modules/fleet/jobs.ts';
+import { MAX_CATALOG_PDF, catalogReader } from './modules/menu-import/ai-catalog.ts';
 import { startMenuImportJobs } from './modules/menu-import/jobs.ts';
 import { startWebAnalyticsJobs } from './modules/web-analytics.ts';
 import { startStoreWhatsappWatch } from './store-whatsapp/watch.ts';
@@ -152,7 +153,11 @@ const stopDomainJobs = startDomainJobs(jobsSql, {
 const stopFleetJobs = startFleetJobs(fleetDeps(jobsSql, { notify }));
 
 // menu import ("cole o link do seu cardápio"): reads pasted stores, re-hosts their photos
-const stopMenuImportJobs = startMenuImportJobs({ sql: jobsSql });
+const catalogKey = process.env.MISTRAL_API_KEY?.trim();
+const stopMenuImportJobs = startMenuImportJobs({
+  sql: jobsSql,
+  ...(catalogKey ? { catalog: catalogReader(catalogKey) } : {}),
+});
 
 // privacy-first page views (ADR 0028): the daily salt and 13-month retention expire on a clock
 const stopWebAnalyticsJobs = startWebAnalyticsJobs(jobsSql);
@@ -278,14 +283,13 @@ onUnhandledError(unhandledErrorReporter(sql));
 // Hono compiles its router on the first request it matches (~15 ms with Core's routes): spend it
 // here rather than on a shopper's first request
 await app.request('http://localhost/healthz');
-// Routes cap their own bodies (32 KB by default, media 2 MB), but only once read: a chunked upload
-// with no length would be buffered whole first, up to Bun's 128 MB default. 4 MiB covers every
-// route's cap with room.
+// Bun enforces the largest route limit before application parsing. The CRM accepts PDF uploads
+// up to 10 MiB. Other routes retain their existing limits.
 const server = Bun.serve({
   port,
   fetch: app.fetch,
   idleTimeout: 60,
-  maxRequestBodySize: 4 * 1024 * 1024,
+  maxRequestBodySize: MAX_CATALOG_PDF,
 });
 log.info({ port }, 'listening');
 // One active store's storefront reads, in the background: their code compiles and their statements

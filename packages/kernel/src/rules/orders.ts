@@ -197,7 +197,7 @@ export function adjustmentText(
 }
 
 type SummaryLine = {
-  modifiers: { name: string; priceDeltaCents: number; qty?: number }[];
+  modifiers: { name: string; groupName?: string; priceDeltaCents: number; qty?: number }[];
   combo?: { name: string; qty: number }[];
 };
 
@@ -206,7 +206,7 @@ type SummaryLine = {
 export function lineSummary(item: SummaryLine, currency = 'BRL'): string {
   return [
     ...item.modifiers.map((m) => {
-      const name = (m.qty ?? 1) > 1 ? `${m.qty}× ${m.name}` : m.name;
+      const name = `${m.groupName ? `${m.groupName}: ` : ''}${(m.qty ?? 1) > 1 ? `${m.qty}× ` : ''}${m.name}`;
       return m.priceDeltaCents > 0
         ? `${name} (+${formatCents(m.priceDeltaCents, currency)})`
         : name;

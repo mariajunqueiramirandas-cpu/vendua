@@ -1,6 +1,7 @@
 import type { Sql } from '../platform/db.ts';
 import { HttpError } from '../platform/http.ts';
 import { localParts, type LocalParts } from '../platform/tz.ts';
+import type { Customization } from './customization.ts';
 import { fromPriceCents } from './cart.ts';
 import type { ComboSlot, ComboSlotItem } from './combos.ts';
 import type { DeliveryPolicy } from './delivery-policy.ts';
@@ -166,6 +167,7 @@ export interface ProductSummary {
   name: string;
   description: string | null;
   basePriceCents: number;
+  pricePending?: boolean;
   /** display-only "de" price (strike-through), always above basePriceCents; null = no promo */
   compareAtPriceCents: number | null;
   /** display-only "a partir de": the cheapest configured unit, when above basePriceCents */
@@ -240,6 +242,7 @@ export interface MediaItem {
 }
 
 export interface ProductDetail extends ProductSummary {
+  customization?: Customization;
   modifierGroups: ModifierGroup[];
   gallery: MediaItem[];
   /** kind 'combo' only; [] otherwise */
@@ -263,6 +266,8 @@ interface ProductRow {
   name: string;
   description: string | null;
   base_price_cents: number;
+  price_pending?: boolean;
+  customization?: Customization;
   compare_at_price_cents: number | null;
   status: ProductSummary['status'];
   figure_variant: ProductSummary['figureVariant'];
@@ -415,6 +420,7 @@ function toSummary(
     name: row.name,
     description: row.description,
     basePriceCents: price.base,
+    ...(row.price_pending ? { pricePending: true } : {}),
     compareAtPriceCents: price.compareAt,
     fromPriceCents: from !== null && from > price.base ? from : null,
     ...(promo
@@ -441,12 +447,12 @@ function toSummary(
 }
 
 const productColumns = (tx: Sql) => tx`
-  p.id, p.category_id, p.slug, p.name, p.description, p.base_price_cents, p.compare_at_price_cents,
+  p.id, p.category_id, p.slug, p.name, p.description, p.base_price_cents, p.compare_at_price_cents, p.price_pending, p.customization,
   p.status, p.figure_variant,
   p.tags, p.kind, p.stock_quantity, p.low_stock_threshold, p.requires_preorder, p.preorder_lead_days,
   p.preorder_when_sold_out, p.delivery_policy, p.availability_schedule, p.promo_schedule, p.dietary,
   (select m.url from product_media m where m.product_id = p.id order by m.sort, m.id limit 1) as image_url,
-  (p.kind = 'combo' or exists (select 1 from modifier_groups g where g.product_id = p.id)) as needs_choices
+  (p.price_pending or p.customization <> '{}'::jsonb or p.kind = 'combo' or exists (select 1 from modifier_groups g where g.product_id = p.id)) as needs_choices
 `;
 
 /** When the next window in these schedules opens or closes (store time); null when none. */
@@ -731,6 +737,9 @@ async function attachDetails(
     out.set(product.id, {
       ...summaries.get(product.id)!,
       modifierGroups: groups.get(product.id) ?? [],
+      ...(product.customization && Object.keys(product.customization).length
+        ? { customization: product.customization }
+        : {}),
       gallery: gallery
         .filter((m) => m.product_id === product.id)
         .map((m) => ({ url: m.url, alt: m.alt, width: m.width, height: m.height })),
@@ -840,6 +849,7 @@ export async function loadComboSlotsFor(
 export interface StorefrontPreview {
   status: ProductSummary['status'];
   basePriceCents: number;
+  pricePending?: boolean;
   compareAtPriceCents: number | null;
   fromPriceCents: number | null;
   promoLabel: string | null;
@@ -881,6 +891,7 @@ export async function storefrontPreview(
   return {
     status: s.status,
     basePriceCents: s.basePriceCents,
+    ...(s.pricePending ? { pricePending: true } : {}),
     compareAtPriceCents: s.compareAtPriceCents,
     fromPriceCents: s.fromPriceCents,
     promoLabel: s.promoLabel ?? null,

@@ -187,6 +187,7 @@ export function validateCheckout<Z extends ZoneLike>(
         item.modifierIds,
         item.comboSelections ?? [],
         item.modifierQty ?? {},
+        item.customText ?? {},
       );
       if (invalid) {
         // itemId: the bag line to fix

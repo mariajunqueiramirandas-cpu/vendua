@@ -1707,7 +1707,8 @@ export interface Provisioning {
   /** the store's primary host */
   host: string | null;
   storeName: string | null;
-  source: 'signup' | 'invite';
+  source: 'signup' | 'invite' | 'demo';
+  demoTransferredAt: string | null;
   leadId: string | null;
   leadName: string | null;
   state: ProvisionState;
@@ -1755,6 +1756,7 @@ export interface ProvisionInput {
   ownerName: string;
   ownerPhone: string;
   ownerEmail: string;
+  demo?: boolean;
 }
 
 const enc = encodeURIComponent;
@@ -1797,6 +1799,18 @@ const controlPlane = {
       method: 'POST',
       body: JSON.stringify(b),
     }),
+  demoStoreLogin: (id: string) =>
+    req<{ url: string; expiresAt: string }>(`/fleet/provisionings/${enc(id)}/demo-login`, {
+      method: 'POST',
+    }),
+  transferDemoStore: (
+    id: string,
+    owner: Pick<ProvisionInput, 'ownerName' | 'ownerPhone' | 'ownerEmail'>,
+  ) =>
+    req<{ provisioning: Provisioning }>(`/fleet/provisionings/${enc(id)}/transfer`, {
+      method: 'POST',
+      body: JSON.stringify(owner),
+    }),
   retryProvisioning: (id: string) =>
     req<{ provisioning: Provisioning }>(`/fleet/provisionings/${id}/retry`, { method: 'POST' }),
   slugStatus: (slug: string) =>
@@ -1819,7 +1833,7 @@ const controlPlane = {
 /** A menu import (docs/menu-import.md) — the subset the CRM shows. */
 export interface MenuImport {
   id: string;
-  platform: string;
+  platform: string | null;
   sourceUrl: string;
   status: 'reading' | 'ready' | 'failed' | 'applying' | 'applied' | 'expired';
   errorCode: 'NOT_FOUND' | 'BLOCKED' | 'UNREADABLE' | 'TOO_LARGE' | 'TIMEOUT' | null;
@@ -1842,7 +1856,20 @@ export interface MenuImport {
     store: { name?: string | undefined };
     categories: {
       name: string;
-      products: { name: string; priceCents: number; status: string }[];
+      products: {
+        name: string;
+        priceCents: number;
+        pricePending?: boolean;
+        status: string;
+        optionGroups: {
+          name: string;
+          min: number;
+          max: number;
+          options: number;
+          shared?: boolean;
+          choices?: { name: string; priceDeltaCents: number }[];
+        }[];
+      }[];
     }[];
   } | null;
   lost: {
@@ -1859,10 +1886,18 @@ export type ImportSection = 'profile' | 'hours' | 'delivery';
 const menuImports = {
   storeImports: (slug: string) =>
     req<{ imports: MenuImport[] }>(`/stores/${encodeURIComponent(slug)}/imports`),
-  startStoreImport: (slug: string, url: string) =>
-    req<{ id: string; platform: string }>(`/stores/${encodeURIComponent(slug)}/imports`, {
+  startStoreImport: (slug: string, source: string | File) =>
+    req<{ id: string; platform: string | null }>(`/stores/${encodeURIComponent(slug)}/imports`, {
       method: 'POST',
-      body: JSON.stringify({ url }),
+      ...(typeof source === 'string'
+        ? { body: JSON.stringify({ url: source }) }
+        : {
+            body: source,
+            headers: {
+              'content-type': 'application/pdf',
+              'x-catalog-filename': encodeURIComponent(source.name),
+            },
+          }),
     }),
   menuImport: (id: string) => req<MenuImport>(`/imports/${encodeURIComponent(id)}`),
   applyMenuImport: (id: string, body: { mode: 'add' | 'replace'; sections: ImportSection[] }) =>

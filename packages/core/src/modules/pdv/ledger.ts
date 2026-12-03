@@ -284,7 +284,7 @@ export interface TabRound {
     name: string;
     qty: number;
     lineTotalCents: number;
-    modifiers: { name: string; qty: number }[];
+    modifiers: { name: string; groupName?: string; qty: number }[];
     note: string | null;
   }[];
 }
@@ -403,7 +403,7 @@ export async function tabDetail(
           name: string;
           qty: number;
           line_total_cents: number;
-          modifiers: { name: string; qty?: number }[];
+          modifiers: { name: string; groupName?: string; qty?: number }[];
           note: string | null;
         }[];
       }[]
@@ -454,7 +454,11 @@ export async function tabDetail(
         name: i.name,
         qty: i.qty,
         lineTotalCents: i.line_total_cents,
-        modifiers: i.modifiers.map((m) => ({ name: m.name, qty: m.qty ?? 1 })),
+        modifiers: i.modifiers.map((m) => ({
+          name: m.name,
+          ...(m.groupName ? { groupName: m.groupName } : {}),
+          qty: m.qty ?? 1,
+        })),
         note: i.note,
       })),
     })),

@@ -188,6 +188,17 @@ export async function applyImport(
     ).map((r) => [r.category_id, r.max]),
   );
   const idByRef = new Map<string, string>();
+  const groupUses = new Map<string, number>();
+  for (const category of doc.categories)
+    for (const product of category.products)
+      for (const group of product.optionGroups)
+        if (group.sharedRef)
+          groupUses.set(group.sharedRef, (groupUses.get(group.sharedRef) ?? 0) + 1);
+  const shared = new Map<string, { key: string; revision: string; options: string[] }>();
+  const groupIdentity = (ref?: string) => (ref ? shared.get(ref) : undefined);
+  for (const [ref, count] of groupUses)
+    if (count > 1)
+      shared.set(ref, { key: crypto.randomUUID(), revision: crypto.randomUUID(), options: [] });
   const kits: { id: string; p: ImportProduct }[] = [];
   let products = 0;
   let hidden = 0;
@@ -204,6 +215,7 @@ export async function applyImport(
       name: p.name,
       description: p.description ?? null,
       base_price_cents: p.priceCents,
+      price_pending: !!p.pricePending,
       compare_at_price_cents: p.compareAtPriceCents ?? null,
       status: p.status,
       kind: 'simple',
@@ -228,7 +240,7 @@ export async function applyImport(
       if (p.ref) idByRef.set(p.ref, id);
       if (p.status === 'archived') hidden++;
       if (p.kit) kits.push({ id, p });
-      p.images.forEach((url, i) =>
+      [...p.images, ...(p.photoRefs ?? []).map((ref) => `asset:${ref}`)].forEach((url, i) =>
         queue.push({
           kind: 'product',
           product_id: id,
@@ -248,6 +260,12 @@ export async function applyImport(
           min_select: g.min,
           max_select: g.max,
           pricing_rule: g.pricingRule ?? 'sum',
+          stock_scope:
+            doc.source.platform === 'pdf' || doc.source.platform === 'web'
+              ? tx`vendua_stock_key(${g.name})`
+              : null,
+          shared_key: groupIdentity(g.sharedRef)?.key ?? null,
+          shared_revision: groupIdentity(g.sharedRef)?.revision ?? null,
           sort: gi,
         }),
       );
@@ -265,10 +283,13 @@ export async function applyImport(
     for (const [pi, p] of c.products.entries())
       for (const [gi, g] of p.optionGroups.entries()) {
         const gid = groupId.get(`${ids[pi]}:${gi}`)!;
+        const identity = groupIdentity(g.sharedRef);
         g.options.forEach((o, oi) => {
+          if (identity) identity.options[oi] ??= crypto.randomUUID();
           optionRows.push({
             tenant_id: tenantId,
             group_id: gid,
+            shared_option_key: identity?.options[oi] ?? null,
             name: o.name,
             price_delta_cents: o.priceDeltaCents,
             status: o.soldOut ? 'sold_out' : 'active',
@@ -276,8 +297,8 @@ export async function applyImport(
             description: o.description ?? null,
             sort: oi,
           });
-          if (o.imageUrl)
-            optionImages.push({ key: `${gid}:${oi}`, url: o.imageUrl, subject: o.name });
+          const url = o.photoRef ? `asset:${o.photoRef}` : o.imageUrl;
+          if (url) optionImages.push({ key: `${gid}:${oi}`, url, subject: o.name });
         });
       }
     const options = await insertMany<{ id: string; group_id: string; sort: number }>(

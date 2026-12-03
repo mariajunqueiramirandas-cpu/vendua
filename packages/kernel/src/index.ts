@@ -155,6 +155,8 @@ export type {
   CatalogProduct,
   CatalogCategory,
   ProductDetail,
+  ProductCustomization,
+  CustomText,
   Notice,
   NoticeAction,
   NoticeSeverity,

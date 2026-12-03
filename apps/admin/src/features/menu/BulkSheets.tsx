@@ -5,6 +5,7 @@ import {
   Clock,
   Copy,
   FolderSimple,
+  LinkSimple,
   Moped,
   Package,
   Plus,
@@ -13,11 +14,21 @@ import {
   type Icon,
 } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import type { AvailabilitySchedule, Category, Product } from '../../lib/api.ts';
+import { useQuery } from '@tanstack/react-query';
+import { api, type AvailabilitySchedule, type Category, type Product } from '../../lib/api.ts';
+import { qk } from '../../lib/query.ts';
 import { money, plural } from '../../lib/format.ts';
 import { Button } from '../../ui/Button.tsx';
 import { ChoiceCards } from '../../ui/Choice.tsx';
-import { Chips, Field, MoneyField, Segmented, Stepper, TextInput } from '../../ui/fields.tsx';
+import {
+  Chips,
+  Field,
+  MoneyField,
+  Segmented,
+  Select,
+  Stepper,
+  TextInput,
+} from '../../ui/fields.tsx';
 import { Notice } from '../../ui/Notice.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
 import { MAX_WINDOWS, scheduleSentence, windowProblem, type ScheduleWindow } from './schedule.ts';
@@ -27,7 +38,7 @@ import { WindowRow } from './ScheduleEditor.tsx';
 // (prices in integer cents) and answers with what it replaced, which "desfazer" sends back.
 
 export type BulkMore =
-  'category' | 'copy' | 'preorder' | 'vehicle' | 'stock' | 'schedule' | 'delete';
+  'category' | 'copy' | 'preorder' | 'vehicle' | 'stock' | 'schedule' | 'link-options' | 'delete';
 
 /** "mais": the changes that don't fit the bar */
 export function BulkMoreSheet({
@@ -68,6 +79,12 @@ export function BulkMoreSheet({
       icon: Copy,
       title: 'Copiar para outra categoria',
       body: 'Uma cópia de cada aparece lá também, com fotos e opções. O estoque de cada um é contado à parte.',
+    },
+    {
+      what: 'link-options',
+      icon: LinkSimple,
+      title: 'Vincular grupo de opções',
+      body: 'Use um grupo existente nos produtos selecionados.',
     },
     {
       what: 'stock',
@@ -605,6 +622,96 @@ export function BulkVehicleSheet({
           O acréscimo de cada transporte fica em Loja › Entrega e retirada. Um pedido com itens de
           moto e de carro vai de carro.
         </p>
+      </div>
+    </Sheet>
+  );
+}
+
+export function BulkLinkOptionsSheet({
+  open,
+  onOpenChange,
+  products,
+  count,
+  loading,
+  onApply,
+}: {
+  open: boolean;
+  onOpenChange: (value: boolean) => void;
+  products: Product[];
+  count: number;
+  loading: boolean;
+  onApply: (id: string) => void;
+}) {
+  const [source, setSource] = useState('');
+  const [group, setGroup] = useState('');
+  useEffect(() => {
+    if (!open) {
+      setSource('');
+      setGroup('');
+    }
+  }, [open]);
+  const detail = useQuery({
+    queryKey: qk.product(source),
+    queryFn: () => api.product(source),
+    enabled: open && !!source,
+  });
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Vincular grupo"
+      description={`Selecione o grupo que será compartilhado com até ${count} produtos.`}
+      footer={
+        <Button disabled={!group || loading || count > 60} onClick={() => onApply(group)}>
+          Vincular
+        </Button>
+      }
+    >
+      <div className="space-y-3">
+        <Field label="Produto de origem">
+          <Select
+            label="Produto de origem"
+            value={source}
+            options={[
+              { value: '', label: 'Escolher produto' },
+              ...products
+                .filter((product) => (product.groupCount ?? 0) > 0)
+                .map((product) => ({
+                  value: product.id,
+                  label: product.name,
+                })),
+            ]}
+            onChange={(id) => {
+              setSource(id);
+              setGroup('');
+            }}
+          />
+        </Field>
+        {source && (
+          <Field label="Grupo de opções">
+            <Select
+              label="Grupo de opções"
+              value={group}
+              options={[
+                { value: '', label: detail.isFetching ? 'Carregando…' : 'Escolher grupo' },
+                ...(detail.data?.product.groups ?? []).flatMap((entry) =>
+                  entry.id ? [{ value: entry.id, label: entry.name }] : [],
+                ),
+              ]}
+              onChange={setGroup}
+            />
+          </Field>
+        )}
+        {detail.isError && (
+          <p role="alert" className="t-caption text-danger">
+            Não foi possível carregar os grupos.
+          </p>
+        )}
+        {count > 60 && (
+          <p role="alert" className="t-caption text-danger">
+            Selecione até 60 produtos por vez.
+          </p>
+        )}
       </div>
     </Sheet>
   );

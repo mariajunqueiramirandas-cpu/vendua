@@ -40,6 +40,13 @@ import { deliveryWindow, freioConfig, promiseZoneOf } from './freio.ts';
 import { newSinal, sinalApplies, sinalRule } from './sinal.ts';
 import { deriveStatus, pickupMinOrderCents, type StoreSettingsRow } from './store.ts';
 import { vehicleFeeCents, vehicleFor, type Vehicle } from './vehicles.ts';
+import {
+  configureOptions,
+  customizationPrice,
+  optionAllowed,
+  parseCustomText,
+  type CustomText,
+} from './customization.ts';
 import { deliveryPolicyFor, type DeliveryPolicy } from './delivery-policy.ts';
 
 /**
@@ -54,6 +61,7 @@ export interface CartItemIn {
   /** options with a quantity; an id here without qty, or in modifierIds, is one unit */
   modifiers?: { id: string; qty?: number }[];
   comboSelections?: ComboSelection[];
+  customText?: CustomText;
   /** "sem cebola" — part of the line's identity ('' = none) */
   note?: string;
 }
@@ -80,6 +88,8 @@ export type ModifierQty = Record<string, number>;
 export interface ModifierSnapshot {
   id: string;
   name: string;
+  groupName?: string;
+  textField?: boolean;
   priceDeltaCents: number;
   qty?: number;
 }
@@ -90,6 +100,7 @@ interface ItemRow {
   qty: number;
   modifier_ids: string[];
   modifier_qty: ModifierQty;
+  custom_text: CustomText;
   note: string;
   /** Price accepted at add time — checkout refreshes it to the live price (repriceLines). */
   unit_price_cents: number;
@@ -141,11 +152,20 @@ export interface PricedItem {
   /** live product status — badge lines that went unavailable since carting */
   productStatus: string;
   /** priceDeltaCents is per unit; qty units of it were chosen */
-  modifiers: { id: string; name: string; priceDeltaCents: number; qty: number; status: string }[];
+  modifiers: {
+    id: string;
+    name: string;
+    groupName?: string;
+    textField?: boolean;
+    priceDeltaCents: number;
+    qty: number;
+    status: string;
+  }[];
   /** modifier ids as submitted; checkout revalidates against the live product */
   modifierIds: string[];
   /** quantities above 1, keyed by modifier id */
   modifierQty: ModifierQty;
+  customText?: CustomText;
   /** kit picks (kind 'combo'); [] otherwise */
   combo: ComboLine[];
   comboSelections: ComboSelection[];
@@ -323,7 +343,7 @@ export function pickedOptions(
 ): { groups: GroupPicks[]; snapshot: ModifierSnapshot[] } {
   const ids = new Set(modifierIds);
   const groups: GroupPicks[] = [];
-  const byId = new Map<string, ModifierSnapshot>();
+  const snapshot: ModifierSnapshot[] = [];
   for (const g of product.modifierGroups) {
     const picks = g.modifiers.filter((m) => ids.has(m.id));
     groups.push({
@@ -334,15 +354,15 @@ export function pickedOptions(
       })),
     });
     for (const m of picks)
-      byId.set(m.id, {
+      snapshot.push({
         id: m.id,
         name: m.name,
+        groupName: g.name,
         priceDeltaCents: m.priceDeltaCents,
         qty: modifierQty[m.id] ?? 1,
       });
   }
-  // the snapshot keeps the line's (sorted) id order
-  return { groups, snapshot: modifierIds.flatMap((id) => byId.get(id) ?? []) };
+  return { groups, snapshot };
 }
 
 /**
@@ -361,6 +381,12 @@ export function normalizeModifiers(input: Pick<CartItemIn, 'modifierIds' | 'modi
       throw new HttpError(422, 'INVALID_MODIFIER', 'option qty must be an integer from 1 to 20');
     qty.set(m.id, Math.max(qty.get(m.id) ?? 0, n));
   }
+  if (qty.size > MAX_OPTION_PICKS)
+    throw new HttpError(
+      422,
+      'INVALID_MODIFIER',
+      `Escolha até ${MAX_OPTION_PICKS} opções por item.`,
+    );
   const modifierIds = [...qty.keys()].sort();
   const modifierQty: ModifierQty = {};
   for (const id of modifierIds) if (qty.get(id)! > 1) modifierQty[id] = qty.get(id)!;
@@ -461,14 +487,37 @@ export function validateItemModifiers(
 export function validateLine(
   product: Pick<
     ProductDetail,
-    'status' | 'modifierGroups' | 'kind' | 'comboSlots' | 'availabilityLabel'
+    | 'status'
+    | 'modifierGroups'
+    | 'kind'
+    | 'comboSlots'
+    | 'availabilityLabel'
+    | 'pricePending'
+    | 'customization'
   >,
   modifierIds: string[],
   selections: ComboSelection[],
   modifierQty: ModifierQty = {},
+  customText: CustomText = {},
 ): HttpError | null {
-  const invalid = validateItemModifiers(product, modifierIds, modifierQty);
+  if (product.pricePending)
+    return new HttpError(409, 'PRICE_PENDING', 'Produto com preço sob consulta.');
+  const selected = new Set(modifierIds);
+  if (modifierIds.some((id) => !optionAllowed(product.customization, id, selected)))
+    return new HttpError(422, 'MODIFIER_UNAVAILABLE', 'Essa opção depende de outra escolha.');
+  const groups = configureOptions(product.modifierGroups, product.customization, selected);
+  const invalid = validateItemModifiers(
+    { ...product, modifierGroups: groups },
+    modifierIds,
+    modifierQty,
+  );
   if (invalid) return invalid;
+  try {
+    customizationPrice(product.customization, customText, modifierIds);
+  } catch (error) {
+    if (error instanceof HttpError) return error;
+    throw error;
+  }
   if (product.kind !== 'combo') {
     return selections.length > 0
       ? new HttpError(422, 'INVALID_COMBO', 'only kits take comboSelections')
@@ -494,13 +543,16 @@ const MAX_UNIT_CENTS = 1_000_000_000;
 
 /** A validated line's unit price: base + option groups + kit picks, never below zero. */
 function pricedUnit(
-  product: Pick<ProductDetail, 'basePriceCents' | 'modifierGroups'>,
+  product: Pick<ProductDetail, 'basePriceCents' | 'modifierGroups' | 'customization'>,
   modifierIds: readonly string[],
   modifierQty: ModifierQty,
   picks: Pick<ComboPick, 'priceDeltaCents' | 'qty'>[],
+  customText: CustomText = {},
 ): { unitPriceCents: number; snapshot: ModifierSnapshot[] } {
   const chosen = pickedOptions(product, modifierIds, modifierQty);
-  const unit = unitPriceCents(product.basePriceCents, chosen.groups) + comboDelta(picks);
+  const custom = customizationPrice(product.customization, customText, [...modifierIds]);
+  const unit =
+    unitPriceCents(product.basePriceCents, chosen.groups) + comboDelta(picks) + custom.cents;
   if (unit < 0)
     throw new HttpError(422, 'INVALID_MODIFIER', 'the selected options price this item below zero');
   // cart_items.unit_price_cents is an int4: past it the insert is a 500, so the order cap holds here
@@ -508,7 +560,7 @@ function pricedUnit(
     throw new HttpError(422, 'ORDER_TOO_LARGE', 'the selected options price this item too high', {
       maxCents: MAX_UNIT_CENTS,
     });
-  return { unitPriceCents: unit, snapshot: chosen.snapshot };
+  return { unitPriceCents: unit, snapshot: [...chosen.snapshot, ...custom.snapshot] };
 }
 
 export interface LinePrice {
@@ -517,6 +569,7 @@ export interface LinePrice {
   selections: ComboSelection[];
   picks: ComboPick[];
   snapshot: ModifierSnapshot[];
+  customText: CustomText;
   unitPriceCents: number;
 }
 
@@ -527,20 +580,28 @@ export interface LinePrice {
  */
 export function priceLine(
   product: ProductDetail,
-  input: Pick<CartItemIn, 'modifierIds' | 'modifiers' | 'comboSelections'>,
+  input: Pick<CartItemIn, 'modifierIds' | 'modifiers' | 'comboSelections' | 'customText'>,
 ): LinePrice {
   // dedupe + sort: a repeated id would double-charge; order-independence
   // merges reordered selections into one line
   const { modifierIds, modifierQty } = normalizeModifiers(input);
   const selections = parseSelections(input.comboSelections ?? []);
-  const invalid = validateLine(product, modifierIds, selections, modifierQty);
+  const customText = parseCustomText(input.customText);
+  const invalid = validateLine(product, modifierIds, selections, modifierQty, customText);
   if (invalid) throw invalid;
   const picks = product.kind === 'combo' ? validateCombo(product.comboSlots, selections).picks : [];
-  const { unitPriceCents, snapshot } = pricedUnit(product, modifierIds, modifierQty, picks);
-  return { modifierIds, modifierQty, selections, picks, snapshot, unitPriceCents };
+  const { unitPriceCents, snapshot } = pricedUnit(
+    product,
+    modifierIds,
+    modifierQty,
+    picks,
+    customText,
+  );
+  return { modifierIds, modifierQty, selections, picks, snapshot, customText, unitPriceCents };
 }
 
-const QUOTE_MAX_PICKS = 32;
+export const MAX_OPTION_PICKS = 120;
+const QUOTE_MAX_COMBO_PICKS = 32;
 
 /**
  * The quote route's query — `qty=N&modifiers=<id>:<qty>,…&combo=<slotId>:<productId>:<qty>,…`
@@ -557,11 +618,11 @@ export function quoteInput(q: {
   };
   const qty = q.qty === undefined ? 1 : /^\d{1,2}$/.test(q.qty) ? Number(q.qty) : 0;
   if (qty < 1) bad('qty must be an integer from 1 to 99', 'qty');
-  const list = (v: string | undefined, field: string) => {
+  const list = (v: string | undefined, field: string, max: number) => {
     if (!v) return [];
-    if (v.length > QUOTE_MAX_PICKS * 80) bad(`${field} is too long`, field);
+    if (v.length > max * 80) bad(`${field} is too long`, field);
     const parts = v.split(',');
-    if (parts.length > QUOTE_MAX_PICKS) bad(`${field} accepts at most ${QUOTE_MAX_PICKS}`, field);
+    if (parts.length > max) bad(`${field} accepts at most ${max}`, field);
     return parts.map((p) => p.split(':'));
   };
   const count = (n: string | undefined, field: string) => {
@@ -569,21 +630,23 @@ export function quoteInput(q: {
     if (!/^\d{1,2}$/.test(n)) bad(`${field} quantities are whole numbers`, field);
     return Number(n);
   };
-  const modifiers = list(q.modifiers, 'modifiers').map(([id, n, ...rest]) => {
+  const modifiers = list(q.modifiers, 'modifiers', MAX_OPTION_PICKS).map(([id, n, ...rest]) => {
     if (!id || !UUID_RE.test(id) || rest.length) bad('modifiers are <uuid>:<qty>', 'modifiers');
     return { id: id!, qty: count(n, 'modifiers') };
   });
-  const comboSelections = list(q.combo, 'combo').map(([slotId, productId, n, ...rest]) => {
-    if (!slotId || !productId || !UUID_RE.test(slotId) || !UUID_RE.test(productId) || rest.length)
-      bad('combo picks are <slotId>:<productId>:<qty>', 'combo');
-    return { slotId: slotId!, productId: productId!, qty: count(n, 'combo') };
-  });
+  const comboSelections = list(q.combo, 'combo', QUOTE_MAX_COMBO_PICKS).map(
+    ([slotId, productId, n, ...rest]) => {
+      if (!slotId || !productId || !UUID_RE.test(slotId) || !UUID_RE.test(productId) || rest.length)
+        bad('combo picks are <slotId>:<productId>:<qty>', 'combo');
+      return { slotId: slotId!, productId: productId!, qty: count(n, 'combo') };
+    },
+  );
   return { qty, modifiers, comboSelections };
 }
 
 function loadItemRows(tx: Sql, tenantId: string, cartId: string) {
   return tx<ItemRow[]>`
-    select ci.id, ci.product_id, ci.qty, ci.modifier_ids, ci.modifier_qty, ci.note, ci.unit_price_cents,
+    select ci.id, ci.product_id, ci.qty, ci.modifier_ids, ci.modifier_qty, ci.note, ci.custom_text, ci.unit_price_cents,
            ci.modifier_snapshot, ci.combo_selections, ci.combo_snapshot,
            p.name, p.slug, p.status as product_status, p.stock_quantity,
            p.requires_preorder, p.preorder_lead_days, p.preorder_when_sold_out, p.delivery_vehicle,
@@ -670,12 +733,15 @@ async function priceItems(
     productStatus: status(item),
     modifierIds: item.modifier_ids,
     modifierQty: item.modifier_qty ?? {},
+    ...(Object.keys(item.custom_text).length ? { customText: item.custom_text } : {}),
     modifiers: item.modifier_snapshot.map((m) => ({
       id: m.id,
       name: m.name,
+      ...(m.groupName ? { groupName: m.groupName } : {}),
+      ...(m.textField ? { textField: true } : {}),
       priceDeltaCents: m.priceDeltaCents,
       qty: m.qty ?? 1,
-      status: liveMod.get(m.id) ?? 'archived',
+      status: m.textField ? 'active' : (liveMod.get(m.id) ?? 'archived'),
     })),
     combo: item.combo_snapshot.map((c) => ({
       ...c,
@@ -1105,11 +1171,11 @@ export async function insertLine(
     const rows = await tx<{ id: string; unit_price_cents: number }[]>`
       with touched as (update carts set updated_at = now(), plan_id = null where id = ${cartId})
       insert into cart_items (tenant_id, cart_id, product_id, qty, modifier_ids, modifier_qty, unit_price_cents,
-                              modifier_snapshot, combo_selections, combo_snapshot, note)
+                              modifier_snapshot, combo_selections, combo_snapshot, note, custom_text)
       values (${tenantId}, ${cartId}, ${input.productId}, ${input.qty}, ${tx.json(modifierIds)}, ${tx.json(modifierQty)},
               ${line.unitPriceCents}, ${tx.json(line.snapshot as never)}, ${tx.json(selections as never)}, ${tx.json(picks as never)},
-              ${note})
-      on conflict (cart_id, product_id, modifier_ids, modifier_qty, combo_selections, note)
+              ${note}, ${tx.json(line.customText)})
+      on conflict (cart_id, product_id, configuration_key)
       do update set qty = cart_items.qty + excluded.qty
       returning id, unit_price_cents
     `;
@@ -1157,6 +1223,7 @@ export async function repriceLines(
       item.modifierIds,
       item.modifierQty,
       picks,
+      item.customText,
     );
     if (unit === item.unitPriceCents) continue;
     changed++;

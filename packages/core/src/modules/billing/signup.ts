@@ -126,6 +126,7 @@ export const SEGMENTS = [
   'padaria',
   'japonesa',
   'bebidas',
+  'artesanato',
   'outro',
 ] as const;
 export type Segment = (typeof SEGMENTS)[number];
