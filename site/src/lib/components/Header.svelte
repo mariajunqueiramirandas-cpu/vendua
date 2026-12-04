@@ -113,12 +113,13 @@
     margin-bottom: calc(-1 * var(--header-h) - env(safe-area-inset-top, 0px));
   }
   .scrolled {
-    background: color-mix(in srgb, var(--tint) 94%, transparent);
+    background: var(--tint);
     box-shadow: 0 1px 0 var(--line);
   }
   @supports (backdrop-filter: blur(20px)) {
     .scrolled {
-      background: color-mix(in srgb, var(--tint) 84%, transparent);
+      /* blur softens the edge, but the bar stays opaque: body copy must never ghost through it */
+      background: var(--tint);
       backdrop-filter: blur(20px) saturate(1.4);
       -webkit-backdrop-filter: blur(20px) saturate(1.4);
     }
