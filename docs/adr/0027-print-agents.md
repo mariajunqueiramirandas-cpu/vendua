@@ -72,7 +72,7 @@ Release when `apps/print-agents/VERSION` changes, and only once the Android sign
 `releases/latest/download/…`. `version.json` carries the version and the Linux binary's sha256.
 Agents
 check it and offer the update; the Android APK is signed with our own key (GitHub secrets), the
-Windows `.exe` is not signed. The standalone Linux binary *applies* the update itself: it
+Windows `.exe` is not signed. The standalone Linux binary _applies_ the update itself: it
 downloads `vendua-impressora-linux-amd64`, requires the published sha256, runs `-version` on the
 candidate, atomically replaces itself and restarts once no print job is in flight. A copy owned by
 the Arch package is never replaced under pacman; its tray item links the release package instead.

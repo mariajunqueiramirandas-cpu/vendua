@@ -204,8 +204,8 @@ function Setup({ data, onCode }: { data: PrintersData; onCode: () => void }) {
       <ol className="space-y-5">
         <Step n={1} title="Instale o app no aparelho ligado à impressora">
           <p>
-            Um computador com Windows ou Linux, ou um tablet Android, que fique ligado no horário
-            da loja.
+            Um computador com Windows ou Linux, ou um tablet Android, que fique ligado no horário da
+            loja.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <DownloadLink href={data.downloads.windows} Icon={WindowsLogo}>
