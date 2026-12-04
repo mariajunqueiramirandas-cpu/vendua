@@ -1,0 +1,4 @@
+# Lets the logged-in desktop user write USB/serial printers without adding groups.
+SUBSYSTEM=="usbmisc", KERNEL=="lp[0-9]*", TAG+="uaccess"
+SUBSYSTEM=="tty", KERNEL=="ttyUSB[0-9]*", TAG+="uaccess"
+SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*", TAG+="uaccess"

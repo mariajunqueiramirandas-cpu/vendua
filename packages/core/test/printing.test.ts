@@ -396,6 +396,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('printing (db)', () => {
     expect((await agent(first.body.token)('PUT', '/printers', { printers: [] })).status).toBe(401);
     token = second.body.token;
     expect((await owner('GET', '/printers')).body.devices[0].ready).toBe(true);
+    expect((await owner('GET', '/printers')).body.downloads).toEqual({
+      windows: 'https://github.com/mariajunqueiramirandas-cpu/vendua/releases/latest/download/vendua-impressora.exe',
+      android: 'https://github.com/mariajunqueiramirandas-cpu/vendua/releases/latest/download/vendua-impressora.apk',
+      linux: 'https://github.com/mariajunqueiramirandas-cpu/vendua/releases/latest/download/vendua-impressora-x86_64.pkg.tar.zst',
+    });
 
     expect((await agent('nope')('PUT', '/printers', { printers: [] })).status).toBe(401);
     const forged = `${tenantId}.${deviceId}.${'A'.repeat(43)}`;

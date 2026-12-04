@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Venduá Impressora
+Comment=Impressão automática de comandas
+Exec=/usr/bin/vendua-impressora
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

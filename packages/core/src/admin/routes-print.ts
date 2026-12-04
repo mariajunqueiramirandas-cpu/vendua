@@ -27,6 +27,7 @@ const RELEASES = 'https://github.com/mariajunqueiramirandas-cpu/vendua/releases/
 export const AGENT_DOWNLOADS = {
   windows: `${RELEASES}/vendua-impressora.exe`,
   android: `${RELEASES}/vendua-impressora.apk`,
+  linux: `${RELEASES}/vendua-impressora-x86_64.pkg.tar.zst`,
 };
 
 const HOST_RE =

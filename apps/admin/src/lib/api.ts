@@ -1310,7 +1310,7 @@ export interface Printers {
   included: boolean;
   printOn: 'placed' | 'confirmed';
   devices: PrintDevice[];
-  downloads: { windows: string; android: string };
+  downloads: { windows: string; android: string; linux: string };
 }
 export interface Pairing {
   code: string;

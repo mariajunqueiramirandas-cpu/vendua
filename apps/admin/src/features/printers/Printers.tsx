@@ -4,6 +4,7 @@ import {
   Desktop,
   DeviceTablet,
   LinkBreak,
+  LinuxLogo,
   Plus,
   Printer as PrinterIcon,
   Receipt,
@@ -203,11 +204,15 @@ function Setup({ data, onCode }: { data: PrintersData; onCode: () => void }) {
       <ol className="space-y-5">
         <Step n={1} title="Instale o app no aparelho ligado à impressora">
           <p>
-            Um computador com Windows ou um tablet Android, que fique ligado no horário da loja.
+            Um computador com Windows ou Linux, ou um tablet Android, que fique ligado no horário
+            da loja.
           </p>
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:flex">
+          <div className="mt-3 flex flex-wrap gap-2">
             <DownloadLink href={data.downloads.windows} Icon={WindowsLogo}>
               Windows
+            </DownloadLink>
+            <DownloadLink href={data.downloads.linux} Icon={LinuxLogo}>
+              Linux (Arch)
             </DownloadLink>
             <DownloadLink href={data.downloads.android} Icon={AndroidLogo}>
               Android
@@ -272,9 +277,12 @@ function Downloads({ data, compact }: { data: PrintersData; compact: boolean }) 
     <Section title="O app Venduá Impressora" hint={compact ? undefined : 'Para outro aparelho.'}>
       <Card className="space-y-4 p-4">
         {!compact ? (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="flex flex-wrap gap-2">
             <DownloadLink href={data.downloads.windows} Icon={WindowsLogo}>
               Windows
+            </DownloadLink>
+            <DownloadLink href={data.downloads.linux} Icon={LinuxLogo}>
+              Linux (Arch)
             </DownloadLink>
             <DownloadLink href={data.downloads.android} Icon={AndroidLogo}>
               Android
@@ -284,6 +292,10 @@ function Downloads({ data, compact }: { data: PrintersData; compact: boolean }) 
         <Notice tone="info" title="No Windows" icon={<WindowsLogo weight="fill" />}>
           Se aparecer “O Windows protegeu o computador”, toque em <b>Mais informações</b> e depois
           em <b>Executar assim mesmo</b>. Ele abre sozinho quando o computador liga.
+        </Notice>
+        <Notice tone="info" title="No Linux (Arch)" icon={<LinuxLogo weight="fill" />}>
+          Instale o pacote baixado com <b>sudo pacman -U</b>. Ele abre sozinho quando você entra na
+          sessão.
         </Notice>
         <Notice tone="info" title="No Android" icon={<AndroidLogo weight="fill" />}>
           Permita instalar apps do navegador quando o tablet pedir. Depois, no app, siga a lista de

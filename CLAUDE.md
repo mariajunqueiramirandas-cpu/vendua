@@ -12,7 +12,7 @@ the store's WhatsApp, its ingest, sweeper and admin views),
 `packages/core/src/crm/` + `agent-host/agents/crm/` (the CRM sales agent on Agent Runtime v3 under the
 platform tenant: its producers, agenda, outbox, `crm_turns` projection and sims),
 `apps/admin` (merchant admin PWA at `/admin/`, API `/admin/v1`),
-`apps/print-agents` (Windows Go + Android Kotlin printing agents, ADR 0027),
+`apps/print-agents` (Go printing agent for Windows and Linux, Android Kotlin agent, ADR 0027),
 `packages/core/src/modules/site-builder/` + `.claude/skills/storefront-generate/` (Pangolim's site, ADR
 0039: Duá's spec card → a cloud Claude Code routine → PR → CI → staff approval; `requestSiteTaskTx` is
 the only producer of `site_tasks`),

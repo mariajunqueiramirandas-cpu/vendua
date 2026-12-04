@@ -2,8 +2,8 @@ name: print-agents
 
 # The store-side printing apps (ADR 0027): checked on every PR that touches them, and published on
 # main as a GitHub Release when apps/print-agents/VERSION names a version not released yet, with
-# both agents in it. The admin links to releases/latest/download/…, so the newest release is what
-# merchants download.
+# every agent in it: the Windows exe, the Android APK and the Linux binary plus its Arch package.
+# The admin links to releases/latest/download/…, so the newest release is what merchants download.
 on:
   push:
     branches: [main]
@@ -41,6 +41,42 @@ jobs:
         with:
           name: windows
           path: apps/print-agents/windows/vendua-impressora.exe
+          retention-days: 7
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: apps/print-agents/windows/go.mod
+          cache-dependency-path: apps/print-agents/windows/go.sum
+      - name: Build the static Linux binary
+        working-directory: apps/print-agents/windows
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+            -ldflags "-s -w -X main.version=$(cat ../VERSION)" \
+            -o ../linux/vendua-impressora-linux-amd64 .
+      - name: Build the Arch package
+        # makepkg refuses root and needs ../VERSION beside the recipe, so the whole
+        # print-agents directory is mounted, not just linux/.
+        run: |
+          docker run --rm -v "$PWD/apps/print-agents:/src" -w /src/linux archlinux:base-devel bash -euc '
+            useradd -m builder
+            chown -R builder /src
+            su builder -c "makepkg --noconfirm"
+          '
+      - name: Stage the Linux assets
+        run: |
+          mkdir -p dist/linux
+          cp apps/print-agents/linux/vendua-impressora-linux-amd64 dist/linux/
+          cp apps/print-agents/linux/vendua-impressora-*-x86_64.pkg.tar.zst \
+            dist/linux/vendua-impressora-x86_64.pkg.tar.zst
+          ls -la dist/linux
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux
+          path: dist/linux
           retention-days: 7
 
   android:
@@ -91,7 +127,7 @@ jobs:
 
   release:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [windows, android]
+    needs: [windows, android, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -106,18 +142,25 @@ jobs:
         run: |
           version="$(tr -d '[:space:]' < apps/print-agents/VERSION)"
           tag="print-agents-v$version"
-          # the admin links releases/latest/download/… and both agents read version.json there:
-          # a release without the APK would send tablets to a 404, so none goes out without it
+          # the admin links releases/latest/download/… and every agent reads version.json there:
+          # a release missing an agent would send merchants to a 404, so none goes out incomplete
           if [ ! -f dist/android/vendua-impressora.apk ]; then
             echo "::warning::no signed APK (set the ANDROID_KEYSTORE_* secrets, then run this workflow on main): nothing published"
             exit 0
           fi
+          if [ ! -f dist/linux/vendua-impressora-linux-amd64 ] || [ ! -f dist/linux/vendua-impressora-x86_64.pkg.tar.zst ]; then
+            echo "::warning::the Linux binary or the Arch package is missing: nothing published"
+            exit 0
+          fi
           mkdir -p assets
           cp dist/windows/vendua-impressora.exe dist/android/vendua-impressora.apk assets/
-          printf '{"version":"%s"}\n' "$version" > assets/version.json
+          cp dist/linux/vendua-impressora-linux-amd64 dist/linux/vendua-impressora-x86_64.pkg.tar.zst assets/
+          # the Linux agent refuses an update without this checksum: it replaces its own binary
+          sha="$(sha256sum assets/vendua-impressora-linux-amd64 | cut -d' ' -f1)"
+          printf '{"version":"%s","linux":{"sha256":"%s"}}\n' "$version" "$sha" > assets/version.json
           if ! gh release view "$tag" > /dev/null 2>&1; then
             gh release create "$tag" --title "Venduá Impressora $version" --latest \
-              --notes "Windows e Android. Baixe pelo painel: Impressoras." assets/*
+              --notes "Windows, Android e Linux (Arch). Baixe pelo painel: Impressoras." assets/*
             exit 0
           fi
           # a re-run of a version already out fills in only what's missing (an upload that died):

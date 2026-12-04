@@ -114,7 +114,7 @@ export function mountPrintAgent(o: PrintAgentOpts) {
     const body = await bodyJson(c, 2 * 1024);
     const platform = body.platform;
     if (typeof platform !== 'string' || !AGENT_PLATFORMS.includes(platform as AgentPlatform))
-      throw new HttpError(422, 'BAD_REQUEST', 'platform must be windows or android', {
+      throw new HttpError(422, 'BAD_REQUEST', 'platform must be windows, android or linux', {
         field: 'platform',
       });
     const name = shortText(body.name, 'name', 60);

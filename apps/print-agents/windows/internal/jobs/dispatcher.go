@@ -129,6 +129,14 @@ func (d *Dispatcher) Reject(j Job, msg string) {
 // Wait blocks until every queued job is printed and its report settled.
 func (d *Dispatcher) Wait() { d.wg.Wait() }
 
+// Busy reports whether any job is queued, printing or being reported. An
+// update restart waits for false so no ticket is cut in half.
+func (d *Dispatcher) Busy() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.running) > 0 || len(d.pending) > 0 || len(d.reporting) > 0
+}
+
 func (d *Dispatcher) work(printerID string) {
 	defer d.wg.Done()
 	for {
