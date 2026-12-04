@@ -20,6 +20,7 @@
         {/each}
       </ul>
       <ul>
+        <li><a href="/recursos/">Recursos</a></li>
         <li><a href="/guias/">Guias</a></li>
         <li><a href="/novidades/">Novidades</a></li>
         <li><a href="/sobre/">Sobre a Venduá</a></li>

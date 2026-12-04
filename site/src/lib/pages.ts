@@ -62,6 +62,13 @@ export const guides: Guide[] = [
       'Ter um link só seu para receber pedidos: o que muda para o cliente, para o caixa e para a cozinha, e o que preparar antes de divulgar.',
     published: '2026-10-04',
   },
+  {
+    path: '/guias/formas-de-pagamento-delivery/',
+    title: 'Formas de pagamento no delivery: Pix, cartão, dinheiro e vale-refeição',
+    description:
+      'Pix automático, cartão de crédito online, maquininha na entrega, dinheiro com troco, vale-refeição e formas próprias: como escolher e organizar cada pagamento.',
+    published: '2026-12-04',
+  },
 ];
 
 export const guide = (path: string) => guides.find((g) => g.path === path)!;

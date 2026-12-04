@@ -4,10 +4,11 @@ The marketing site for vendua.com.br: SvelteKit 2 + Svelte 5, prerendered with a
 in pt-BR. Sign-up is open, in the merchant admin (not on this site).
 
 The home page is **"um dia na loja"**, kept short (the owner, 2026-10-03: about half its old
-length): one day of a small shop, dawn to night, told by the sky flowing continuously between five
+length): one day of a small shop, dawn to night, told by the sky flowing continuously between seven
 sections (no hour labels): hero (`#inicio`), who it's for (`#para-quem`), the product working
-(`#veja`, four interactive demos behind one tab bar), the plans (`#preco`), and the sunset into night
-with how to start + FAQ (`#comecar`, `#perguntas`).
+(`#veja`, four interactive demos behind one tab bar), the receipt-like feature inventory (`#recursos`),
+approved real proof (`#quem-usa`), the plans (`#preco`), and the sunset into night with how to start +
+FAQ (`#comecar`, `#perguntas`).
 
 The hero is the name: "venduá." poster-size, with Duá standing behind the letters. On load the letters
 spring up, the accent and the dot land, Duá climbs out and waves, the paragraph arrives word by word,
@@ -17,8 +18,10 @@ springs, scroll-driven animations); without support or with reduced motion it's 
 Other pages: one per kind of shop (`/para/doceiras/`, `/para/marmitarias/`,
 `/para/hamburguerias/`, `/para/padarias/`, `/para/pizzarias/`, `/para/salgadeiras/`,
 `/para/acaiterias/`, `/para/comida-japonesa/`, `/para/adegas/`; the home draws the first four and
-links the rest in a line under them), the partner program (`/parceiros/`, ADR 0043), the guides (`/guias/` and four articles), the news (`/novidades/` and twelve posts), `/sobre/`,
-`/privacidade/` and the 404. See "Search" below for why they exist and the rules they follow.
+links the rest in a line under them), the feature catalog (`/recursos/`), the partner program
+(`/parceiros/`, ADR 0043), the guides (`/guias/` and five articles), the news (`/novidades/` and twelve
+posts), `/sobre/`, `/privacidade/` and the 404. See "Search" below for why they exist and the rules they
+follow.
 
 ## Launch decisions the copy encodes
 
@@ -46,12 +49,13 @@ links the rest in a line under them), the partner program (`/parceiros/`, ADR 00
   `<Start/>` preselects):
   - **Venduá Mirim, R$ 69,90/mês**: the store at `seunome.vendua.com.br`, the standard Venduá look,
     and everything on the receipt (menu, orders, Pix, coupons...). Copy says plainly what it leaves
-    out: the kitchen screen, automatic printing, the loyalty card and Duá.
+    out: the kitchen screen, automatic printing, the loyalty card, the PDV and Duá.
   - **Venduá Bandeira, R$ 169/mês**: everything in Mirim plus the kitchen screen (KDS), automatic
-    printing of the comanda, the loyalty card and **Duá**, the AI seller (code name Vendedor, ADR 0031) that answers the store's customers on its WhatsApp, with 250 conversations a month (50
-    during the trial).
+    printing of the comanda, the loyalty card, the PDV (counter, tables, QR and cash drawer) and **Duá**,
+    the AI seller (code name Vendedor, ADR 0031) that answers the store's customers on its WhatsApp,
+    with 250 conversations a month (50 during the trial).
   - **Venduá Pangolim, R$ 449/mês**: everything in Bandeira plus own domain, a site made by our AI
-    agent, and 1.000 Duá conversations a month. **Shown but closed** (owner, 2026-10-03: Venduá
+    agent, Duá Copilot for the team and 1.000 Duá conversations a month. **Shown but closed** (owner, 2026-10-03: Venduá
     can't offer own domains yet): the card keeps its price and perks, and its button is replaced by
     the quiet line "Ainda não está aberto para assinatura." (no date, never "em breve"); nothing
     links to `?plano=pangolim`, and the FAQ and closing don't offer it. Open/closed follows the CRM's
@@ -100,8 +104,10 @@ links the rest in a line under them), the partner program (`/parceiros/`, ADR 00
   leave out (3,2% online payment fee, the monthly fee) and that Mercado Pago charges its own fee on
   Venduá too. Re-check the rates before changing that copy; no other competitor claims.
 - No custom software ("sob medida", software house, projects).
-- One store only: the fictional **Bolos da Nena** (owner Nena). Numbers quoted in copy come from
-  `src/lib/content.ts`, so they match the screenshots.
+- Product examples use the fictional **Bolos da Nena** (owner Nena). Numbers quoted in copy come from
+  `src/lib/content.ts`, so they match the screenshots. Real proof is separate and needs written consent:
+  Quero Pudim Gourmet authorized its name, quote and live store for the proof section (owner,
+  2026-12-04); don't invent numbers or outcomes for it.
 
 ## Visual rules
 
@@ -115,16 +121,17 @@ links the rest in a line under them), the partner program (`/parceiros/`, ADR 00
 - The only character is Duá (`static/dua/`, never mirrored or recolored), plus line drawings in the
   admin's illustration style. No photos, people, AI images, stock, or fake testimonials/numbers.
   Real testimonials go in `testimonials` in `src/lib/content.ts` (the owner's exact words, with
-  written consent); `Voices` renders nothing while the list is empty. A quote linking to the
-  owner's store needs the e2e's external-link rule widened to `*.vendua.com.br`.
+  written consent); `Proof` renders the featured one as a ticket with verifiable facts. A quote linking
+  to the owner's store needs the e2e's external-link rule widened for that store.
 - Colors come from `src/lib/styles/theme.css`, copied from `apps/admin/src/ui/theme.css` (Creme,
   and Noite under `prefers-color-scheme: dark`). The header's switch (`ThemeToggle`) can override
   the system: it sets `<html data-theme>` (applied before paint by `app.html`), and a PostCSS step in
   `vite.config.ts` makes every `@media (prefers-color-scheme: dark)` block obey it, so keep writing
   dark styles that way. Screens follow it through `Screen`. The admin is the source: `scripts/validate.ts`
   fails the build if a shared token drifts.
-- Banned words (platform jargon, "sob medida", "sem taxa", "grátis" other than "14 dias grátis", "em breve", real store names) are checked
-  on the rendered text of every page by `scripts/postbuild.ts`.
+- Banned words (platform jargon, "sob medida", "sem taxa", "grátis" other than "14 dias grátis" and
+  "em breve") are checked on the rendered text of every page by `scripts/postbuild.ts`. Real store
+  names are allowed only when `content.ts` records written consent.
 - Works without JavaScript: the demos render their finished state, still, and the calculator its
   R$ 8.000 example; with JavaScript they become interactive (the visitor drives every step). All
   other motion is CSS-only, and everything respects `prefers-reduced-motion` (demo waits become
@@ -186,9 +193,11 @@ marmitaria", "como vender pelo WhatsApp"). Both have rules.
   topics in `apps/admin/src/features/help/topics.tsx` are the source). Prices appear only in
   `Closing`, which reads the live catalog like the home; the body names plans, never prices or
   dates. A screen shows Bolos da Nena, so on the pages for other kitchens its `alt` says so.
-- `postbuild.ts` builds `sitemap.xml` from the build (every page without noindex) and fails the
-  build when an indexable page has a canonical that isn't its own URL, JSON-LD that doesn't parse,
-  or a title or description another page already uses.
+- `postbuild.ts` builds `sitemap.xml` from the build (every page without noindex), `robots.txt` with
+  explicit permission for search and AI answer crawlers, and the machine-readable `llms.txt` /
+  `llms-full.txt` catalog from the same content source as the pages. It fails the build when an
+  indexable page has a canonical that isn't its own URL, JSON-LD that doesn't parse, or a title or
+  description another page already uses.
 - Outside the repo, and the owner's to do: the domain verified in Google Search Console with the
   sitemap submitted, and the Instagram profile linking to vendua.com.br.
 
@@ -206,7 +215,7 @@ marmitaria", "como vender pelo WhatsApp"). Both have rules.
 ```sh
 bun run dev        # http://127.0.0.1:5173
 bun run check      # svelte-check
-bun run build      # validate.ts → vite build → postbuild.ts (404.html, sitemap, robots, copy rules)
+bun run build      # validate.ts → vite build → postbuild.ts (404.html, sitemap, robots, llms.txt, copy rules)
 bun run preview    # serves build/ on http://127.0.0.1:4173, real 404s
 CHROMIUM=/opt/pw-browsers/chromium bun run test:e2e   # Playwright (tests/), starts preview itself
 ```
@@ -229,8 +238,8 @@ Images are committed; `scripts/assets.ts` rebuilds them (no argument = all three
 
 ## Structure
 
-- `src/routes/`: home, `para/<kind>/`, `guias/` and its articles, `novidades/` and its posts, `/sobre/`, `/privacidade/`, 404.
-- `src/lib/sections/`: the five moments (`Hero`, `WhoFor`, `Demos`, `Plans`, `Night`).
+- `src/routes/`: home, `recursos/`, `para/<kind>/`, `guias/` and its articles, `novidades/` and its posts, `/sobre/`, `/privacidade/`, 404.
+- `src/lib/sections/`: the home moments (`Hero`, `WhoFor`, `Demos`, `Features`, `Proof`, `Plans`, `Night`).
 - `src/lib/demos/`: `DemoFrame` (example note, recomeçar, reduced motion, hydration) and the four
   demos (`Vendedor` (Duá's chat, tab "Duá"), `Pedido`, `Cozinha`, `Loja`, each with its parts in a folder). `Demos.svelte`
   opens one from `?demo=<id>` or `#demo-<id>`.

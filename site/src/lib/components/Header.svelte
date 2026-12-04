@@ -48,10 +48,11 @@
 
   const links = [
     { href: '#veja', label: 'Como funciona' },
+    { href: '/recursos/', label: 'Recursos' },
     { href: '#preco', label: 'Preço' },
     { href: '#perguntas', label: 'Perguntas' },
   ];
-  const href = (h: string) => (home ? h : `/${h}`);
+  const href = (h: string) => (h.startsWith('/') || home ? h : `/${h}`);
 </script>
 
 <svelte:head>
@@ -67,7 +68,7 @@
     <a class="home" href="/" aria-label="Venduá, início"><Logo tone={after ? 'after' : 'day'} /></a>
     <nav class="full" aria-label="Seções">
       <ul>
-        {#each links as l (l.href)}
+        {#each links as l (l.href + l.label)}
           <li><a href={href(l.href)}>{l.label}</a></li>
         {/each}
       </ul>

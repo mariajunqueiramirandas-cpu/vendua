@@ -3,7 +3,6 @@
   import Dua, { type Pose } from '$lib/components/Dua.svelte';
   import Section from '$lib/components/Section.svelte';
   import Start from '$lib/components/Start.svelte';
-  import Voices from '$lib/components/Voices.svelte';
   import { site } from '$lib/content';
   import { plans } from '$lib/plans/live.svelte';
 
@@ -67,8 +66,12 @@
       a: 'Não. Eles abrem o link da sua loja no navegador, escolhem e pagam, sem cadastro e sem senha. Depois acompanham o pedido pela mesma página.',
     },
     {
+      q: 'Quais formas de pagamento dá para aceitar?',
+      a: 'Pix e cartão de crédito online pelo Mercado Pago; cartão na sua maquininha, dinheiro, vale-refeição e até formas próprias da região na entrega ou na retirada. Você escolhe o que vale em cada modo. No PDV, a equipe registra crédito, débito, vale, Pix e dinheiro, inclusive pagamentos divididos.',
+    },
+    {
       q: 'O Pix cai onde?',
-      a: 'Direto na sua conta do Mercado Pago. A loja também aceita cartão e dinheiro.',
+      a: 'Direto na sua conta do Mercado Pago quando ele está conectado. Sem ele, o cliente paga na sua chave Pix e você confere no banco antes de marcar como pago.',
     },
     {
       q: 'Funciona no meu celular?',
@@ -115,8 +118,6 @@
       </li>
     {/each}
   </ol>
-
-  <Voices />
 
   <!-- 2 · questions -->
   <div class="faq" id="perguntas">

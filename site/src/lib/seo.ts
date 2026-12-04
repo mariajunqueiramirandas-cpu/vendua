@@ -1,4 +1,5 @@
 import { plans, signupUrl, site } from './content';
+import { featureList } from './features';
 
 // Structured data (schema.org JSON-LD) for every page. Organization and WebSite tell search engines
 // the brand is one entity with one site, whatever the spelling: people type "vendua", without the
@@ -40,9 +41,16 @@ export const product = () => ({
   alternateName,
   url: abs('/'),
   applicationCategory: 'BusinessApplication',
+  applicationSubCategory:
+    'Loja online, cardápio digital, pedidos e gestão para bares e restaurantes',
   operatingSystem: 'Android, iOS, navegador',
   inLanguage: 'pt-BR',
   description: site.description,
+  featureList,
+  audience: {
+    '@type': 'Audience',
+    audienceType: 'Donos e equipes de pequenos negócios de comida no Brasil',
+  },
   publisher: { '@id': organization['@id'] },
   offers: Object.values(plans)
     .filter((p) => p.available)

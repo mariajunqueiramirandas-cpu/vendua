@@ -16,11 +16,21 @@
     },
     { f: 'printing', perk: { text: 'Impressão automática da comanda' }, lack: 'a impressão' },
     { f: 'loyalty', perk: { text: 'Cartão fidelidade' }, lack: 'o cartão fidelidade' },
+    {
+      f: 'pdv',
+      perk: { text: 'PDV com balcão, mesas, QR e caixa' },
+      lack: 'o PDV',
+    },
     { f: 'customDomain', perk: { text: 'Domínio próprio' }, lack: 'o domínio próprio' },
     {
       f: 'customSite',
       perk: { text: 'Um site feito pelo nosso agente de IA' },
       lack: 'o site feito por IA',
+    },
+    {
+      f: 'copilot',
+      perk: { text: 'Duá Copilot para a equipe, no app e no WhatsApp' },
+      lack: 'o Duá Copilot',
     },
     // Duá last: it's the line a card ends on
     { f: 'vendedor', lack: 'o Duá' },
@@ -59,7 +69,7 @@
   const base: Perk[] = [
     { text: 'A loja com o seu nome', demo: 'loja', see: 'a loja' },
     { text: 'Pedidos no celular', demo: 'pedido', see: 'um pedido chegando' },
-    { text: 'Cardápio, Pix, entrega, cupons e relatórios' },
+    { text: 'Cardápio, encomendas, Pix e cartão, entrega, cupons e relatórios' },
   ];
   const card = (p: LivePlan, below: LivePlan) =>
     keepsAll(p, below)
