@@ -48,7 +48,8 @@ to headless mode and logs to stdout. State, configuration and `agent.log` live i
 `~/.config/vendua-impressora`.
 
 Flags: `-api`, `-data`, `-update-url`, `-headless`, `-no-install`, `-no-open-panel`,
-`-no-auto-update`, `-debug`, `-version`. `-no-open-panel` only affects Windows; `-data` skips the
+`-no-auto-update`, `-debug`, `-version`. Later startups open the admin panel in Chrome
+(falling back to the default browser) unless `-no-open-panel` is set; `-data` skips the
 self-install.
 
 ## Updates

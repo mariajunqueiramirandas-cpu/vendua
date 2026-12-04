@@ -30,7 +30,10 @@ func TestShouldOpenPanelOnStartup(t *testing.T) {
 		{"windows first run opens pairing page instead", "windows", false, false, true, false},
 		{"windows headless", "windows", true, false, false, false},
 		{"windows opt-out flag", "windows", false, true, false, false},
-		{"linux dev run", "linux", false, false, false, false},
+		{"linux normal startup", "linux", false, false, false, true},
+		{"linux first run opens pairing page instead", "linux", false, false, true, false},
+		{"linux headless", "linux", true, false, false, false},
+		{"linux opt-out flag", "linux", false, true, false, false},
 		{"darwin", "darwin", false, false, false, false},
 	}
 	for _, tc := range cases {

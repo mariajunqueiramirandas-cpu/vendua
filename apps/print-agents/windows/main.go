@@ -44,7 +44,7 @@ func main() {
 	updateFlag := flag.String("update-url", update.VersionURL, "release manifest (version.json); the Linux asset is fetched beside it")
 	headless := flag.Bool("headless", false, "run without the tray icon and log to stdout (default on Linux without a display)")
 	noInstall := flag.Bool("no-install", false, "Windows and Linux: run from the current location without installing or enabling autostart")
-	noOpenPanel := flag.Bool("no-open-panel", false, "Windows: do not open the admin panel in Chrome on startup")
+	noOpenPanel := flag.Bool("no-open-panel", false, "do not open the admin panel in Chrome on startup")
 	noAutoUpdate := flag.Bool("no-auto-update", false, "Linux: never install updates automatically")
 	debug := flag.Bool("debug", false, "log debug messages")
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -120,7 +120,7 @@ func run(apiFlag, dataFlag, updateURL string, headless, noInstall, noOpenPanel, 
 		log.Warn("finished-jobs store unreadable, starting empty", "err", err)
 	}
 	openURL := platform.OpenURL
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
 		openURL = platform.OpenChrome
 	}
 	if headless {
@@ -215,7 +215,7 @@ func panelURL(base string) string {
 // panel in Chrome. First runs open the pairing approval page on the panel
 // instead, so opening the panel here would create two tabs at once.
 func shouldOpenPanelOnStartup(goos string, headless, noOpenPanel, firstRun bool) bool {
-	return goos == "windows" && !headless && !noOpenPanel && !firstRun
+	return (goos == "windows" || goos == "linux") && !headless && !noOpenPanel && !firstRun
 }
 
 // logStatus is the headless stand-in for the tray: one line per change.

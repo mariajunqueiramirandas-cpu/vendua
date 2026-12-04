@@ -45,7 +45,7 @@ func OpenChrome(u string) error {
 	if err := checkWebURL(u); err != nil {
 		return err
 	}
-	for _, bin := range []string{"google-chrome", "chromium", "chromium-browser"} {
+	for _, bin := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"} {
 		if path, err := exec.LookPath(bin); err == nil {
 			cmd := exec.Command(path, u)
 			if err := cmd.Start(); err == nil {

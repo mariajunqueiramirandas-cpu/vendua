@@ -49,6 +49,8 @@ by default (CP860 or folded ASCII per printer).
   standalone binary installs itself under `~/.local/share/vendua-impressora`, writes an XDG
   autostart entry and starts with the session; the package installs the same binary in `/usr/bin`,
   the autostart entry and a udev rule that grants the logged-in user access to USB/serial printers.
+  Like Windows, a later startup opens the admin panel in Chrome (falling back to the default
+  browser) unless `-no-open-panel` is set.
 
 **Pairing is a device-code flow.** The agent asks Core for a code (`POST /admin/v1/agent/pair`)
 and opens or shows `…/admin/impressoras/parear?code=XXXX-XXXX`. A manager approves it in the

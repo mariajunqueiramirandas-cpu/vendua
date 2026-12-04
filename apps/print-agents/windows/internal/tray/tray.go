@@ -69,15 +69,23 @@ func onReady(ctx context.Context, o Options) {
 	m.update = systray.AddMenuItem("Baixar atualização", "")
 	m.disconnect = systray.AddMenuItem("Desconectar este computador", "")
 	systray.AddSeparator()
-	m.quit = systray.AddMenuItem("Sair", "Fecha o Venduá Impressora até a próxima vez que o Windows iniciar")
+	m.quit = systray.AddMenuItem("Sair", "Fecha o Venduá Impressora até a próxima vez que o computador iniciar")
 
-	// One test at a time: a second click while the first is still asking Core would only stack alerts.
-	var testBusy atomic.Bool
 	changes := a.Subscribe()
 	m.refresh(a.Status())
+	// On Linux the first D-Bus menu request waits for onReady to return; keep
+	// this callback to building the menu and handle clicks in the background.
+	go m.serve(ctx, o, changes)
+}
+
+func (m *menu) serve(ctx context.Context, o Options, changes <-chan struct{}) {
+	// One test at a time: a second click while the first is still asking Core would only stack alerts.
+	var testBusy atomic.Bool
+	a := o.Agent
 	for {
 		select {
 		case <-ctx.Done():
+			systray.Quit()
 			return
 		case <-o.Quit:
 			systray.Quit()
