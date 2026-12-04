@@ -30,11 +30,18 @@ func HasDisplay() bool {
 	return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
 }
 
-// HasTrayBus reports whether the StatusNotifier tray can reach the session bus.
-// The shared connection stays open for the tray itself.
+// HasTrayBus reports whether the StatusNotifier tray can reach an existing
+// session bus. It never autostarts one: a private bus would be invisible to the desktop.
 func HasTrayBus() bool {
-	conn, err := dbus.SessionBus()
-	return err == nil && conn != nil && conn.Connected()
+	conn, err := dbus.SessionBusPrivateNoAutoStartup()
+	if err != nil {
+		return false
+	}
+	connected := conn != nil && conn.Connected()
+	if conn != nil {
+		conn.Close()
+	}
+	return connected
 }
 
 func OpenURL(u string) error {
