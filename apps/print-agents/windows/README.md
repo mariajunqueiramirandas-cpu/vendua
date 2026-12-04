@@ -28,17 +28,17 @@ gofmt -l . && go vet ./... && GOOS=windows go vet ./... && go test -race ./...
 
 ## Flags
 
-| flag              | meaning                                                                                                  |
-| ----------------- | -------------------------------------------------------------------------------------------------------- |
-| `-api URL`        | Core base URL. Default `$VENDUA_API`, else `https://painel.vendua.com.br`.                               |
-| `-data DIR`       | Config, finished-jobs store and log. Setting it also skips the self-install on Windows and Linux.        |
-| `-update-url URL` | Release manifest (`version.json`). Default is the GitHub release; the Linux asset is fetched beside it.  |
-| `-headless`       | No tray; status and the pairing code go to stdout. Default on Linux with no `DISPLAY`/`WAYLAND_DISPLAY`. |
-| `-no-install`     | Windows and Linux: run where it is, without installing or enabling autostart.                            |
-| `-no-open-panel`  | Do not open the admin panel in Chrome on startup.                                                        |
-| `-no-auto-update` | Linux: never install updates automatically.                                                              |
-| `-debug`          | Debug logging.                                                                                           |
-| `-version`        | Print the version and exit.                                                                              |
+| flag              | meaning                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------- |
+| `-api URL`        | Core base URL. Default `$VENDUA_API`, else `https://painel.vendua.com.br`.                              |
+| `-data DIR`       | Config, finished-jobs store and log. Setting it also skips the self-install on Windows and Linux.       |
+| `-update-url URL` | Release manifest (`version.json`). Default is the GitHub release; the Linux asset is fetched beside it. |
+| `-headless`       | No tray; status and the pairing code go to stdout. Default on Linux with no display or session D-Bus.   |
+| `-no-install`     | Windows and Linux: run where it is, without installing or enabling autostart.                           |
+| `-no-open-panel`  | Do not open the admin panel in Chrome on startup.                                                       |
+| `-no-auto-update` | Linux: never install updates automatically.                                                             |
+| `-debug`          | Debug logging.                                                                                          |
+| `-version`        | Print the version and exit.                                                                             |
 
 Local end-to-end run against a dev Core:
 `go run . -headless -api http://localhost:8787 -data /tmp/vendua-agent`, then approve the code it logs.

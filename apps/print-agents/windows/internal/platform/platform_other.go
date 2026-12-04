@@ -19,6 +19,7 @@ func DefaultDataDir() (string, error) {
 }
 
 func HasDisplay() bool                      { return false }
+func HasTrayBus() bool                      { return false }
 func OpenURL(u string) error                { return errUnsupported }
 func OpenChrome(u string) error             { return errUnsupported }
 func OpenFile(path string) error            { return errUnsupported }

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/godbus/dbus/v5"
 	"golang.org/x/sys/unix"
 )
 
@@ -27,6 +28,13 @@ func DefaultDataDir() (string, error) {
 
 func HasDisplay() bool {
 	return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
+}
+
+// HasTrayBus reports whether the StatusNotifier tray can reach the session bus.
+// The shared connection stays open for the tray itself.
+func HasTrayBus() bool {
+	conn, err := dbus.SessionBus()
+	return err == nil && conn != nil && conn.Connected()
 }
 
 func OpenURL(u string) error {

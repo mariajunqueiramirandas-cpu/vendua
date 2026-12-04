@@ -42,7 +42,7 @@ func main() {
 	apiFlag := flag.String("api", "", "Core base URL (default $VENDUA_API, else "+defaultAPI+")")
 	dataFlag := flag.String("data", "", "directory for config, finished jobs and agent.log (default: per-user app data)")
 	updateFlag := flag.String("update-url", update.VersionURL, "release manifest (version.json); the Linux asset is fetched beside it")
-	headless := flag.Bool("headless", false, "run without the tray icon and log to stdout (default on Linux without a display)")
+	headless := flag.Bool("headless", false, "run without the tray icon and log to stdout (default on Linux without a display or D-Bus)")
 	noInstall := flag.Bool("no-install", false, "Windows and Linux: run from the current location without installing or enabling autostart")
 	noOpenPanel := flag.Bool("no-open-panel", false, "do not open the admin panel in Chrome on startup")
 	noAutoUpdate := flag.Bool("no-auto-update", false, "Linux: never install updates automatically")
@@ -54,7 +54,7 @@ func main() {
 		fmt.Println(version)
 		return
 	}
-	if !*headless && !platform.HasDisplay() {
+	if !*headless && (!platform.HasDisplay() || !platform.HasTrayBus()) {
 		*headless = true
 	}
 	if err := run(*apiFlag, *dataFlag, *updateFlag, *headless, *noInstall, *noOpenPanel, *noAutoUpdate, *debug); err != nil {

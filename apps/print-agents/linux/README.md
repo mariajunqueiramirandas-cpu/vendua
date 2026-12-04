@@ -43,7 +43,7 @@ desktop user access to USB/serial printers.
 ## Starting it
 
 The desktop session starts it (UWSM and other XDG-compliant sessions read
-`/etc/xdg/autostart`). It lives in the tray; on a machine without a display it falls back
+`/etc/xdg/autostart`). It lives in the tray; without a display or a session D-Bus it falls back
 to headless mode and logs to stdout. State, configuration and `agent.log` live in
 `~/.config/vendua-impressora`.
 
