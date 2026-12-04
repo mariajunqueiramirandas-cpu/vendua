@@ -94,7 +94,9 @@ the only producer of `site_tasks`),
 ## Subagents
 
 Follow the swarm framework in `~/.agents/AGENTS.md`; this section holds only the
-Venduá-specific deltas. The headline rules, restated because they bite here:
+Venduá-specific deltas. The swarm is opt-in: spawn no subagent of any kind unless the
+user explicitly asks for a swarm, subagents or parallel agents — otherwise you do the
+work yourself. The headline rules, restated because they bite here:
 
 - **Heavy commands run on the main thread only, one at a time**: `bun test`,
   `bun run check` across workspaces, `bun run build`, e2e, migrations, seeding, dev
@@ -105,14 +107,15 @@ Venduá-specific deltas. The headline rules, restated because they bite here:
 - You run each heavy command once, after integrating the swarm's work, and route
   failures back as scoped fix tasks with the failing output quoted.
 
-The repo defines no custom agents: spawn `general-purpose` (all tools), `Explore`
-(read-only search) or `Plan` (read-only design). `general-purpose` loads this file;
-`Explore` and `Plan` don't, so their brief carries every rule they need. Only a
-subagent's final report enters your context. Pass `model` on every spawn — without
-it an agent runs on this session's model.
+Within a requested swarm, the repo defines no custom agents: spawn `general-purpose`
+(all tools), `Explore` (read-only search) or `Plan` (read-only design).
+`general-purpose` loads this file; `Explore` and `Plan` don't, so their brief carries
+every rule they need. Only a subagent's final report enters your context. Pass `model`
+on every spawn — without it an agent runs on this session's model.
 
-**You write the code.** Writing good code is the main job. Delegate only for parallel
-breadth or reading that would flood this conversation:
+**You write the code.** Writing good code is the main job. When the user has requested
+a swarm, delegate only for parallel breadth or reading that would flood this
+conversation:
 
 - Cheap, fast agents: find where or how something is done; read a long log, doc or
   diff and pull out what matters; bounded mechanical edits whose brief names the
@@ -133,11 +136,14 @@ claims (API shapes, numbers, "check passed") with one targeted command before bu
 on it. An agent that returns empty or evidence-free gets rerun once with a fuller
 brief, not escalated.
 
-Delegation triggers, mid-task included:
+When the user has explicitly requested a swarm, these triggers shape it, mid-task
+included. With no such request, all of this happens in the main thread:
 
-- About to open a third file just to answer "where/how is X done" → a scout agent.
-- A change touches anything "Invariants (bugs if broken)" covers → after editing, the
-  invariant review (below).
+- A question needs reading several files just to answer "where/how is X done" → a
+  scout agent.
+- A change touches anything "Invariants (bugs if broken)" covers → after editing, run
+  the invariant review (below) yourself; with a requested swarm, give it to a reviewer
+  agent.
 - Five or more independent pieces (repo-wide sweep, rename across packages, tests for
   many modules) → fan out with disjoint file sets, one shared brief/scratchpad file,
   all independent slices launched in one batch. You run the checks once at the end.
@@ -159,10 +165,10 @@ Two standing briefs:
   > file:line, the test name and the assertion or error line as printed. List environmental
   > failures (DB down, port taken) separately. Don't run anything."
 
-Operating rules (learned the hard way on the site rebuild):
+Operating rules when a swarm was requested (learned the hard way on the site rebuild):
 
-- Parallel by default: every agent whose brief doesn't depend on another's result goes
-  out in the same batch, and you keep working while they run. Serialize only true
+- Parallel within the swarm: every agent whose brief doesn't depend on another's result
+  goes out in the same batch, and you keep working while they run. Serialize only true
   dependencies.
 - Design first, then delegate. Don't hand "build this screen/section from scratch" to
   an agent unless it has an approved reference: a mockup or study the user signed off,
