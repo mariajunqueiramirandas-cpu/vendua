@@ -42,6 +42,13 @@ by default (CP860 or folded ASCII per printer).
 - Android: Kotlin (`apps/print-agents/android`), a foreground service of type `connectedDevice`
   that prints over USB host, Bluetooth Classic (SPP) and TCP 9100, restarted at boot and by a
   WorkManager watchdog.
+- Linux (Arch/Omarchy, added 2026-12-04): the same Go binary, built static (`CGO_ENABLED=0`) and
+  released as `vendua-impressora-linux-amd64` and as an Arch package
+  (`vendua-impressora-x86_64.pkg.tar.zst`) built by CI from `apps/print-agents/linux/PKGBUILD`.
+  It prints through CUPS queues (`lp -o raw`), `/dev/usb/lp*`, TCP 9100 and serial ports. The
+  standalone binary installs itself under `~/.local/share/vendua-impressora`, writes an XDG
+  autostart entry and starts with the session; the package installs the same binary in `/usr/bin`,
+  the autostart entry and a udev rule that grants the logged-in user access to USB/serial printers.
 
 **Pairing is a device-code flow.** The agent asks Core for a code (`POST /admin/v1/agent/pair`)
 and opens or shows `…/admin/impressoras/parear?code=XXXX-XXXX`. A manager approves it in the
@@ -59,12 +66,16 @@ pushes them. Delivery is at least once: an unanswered job is resent after a minu
 dedupe by job id, and a job not printed within two hours expires. A ticket printed more than ten
 minutes after it was queued says so at the top.
 
-**Releases come from GitHub.** CI builds both agents and publishes them together on a GitHub
+**Releases come from GitHub.** CI builds every agent and publishes them together on a GitHub
 Release when `apps/print-agents/VERSION` changes, and only once the Android signing secrets exist
 (a release without the APK would send tablets to a 404); the admin links to
-`releases/latest/download/…`. Agents
-check `version.json` there and offer the update; the Android APK is signed with our own key
-(GitHub secrets), the Windows `.exe` is not signed.
+`releases/latest/download/…`. `version.json` carries the version and the Linux binary's sha256.
+Agents
+check it and offer the update; the Android APK is signed with our own key (GitHub secrets), the
+Windows `.exe` is not signed. The standalone Linux binary _applies_ the update itself: it
+downloads `vendua-impressora-linux-amd64`, requires the published sha256, runs `-version` on the
+candidate, atomically replaces itself and restarts once no print job is in flight. A copy owned by
+the Arch package is never replaced under pacman; its tray item links the release package instead.
 
 ## Consequences
 
@@ -80,5 +91,9 @@ check `version.json` there and offer the update; the Android APK is signed with 
   hit Android's 24-hour "advanced flow". Deferred by the user (2026-10-02).
 - Losing the Android signing key means every merchant uninstalls and reinstalls; it lives in
   GitHub secrets with an offline copy.
+- The Linux target is x86_64 only, like the disk images most stores run. The Arch package and the
+  standalone binary are the same code; only the package ships the autostart entry and the udev
+  rule system-wide. A Wayland session needs a StatusNotifier host for the tray (Omarchy's bar
+  has one); without a display the agent runs headless.
 - Station routing (kitchen gets food, bar gets drinks) is not built: every automatic printer gets
   the whole ticket. Per-category routing is a later change to `enqueueOrderPrintTx` only.

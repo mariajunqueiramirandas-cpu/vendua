@@ -24,6 +24,7 @@ func OpenChrome(u string) error             { return errUnsupported }
 func OpenFile(path string) error            { return errUnsupported }
 func SingleInstance(string) (func(), error) { return func() {}, nil }
 func Install([]string) (bool, error)        { return false, nil }
+func Restart(string) error                  { return errUnsupported }
 func QuitRequests() <-chan struct{}         { return nil }
 func Confirm(title, message string) bool    { return true }
 func Alert(title, message string)           {}

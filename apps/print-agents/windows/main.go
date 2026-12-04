@@ -1,6 +1,7 @@
-// Command vendua-impressora is the Venduá print agent for Windows: it pairs
-// with a store, keeps a job stream open to Core and writes the ESC/POS bytes
-// it receives to the store's printers. It also runs on Linux for development.
+// Command vendua-impressora is the Venduá print agent: it pairs with a store,
+// keeps a job stream open to Core and writes the ESC/POS bytes it receives to
+// the store's printers. It runs on Windows and on Linux (Linux ships as an
+// Arch package and as a self-updating standalone binary).
 package main
 
 import (
@@ -40,9 +41,11 @@ const defaultAPI = "https://painel.vendua.com.br"
 func main() {
 	apiFlag := flag.String("api", "", "Core base URL (default $VENDUA_API, else "+defaultAPI+")")
 	dataFlag := flag.String("data", "", "directory for config, finished jobs and agent.log (default: per-user app data)")
+	updateFlag := flag.String("update-url", update.VersionURL, "release manifest (version.json); the Linux asset is fetched beside it")
 	headless := flag.Bool("headless", false, "run without the tray icon and log to stdout (default on Linux without a display)")
-	noInstall := flag.Bool("no-install", false, "Windows: run from the current location without installing or enabling autostart")
+	noInstall := flag.Bool("no-install", false, "Windows and Linux: run from the current location without installing or enabling autostart")
 	noOpenPanel := flag.Bool("no-open-panel", false, "Windows: do not open the admin panel in Chrome on startup")
+	noAutoUpdate := flag.Bool("no-auto-update", false, "Linux: never install updates automatically")
 	debug := flag.Bool("debug", false, "log debug messages")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
@@ -54,7 +57,7 @@ func main() {
 	if !*headless && !platform.HasDisplay() {
 		*headless = true
 	}
-	if err := run(*apiFlag, *dataFlag, *headless, *noInstall, *noOpenPanel, *debug); err != nil {
+	if err := run(*apiFlag, *dataFlag, *updateFlag, *headless, *noInstall, *noOpenPanel, *noAutoUpdate, *debug); err != nil {
 		if !*headless {
 			platform.Alert("Venduá Impressora", "Não foi possível iniciar: "+err.Error())
 		}
@@ -63,7 +66,7 @@ func main() {
 	}
 }
 
-func run(apiFlag, dataFlag string, headless, noInstall, noOpenPanel, debug bool) error {
+func run(apiFlag, dataFlag, updateURL string, headless, noInstall, noOpenPanel, noAutoUpdate, debug bool) error {
 	base, err := apiBase(apiFlag)
 	if err != nil {
 		return err
@@ -91,7 +94,7 @@ func run(apiFlag, dataFlag string, headless, noInstall, noOpenPanel, debug bool)
 	log := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: level}))
 
 	// A custom -data is a dev or test setup: never install over the real agent.
-	if runtime.GOOS == "windows" && !noInstall && dataFlag == "" {
+	if (runtime.GOOS == "windows" || runtime.GOOS == "linux") && !noInstall && dataFlag == "" {
 		handedOff, err := platform.Install(os.Args[1:])
 		if handedOff {
 			log.Info("installed, handing off to the installed copy", "version", version)
@@ -126,6 +129,13 @@ func run(apiFlag, dataFlag string, headless, noInstall, noOpenPanel, debug bool)
 			return nil
 		}
 	}
+	// Only a self-installed Linux copy replaces itself; a pacman-owned one
+	// reports ErrManaged and the tray links the package instead. A custom
+	// -data marks a dev or test run: never replace that binary.
+	var updater *update.Updater
+	if runtime.GOOS == "linux" && !noAutoUpdate && dataFlag == "" {
+		updater = &update.Updater{URL: update.AssetURL(updateURL), Log: log}
+	}
 	a := agent.New(agent.Options{
 		Client:      api.NewClient(base, version),
 		Store:       config.NewStore(filepath.Join(dataDir, "config.json"), secret.Default()),
@@ -138,7 +148,8 @@ func run(apiFlag, dataFlag string, headless, noInstall, noOpenPanel, debug bool)
 		Log:         log,
 		Headless:    headless,
 		ScanOnStart: true,
-		UpdateURL:   update.VersionURL,
+		UpdateURL:   updateURL,
+		Updater:     updater,
 	})
 	log.Info("starting", "version", version, "api", base, "data", dataDir, "headless", headless)
 
@@ -161,15 +172,20 @@ func run(apiFlag, dataFlag string, headless, noInstall, noOpenPanel, debug bool)
 		select {
 		case <-ctx.Done():
 		case <-quit:
+		case <-a.RestartReady():
 		}
 	} else {
-		tray.Run(ctx, tray.Options{Agent: a, AdminURL: base + "/admin/impressoras", OpenURL: openURL, LogPath: logPath, Log: log, Quit: quit})
+		tray.Run(ctx, tray.Options{Agent: a, AdminURL: base + "/admin/impressoras", OpenURL: openURL, LogPath: logPath, Log: log, Quit: quit, Restart: a.RestartReady()})
 	}
 	stop()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		log.Warn("shutdown timed out")
+	}
+	if a.RestartPending() {
+		log.Info("restarting after update", "path", a.RestartPath())
+		return platform.Restart(a.RestartPath())
 	}
 	log.Info("stopped")
 	return nil

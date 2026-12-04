@@ -1,0 +1,20 @@
+# Maintainer: Venduá <contato@vendua.com.br>
+# The version comes from apps/print-agents/VERSION; the binary is built by
+# .github/workflows/print-agents.yml and placed in this directory before makepkg.
+pkgname=vendua-impressora
+pkgver=$(tr -d '[:space:]' < ../VERSION)
+pkgrel=1
+pkgdesc="Automatic receipt printing agent for Venduá stores"
+arch=('x86_64')
+url='https://vendua.com.br'
+license=('custom')
+depends=('glibc')
+options=('!strip' '!debug')
+source=("vendua-impressora-linux-amd64" "vendua-impressora.desktop" "70-vendua-impressora.rules")
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+package() {
+  install -Dm755 vendua-impressora-linux-amd64 "$pkgdir/usr/bin/vendua-impressora"
+  install -Dm644 vendua-impressora.desktop "$pkgdir/etc/xdg/autostart/vendua-impressora.desktop"
+  install -Dm644 70-vendua-impressora.rules "$pkgdir/usr/lib/udev/rules.d/70-vendua-impressora.rules"
+}

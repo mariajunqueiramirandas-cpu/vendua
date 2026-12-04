@@ -264,6 +264,10 @@ func copyExe(src, dst string) error {
 	return err
 }
 
+// Restart is Linux-only: the Windows download installs itself by starting a
+// newer copy that asks this one to quit.
+func Restart(string) error { return errors.New("platform: restart is not supported on Windows") }
+
 func Confirm(title, message string) bool {
 	t, _ := windows.UTF16PtrFromString(title)
 	m, _ := windows.UTF16PtrFromString(message)

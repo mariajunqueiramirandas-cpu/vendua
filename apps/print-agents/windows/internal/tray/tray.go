@@ -30,6 +30,8 @@ type Options struct {
 	Log     *slog.Logger
 	// Quit, when it fires, closes the tray as if "Sair" was clicked.
 	Quit <-chan struct{}
+	// Restart, when it fires, closes the tray so main can exec an update.
+	Restart <-chan struct{}
 }
 
 // Run shows the tray and blocks until "Sair". It must be called from main.
@@ -80,6 +82,9 @@ func onReady(ctx context.Context, o Options) {
 		case <-o.Quit:
 			systray.Quit()
 			return
+		case <-o.Restart:
+			systray.Quit()
+			return
 		case <-changes:
 			m.refresh(a.Status())
 		case <-m.connect.ClickedCh:
@@ -106,7 +111,11 @@ func onReady(ctx context.Context, o Options) {
 				go platform.Alert("Venduá Impressora", "Não foi possível abrir o log. Ele fica em:\n"+o.LogPath)
 			}
 		case <-m.update.ClickedCh:
-			open(o.Log, o.OpenURL, update.DownloadURL)
+			u := update.DownloadURL
+			if runtime.GOOS == "linux" {
+				u = update.LinuxPackageURL
+			}
+			open(o.Log, o.OpenURL, u)
 		case <-m.disconnect.ClickedCh:
 			go func() {
 				if !platform.Confirm("Venduá Impressora", "Desconectar este computador da loja? Ele vai parar de imprimir os pedidos até ser conectado de novo.") {

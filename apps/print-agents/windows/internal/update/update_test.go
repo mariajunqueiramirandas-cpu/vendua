@@ -40,11 +40,26 @@ func TestNewer(t *testing.T) {
 	}
 }
 
+func TestAssetURL(t *testing.T) {
+	cases := map[string]string{
+		"https://github.com/o/r/releases/latest/download/version.json": "https://github.com/o/r/releases/latest/download/vendua-impressora-linux-amd64",
+		"http://127.0.0.1:8080/version.json?x=1":                       "http://127.0.0.1:8080/vendua-impressora-linux-amd64",
+	}
+	for in, want := range cases {
+		if got := AssetURL(in); got != want {
+			t.Errorf("AssetURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestLatest(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/ok":
 			_, _ = w.Write([]byte(`{"version":"0.2.0"}`))
+		case "/linux":
+			_, _ = w.Write([]byte(`{"version":"0.2.0","linux":{"sha256":"` + sha + `"}}`))
 		case "/bad":
 			_, _ = w.Write([]byte(`{"version":"latest"}`))
 		default:
@@ -53,8 +68,12 @@ func TestLatest(t *testing.T) {
 	}))
 	defer srv.Close()
 	ctx := context.Background()
-	if v, err := Latest(ctx, srv.Client(), srv.URL+"/ok"); err != nil || v != "0.2.0" {
-		t.Fatalf("ok = %q, %v", v, err)
+	if rel, err := Latest(ctx, srv.Client(), srv.URL+"/ok"); err != nil || rel.Version != "0.2.0" {
+		t.Fatalf("ok = %q, %v", rel.Version, err)
+	}
+	rel, err := Latest(ctx, srv.Client(), srv.URL+"/linux")
+	if err != nil || rel.Version != "0.2.0" || rel.Linux.SHA256 != sha {
+		t.Fatalf("linux = %+v, %v", rel, err)
 	}
 	if _, err := Latest(ctx, srv.Client(), srv.URL+"/bad"); err == nil {
 		t.Fatal("accepted an invalid version")

@@ -17,6 +17,7 @@ type Options struct {
 	LogPath string
 	Log     *slog.Logger
 	Quit    <-chan struct{}
+	Restart <-chan struct{}
 }
 
 // Run is unavailable here: the tray library needs cgo on this OS. Use -headless.

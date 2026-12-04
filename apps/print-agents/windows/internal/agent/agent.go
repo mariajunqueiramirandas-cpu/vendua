@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mariajunqueiramirandas-cpu/vendua/apps/print-agents/windows/internal/api"
@@ -43,6 +44,9 @@ type Options struct {
 	RescanEvery time.Duration
 	// UpdateURL is the version.json to poll; empty disables update checks.
 	UpdateURL string
+	// Updater installs a new release over this binary; nil keeps the "open
+	// the download link" behavior (Windows and Android).
+	Updater *update.Updater
 
 	// Zero values take production timings.
 	IdleTimeout    time.Duration // 60 s
@@ -69,6 +73,10 @@ type Agent struct {
 	scanning         bool
 	offlineWhy       string
 	updateVersion    string
+	updateApplied    bool
+	restartExe       string
+	restartOnce      sync.Once
+	restartPending   atomic.Bool
 	last             map[string]jobs.Result
 	connCancel       context.CancelFunc
 	userDisconnected bool
@@ -77,6 +85,7 @@ type Agent struct {
 	pairNow   chan struct{}
 	scanNow   chan struct{}
 	reportNow chan struct{}
+	restart   chan struct{}
 	disp      *jobs.Dispatcher
 }
 
@@ -109,6 +118,7 @@ func New(o Options) *Agent {
 		pairNow:   make(chan struct{}, 1),
 		scanNow:   make(chan struct{}, 1),
 		reportNow: make(chan struct{}, 1),
+		restart:   make(chan struct{}, 1),
 	}
 	cfg, exists, err := o.Store.Load(o.Client.Base())
 	if err != nil {
@@ -610,24 +620,87 @@ func (a *Agent) updateLoop(ctx context.Context) {
 	}
 	client := &http.Client{}
 	for {
-		v, err := update.Latest(ctx, client, a.o.UpdateURL)
+		rel, err := update.Latest(ctx, client, a.o.UpdateURL)
 		switch {
 		case err != nil:
 			a.log.Debug("update check failed", "err", err)
-		case update.Newer(v, a.o.Version):
+		case update.Newer(rel.Version, a.o.Version):
 			a.mu.Lock()
-			changed := a.updateVersion != v
-			a.updateVersion = v
+			changed := a.updateVersion != rel.Version
+			a.updateVersion = rel.Version
 			a.mu.Unlock()
 			if changed {
-				a.log.Info("update available", "version", v)
+				a.log.Info("update available", "version", rel.Version)
 				a.notify()
+			}
+			if a.o.Updater != nil {
+				a.installUpdate(ctx, rel)
 			}
 		}
 		if !sleep(ctx, update.CheckInterval) {
 			return
 		}
 	}
+}
+
+// installUpdate replaces this binary with the release's, then asks for a
+// restart once no print job is in flight. A failure leaves the running copy
+// untouched and is retried at the next check.
+func (a *Agent) installUpdate(ctx context.Context, rel update.Release) {
+	a.mu.Lock()
+	done := a.updateApplied
+	a.mu.Unlock()
+	if done {
+		return
+	}
+	exe, err := a.o.Updater.Apply(ctx, rel)
+	if err != nil {
+		switch {
+		case errors.Is(err, update.ErrManaged):
+			a.log.Info("update is managed by the package manager", "version", rel.Version)
+		case ctx.Err() == nil:
+			a.log.Warn("could not install update", "version", rel.Version, "err", err)
+		}
+		return
+	}
+	a.mu.Lock()
+	a.updateApplied, a.restartExe = true, exe
+	a.mu.Unlock()
+	a.log.Info("update installed, waiting for printing to finish", "version", rel.Version)
+	a.restartWhenIdle(ctx)
+}
+
+// restartWhenIdle waits for the dispatcher to drain before letting main exec
+// the new binary: a job cut mid-write would be reprinted by Core.
+func (a *Agent) restartWhenIdle(ctx context.Context) {
+	a.restartOnce.Do(func() {
+		go func() {
+			for a.disp != nil && a.disp.Busy() {
+				if !sleep(ctx, 5*time.Second) {
+					return
+				}
+			}
+			a.restartPending.Store(true)
+			select {
+			case a.restart <- struct{}{}:
+			default:
+			}
+		}()
+	})
+}
+
+// RestartReady fires once an update is installed and every job has settled.
+func (a *Agent) RestartReady() <-chan struct{} { return a.restart }
+
+// RestartPending reports whether main should exec the newly installed binary.
+func (a *Agent) RestartPending() bool { return a.restartPending.Load() }
+
+// RestartPath is the binary to exec. os.Executable() would name the deleted
+// inode after the rename, so the path is kept from before it.
+func (a *Agent) RestartPath() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.restartExe
 }
 
 func (a *Agent) waitPairRequest(ctx context.Context) bool {

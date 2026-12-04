@@ -1,12 +1,12 @@
-# Venduá Impressora (Windows)
+# Venduá Impressora (Windows and Linux)
 
-The store PC's print agent. It pairs with a store (device-code flow, approved in the admin),
+The store-side print agent. It pairs with a store (device-code flow, approved in the admin),
 keeps an SSE stream open to Core, and writes the already-encoded ESC/POS bytes of each job to
-the right local printer: a Windows print queue (winspool, RAW), a USB printer directly (no
-driver), a Bluetooth printer paired in Windows, a network printer (raw TCP 9100) or a COM
-port. It never builds ticket content. The contract with Core is the shared
-print-agent spec (`/admin/v1/agent/*`). The same code builds on Linux for development (CUPS
-`lp -o raw` instead of winspool, `/dev/usb/lp*` for USB).
+the right local printer. On Windows: a print queue (winspool, RAW), a USB printer directly (no
+driver), a Bluetooth printer paired in Windows, a network printer (raw TCP 9100) or a COM port.
+On Linux: a CUPS queue (`lp -o raw`), `/dev/usb/lp*`, a network printer (raw TCP 9100) or a
+serial port. It never builds ticket content; the contract with Core is the shared print-agent
+spec (`/admin/v1/agent/*`). The Linux release packaging lives in `../linux/`.
 
 ## Build
 
@@ -18,21 +18,27 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
 # Linux dev binary
 go build -o vendua-impressora .
 
+# Linux release binary (static; what CI publishes and the self-updater installs)
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+  -ldflags "-s -w -X main.version=$(cat ../VERSION)" -o ../linux/vendua-impressora-linux-amd64 .
+
 # Checks
 gofmt -l . && go vet ./... && GOOS=windows go vet ./... && go test -race ./...
 ```
 
 ## Flags
 
-| flag             | meaning                                                                                                  |
-| ---------------- | -------------------------------------------------------------------------------------------------------- |
-| `-api URL`       | Core base URL. Default `$VENDUA_API`, else `https://painel.vendua.com.br`.                               |
-| `-data DIR`      | Config, finished-jobs store and log. Setting it also skips the Windows self-install.                     |
-| `-headless`      | No tray; status and the pairing code go to stdout. Default on Linux with no `DISPLAY`/`WAYLAND_DISPLAY`. |
-| `-no-install`    | Windows: run where it is, without installing or enabling autostart.                                      |
-| `-no-open-panel` | Windows: do not open the admin panel in Chrome on startup.                                               |
-| `-debug`         | Debug logging.                                                                                           |
-| `-version`       | Print the version and exit.                                                                              |
+| flag              | meaning                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `-api URL`        | Core base URL. Default `$VENDUA_API`, else `https://painel.vendua.com.br`.                               |
+| `-data DIR`       | Config, finished-jobs store and log. Setting it also skips the self-install on Windows and Linux.        |
+| `-update-url URL` | Release manifest (`version.json`). Default is the GitHub release; the Linux asset is fetched beside it.  |
+| `-headless`       | No tray; status and the pairing code go to stdout. Default on Linux with no `DISPLAY`/`WAYLAND_DISPLAY`. |
+| `-no-install`     | Windows and Linux: run where it is, without installing or enabling autostart.                            |
+| `-no-open-panel`  | Windows: do not open the admin panel in Chrome on startup.                                               |
+| `-no-auto-update` | Linux: never install updates automatically.                                                              |
+| `-debug`          | Debug logging.                                                                                           |
+| `-version`        | Print the version and exit.                                                                              |
 
 Local end-to-end run against a dev Core:
 `go run . -headless -api http://localhost:8787 -data /tmp/vendua-agent`, then approve the code it logs.
@@ -53,6 +59,21 @@ Local end-to-end run against a dev Core:
   The tray's "Abrir log" opens `agent.log` (Notepad on Windows), and a failed "Imprimir teste"
   shows an alert with the cause. The status line says why it is offline (no internet, Core down,
   certificate refused because of the PC's clock, …).
+- Linux: a standalone binary installs itself on first run into
+  `~/.local/share/vendua-impressora/vendua-impressora`, writes
+  `~/.config/autostart/vendua-impressora.desktop` and starts the installed copy. A binary under
+  `/usr` (the Arch package) is left alone: pacman owns it. The Arch package also installs the
+  autostart entry and a udev rule that grants the logged-in user access to `/dev/usb/lp*`,
+  `ttyUSB*` and `ttyACM*`.
+
+## Updates
+
+`version.json` on the release is polled at startup and every 6 h. Windows keeps the "Baixar
+atualização" item, which opens the release download. On Linux the standalone copy updates
+itself: it downloads `vendua-impressora-linux-amd64`, requires the sha256 published in
+`version.json`, runs the candidate with `-version`, replaces itself atomically and restarts once
+no print job is in flight. `-no-auto-update` turns that off. A pacman-installed copy is never
+replaced under pacman; its tray item opens the release package instead.
 
 ## Printers without a driver (USB)
 

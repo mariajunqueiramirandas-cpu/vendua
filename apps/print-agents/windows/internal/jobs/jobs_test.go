@@ -200,6 +200,27 @@ func TestFinishedStoreKeepsLastN(t *testing.T) {
 	}
 }
 
+func TestDispatcherBusy(t *testing.T) {
+	block := make(chan struct{})
+	d, _ := newTestDispatcher(t, &fakeSender{block: block, attempts: map[string]int{}, fail: map[string]error{}}, &fakeCore{})
+	if d.Busy() {
+		t.Fatal("idle dispatcher reported busy")
+	}
+	d.Submit(Job{ID: "j1", PrinterID: "p1", Data: []byte("x")})
+	deadline := time.Now().Add(time.Second)
+	for !d.Busy() {
+		if time.Now().After(deadline) {
+			t.Fatal("a submitted job never made the dispatcher busy")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(block)
+	d.Wait()
+	if d.Busy() {
+		t.Fatal("dispatcher still busy after every job settled")
+	}
+}
+
 func TestTruncateUTF16(t *testing.T) {
 	if got := truncateUTF16("ação", 3); got != "açã" {
 		t.Fatalf("got %q", got)

@@ -7,45 +7,69 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	releases       = "https://github.com/mariajunqueiramirandas-cpu/vendua/releases/latest/download/"
-	VersionURL     = releases + "version.json"
-	DownloadURL    = releases + "vendua-impressora.exe"
-	CheckInterval  = 6 * time.Hour
-	requestTimeout = 30 * time.Second
+	releases        = "https://github.com/mariajunqueiramirandas-cpu/vendua/releases/latest/download/"
+	VersionURL      = releases + "version.json"
+	DownloadURL     = releases + "vendua-impressora.exe"
+	LinuxAsset      = "vendua-impressora-linux-amd64"
+	LinuxURL        = releases + LinuxAsset
+	LinuxPackageURL = releases + "vendua-impressora-x86_64.pkg.tar.zst"
+	CheckInterval   = 6 * time.Hour
+	requestTimeout  = 30 * time.Second
 )
 
-// Latest fetches the published version from url (VersionURL in production).
-func Latest(ctx context.Context, client *http.Client, url string) (string, error) {
+// Release is what version.json publishes: the version every agent reads and
+// the Linux binary's checksum, which lets the agent replace itself safely.
+type Release struct {
+	Version string `json:"version"`
+	Linux   struct {
+		SHA256 string `json:"sha256"`
+	} `json:"linux"`
+}
+
+// AssetURL is the Linux binary published beside the manifest: production's
+// version.json sits next to the asset, and a test server can copy that layout.
+func AssetURL(manifestURL string) string {
+	u, err := url.Parse(manifestURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return LinuxURL
+	}
+	u.Path = path.Join(path.Dir(u.Path), LinuxAsset)
+	u.RawQuery, u.Fragment = "", ""
+	return u.String()
+}
+
+// Latest fetches the published release from url (VersionURL in production).
+func Latest(ctx context.Context, client *http.Client, url string) (Release, error) {
+	var v Release
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", err
+		return v, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return v, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("update: %s: HTTP %d", url, resp.StatusCode)
-	}
-	var v struct {
-		Version string `json:"version"`
+		return v, fmt.Errorf("update: %s: HTTP %d", url, resp.StatusCode)
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&v); err != nil {
-		return "", fmt.Errorf("update: %w", err)
+		return v, fmt.Errorf("update: %w", err)
 	}
 	if _, ok := parse(v.Version); !ok {
-		return "", fmt.Errorf("update: invalid version %q", v.Version)
+		return v, fmt.Errorf("update: invalid version %q", v.Version)
 	}
-	return v.Version, nil
+	return v, nil
 }
 
 // Newer reports whether candidate is a higher semver than current.

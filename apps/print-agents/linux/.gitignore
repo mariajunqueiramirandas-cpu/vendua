@@ -1,0 +1,4 @@
+vendua-impressora-linux-amd64
+pkg/
+src/
+*.pkg.tar.zst
