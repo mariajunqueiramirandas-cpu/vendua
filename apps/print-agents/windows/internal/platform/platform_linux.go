@@ -37,11 +37,11 @@ func HasTrayBus() bool {
 	if err != nil {
 		return false
 	}
-	connected := conn != nil && conn.Connected()
-	if conn != nil {
-		conn.Close()
+	defer conn.Close()
+	if err := conn.Auth(nil); err != nil {
+		return false
 	}
-	return connected
+	return conn.Hello() == nil
 }
 
 func OpenURL(u string) error {
