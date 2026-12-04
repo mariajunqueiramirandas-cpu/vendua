@@ -26,10 +26,11 @@
       ].map((name) => ({ name, cells: all })),
     },
     {
-      name: 'Cozinha',
+      name: 'Cozinha e salão',
       rows: [
         { name: 'Tela da cozinha', cells: has('kds') },
         { name: 'Impressão automática da comanda', cells: has('printing') },
+        { name: 'PDV com balcão, mesas, QR e caixa', cells: has('pdv') },
       ],
     },
     { name: 'Clientes', rows: [{ name: 'Cartão fidelidade', cells: has('loyalty') }] },
@@ -47,6 +48,7 @@
               : undefined,
           ) as [string?, string?, string?],
         },
+        { name: 'Duá Copilot para a equipe', cells: has('copilot') },
       ],
     },
     {

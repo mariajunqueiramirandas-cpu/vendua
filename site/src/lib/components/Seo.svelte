@@ -28,7 +28,16 @@
   <title>{title}</title>
   <meta name="description" content={description} />
   <link rel="canonical" href={url} />
-  {#if noindex}<meta name="robots" content="noindex" />{/if}
+  <link rel="alternate" hreflang="pt-BR" href={url} />
+  <link rel="alternate" hreflang="x-default" href={url} />
+  {#if noindex}
+    <meta name="robots" content="noindex,follow" />
+  {:else}
+    <meta
+      name="robots"
+      content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1"
+    />
+  {/if}
   <meta property="og:type" content={type} />
   <meta property="og:locale" content="pt_BR" />
   <meta property="og:site_name" content={site.name} />
@@ -43,5 +52,8 @@
     content="O app da Venduá no celular: Bom dia, Nena. R$ 718,00 em vendas hoje. E o Duá, o tamanduá da Venduá."
   />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content={title} />
+  <meta name="twitter:description" content={description} />
+  <meta name="twitter:image" content={image} />
   {#if !noindex}{@html `<script type="application/ld+json">${ld}</script>`}{/if}
 </svelte:head>

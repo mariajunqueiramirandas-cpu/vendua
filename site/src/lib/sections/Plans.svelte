@@ -15,9 +15,9 @@
 <Section id="preco" sky="linear-gradient(var(--sky-3), var(--sky-4))" labelledby="preco-t">
   <div class="top">
     <header class="head">
-      <h2 id="preco-t" class="t-display">Um preço por mês.</h2>
+      <h2 id="preco-t" class="t-display">Seu delivery sem comissão por pedido.</h2>
       <p class="t-lede">
-        Nenhuma taxa da Venduá por pedido. Pix todo mês ou cartão, pelo Mercado Pago.
+        Você paga só o plano do mês para a Venduá. Pix todo mês ou cartão, pelo Mercado Pago.
       </p>
     </header>
 
@@ -25,7 +25,7 @@
       <div class="trial">
         <p class="trial-t">
           {#if mirim.available && mirim.trial === bandeira.trial}
-            Todo plano começa com {bandeira.trial}, sem cartão.
+            Mirim e Bandeira começam com {bandeira.trial}, sem cartão.
           {:else}
             Comece pelo {bandeira.name}: {bandeira.trial}, sem cartão.
           {/if}

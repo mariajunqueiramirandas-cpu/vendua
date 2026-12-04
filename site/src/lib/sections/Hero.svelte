@@ -12,8 +12,9 @@
   const letters = ['v', 'e', 'n', 'd', 'u', 'a'];
   // word by word, so the paragraph can arrive as a wave after the name
   const lede = (
-    'Uma loja online com a sua cara e um app no celular para tocar o dia: pedidos, cardápio, ' +
-    'horários e Pix. Para doceiras, marmitarias, hamburguerias e padarias.'
+    'Receba pedidos direto no seu link, sem comissão da Venduá e sem o cliente baixar aplicativo. ' +
+    'Pix, cartão, entrega, encomendas, cozinha, caixa e mesas ficam no mesmo app; no Bandeira, ' +
+    'o Duá vende no WhatsApp com IA.'
   ).split(' ');
 </script>
 
@@ -26,7 +27,7 @@
   labelledby="inicio-t"
 >
   <h1 id="inicio-t" class="mark">
-    <span class="sr-only">Venduá: sua loja viva na palma da mão.</span>
+    <span class="sr-only">Venduá: loja online, cardápio digital e pedidos com IA no WhatsApp.</span>
     <span class="word" aria-hidden="true">
       <!-- Duá stands behind the letters: the box is cut at the letters' waist, so it climbs out from
            behind the name and, as the page scrolls, ducks back down behind it -->
@@ -35,7 +36,7 @@
           >{l}{#if l === 'a'}<i class="acute"></i>{/if}</span
         >{/each}<span class="l dot" style="--i: 6">.</span>
     </span>
-    <span class="tag" aria-hidden="true">Sua loja viva na palma da mão.</span>
+    <span class="tag" aria-hidden="true">Seu delivery próprio,<br />sem comissão por pedido.</span>
   </h1>
 
   <div class="grid">

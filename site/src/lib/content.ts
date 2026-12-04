@@ -6,7 +6,7 @@ export const site = {
   name: 'Venduá',
   domain: 'https://vendua.com.br',
   description:
-    'Uma loja online com a sua cara e um app no celular para tocar o dia: pedidos, cardápio, horários e Pix. Para doceiras, marmitarias, hamburguerias e padarias. A partir de R$ 69,90 por mês.',
+    'Loja online e cardápio digital para quem vende comida: pedidos no celular, Pix e cartão, entrega, encomendas, PDV e IA no WhatsApp. A partir de R$ 69,90/mês.',
   instagram: { url: 'https://www.instagram.com/vendua.digital/', handle: '@vendua.digital' },
   emails: ['vinicius.junquira@vendua.com.br', 'jorge.andre@vendua.com.br'],
 };
@@ -43,6 +43,8 @@ export const plans = {
       vendedor: false,
       customDomain: false,
       customSite: false,
+      copilot: false,
+      pdv: false,
     },
   },
   bandeira: {
@@ -59,6 +61,8 @@ export const plans = {
       vendedor: true,
       customDomain: false,
       customSite: false,
+      copilot: false,
+      pdv: true,
     },
     /** Duá's monthly conversations, and how many the trial gets */
     conversations: '250',
@@ -79,6 +83,8 @@ export const plans = {
       vendedor: true,
       customDomain: true,
       customSite: true,
+      copilot: true,
+      pdv: true,
     },
     conversations: '1.000',
   },
@@ -134,16 +140,23 @@ export const push = {
 
 /**
  * What real store owners said, with their consent in writing: never invented, never paraphrased, no
- * stand-ins ("no fake testimonials/numbers"). Empty until there are some; `<Voices/>` renders
- * nothing while it is.
+ * stand-ins ("no fake testimonials/numbers"). Empty until there are some. `Proof` renders the
+ * featured one; the owner confirmed Quero Pudim Gourmet's consent on 2026-12-04.
  */
 export type Testimonial = {
   quote: string;
-  /** the person, as they agreed to be named */
+  /** the person or team, as they agreed to be named */
   who: string;
   /** their store and city, e.g. "Doceria X, Niterói" */
   store: string;
   /** a link to their store, when they want one */
   url?: string;
 };
-export const testimonials: Testimonial[] = [];
+export const testimonials: Testimonial[] = [
+  {
+    quote: 'É perfeito.',
+    who: 'Equipe Quero Pudim Gourmet',
+    store: 'Quero Pudim Gourmet, Saquarema',
+    url: 'https://queropudimgourmet.com.br',
+  },
+];

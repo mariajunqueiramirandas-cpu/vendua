@@ -106,9 +106,10 @@
 
 <Section id="veja" sky="linear-gradient(var(--sky-2), var(--sky-3))" labelledby="veja-t">
   <div class="head">
-    <h2 id="veja-t" class="t-display">Veja funcionando.</h2>
+    <h2 id="veja-t" class="t-display">O cliente pede sozinho. Você produz e entrega.</h2>
     <p class="t-lede">
-      Toque, escolha, aceite: cada parte do Venduá, de verdade, do jeito que você vai usar.
+      Veja o Duá vendendo no WhatsApp, o pedido chegando no celular, a cozinha produzindo e a loja
+      com a sua cara.
     </p>
   </div>
 

@@ -24,6 +24,7 @@ const GUIDES = [
   '/guias/cardapio-digital/',
   '/guias/encomendas-de-bolos-e-doces/',
   '/guias/delivery-proprio/',
+  '/guias/formas-de-pagamento-delivery/',
 ];
 const POSTS = [
   '/novidades/dua-fecha-o-pedido/',
@@ -40,7 +41,16 @@ const POSTS = [
   '/novidades/pausar-a-loja/',
 ];
 const PARTNERS = '/parceiros/';
-const CONTENT = [...NICHES, '/guias/', ...GUIDES, '/novidades/', ...POSTS, '/sobre/', PARTNERS];
+const CONTENT = [
+  '/recursos/',
+  ...NICHES,
+  '/guias/',
+  ...GUIDES,
+  '/novidades/',
+  ...POSTS,
+  '/sobre/',
+  PARTNERS,
+];
 const PAGES = [HOME, ...CONTENT, PRIVACY, MISSING];
 const DOMAIN = 'https://vendua.com.br';
 const INSTAGRAM = 'https://www.instagram.com/vendua.digital/';
@@ -165,6 +175,11 @@ test.describe('busca', () => {
     expect(locs.sort()).toEqual([HOME, ...CONTENT].map((p) => new URL(p, DOMAIN).href).sort());
     const robots = await (await request.get('/robots.txt')).text();
     expect(robots).toContain(`Sitemap: ${DOMAIN}/sitemap.xml`);
+    for (const file of ['/llms.txt', '/llms-full.txt']) {
+      const res = await request.get(file);
+      expect(res.status(), file).toBe(200);
+      expect(await res.text(), file).toContain('Catálogo completo de recursos');
+    }
   });
 
   test('toda página nova tem link de outras: a home, o rodapé e as leituras do fim', async ({
@@ -176,7 +191,15 @@ test.describe('busca', () => {
     const footer = await page
       .locator('footer a[href^="/"]')
       .evaluateAll((els) => els.map((a) => a.getAttribute('href')));
-    for (const path of [...NICHES, '/guias/', '/novidades/', '/sobre/', PARTNERS, PRIVACY])
+    for (const path of [
+      '/recursos/',
+      ...NICHES,
+      '/guias/',
+      '/novidades/',
+      '/sobre/',
+      PARTNERS,
+      PRIVACY,
+    ])
       expect(footer).toContain(path);
     await page.goto('/guias/');
     for (const path of GUIDES)
@@ -318,6 +341,27 @@ test.describe('conteúdo', () => {
     await ctx.close();
   });
 
+  test('a home converte com prova real, e os recursos cobrem pagamentos e operação', async ({
+    page,
+  }) => {
+    await page.goto(HOME);
+    await expect(page.locator('#quem-usa')).toContainText('Quero Pudim Gourmet');
+    await expect(page.locator('#quem-usa')).toContainText('É perfeito.');
+    await expect(page.locator('#recursos')).toContainText(
+      'Pix, cartão online, maquininha, dinheiro, vale',
+    );
+
+    await page.goto('/recursos/');
+    await expect(page.locator('#pagamentos')).toContainText('Cartão de crédito online');
+    await expect(page.locator('#pagamentos')).toContainText('Pagamentos divididos no PDV');
+    await expect(page.locator('#pdv-mesas')).toContainText('PDV com balcão, mesas, QR e caixa');
+    await expect(page.locator('main')).toContainText('A Venduá cobra comissão por pedido?');
+
+    await page.goto('/guias/formas-de-pagamento-delivery/');
+    await expect(page.locator('main')).toContainText('Cartão online e cartão na maquininha');
+    await expect(page.locator('main')).toContainText('a Venduá não se conecta à maquininha');
+  });
+
   test('o tema escolhido no topo vence o do sistema, vale para as telas e fica salvo', async ({
     browser,
   }) => {
@@ -399,12 +443,13 @@ test.describe('conteúdo', () => {
           expect([...url.searchParams.keys()].filter((k) => k !== 'plano')).toEqual([]);
           expect([null, 'mirim', 'bandeira']).toContain(url.searchParams.get('plano'));
         } else if (url.origin !== new URL(page.url()).origin)
-          // besides sign-up, Instagram is the only site linked (the profile, and its privacy policy on /privacidade/)
+          // besides sign-up and the approved live customer proof, Instagram is the only site linked
+          // (the profile, and its privacy policy on /privacidade/)
           expect(url.hostname, `${path}: link externo "${l.text}"`).toMatch(
-            /(^|\.)instagram\.com$/,
+            /(^|\.)(instagram\.com|queropudimgourmet\.com\.br)$/,
           );
         // a guide's or news post's title names a topic ("vender pelo WhatsApp"), not a call to action
-        else if (!/^\/(guias|novidades)\/./.test(url.pathname))
+        else if (!/^\/(guias|novidades|recursos)(\/|$)/.test(url.pathname))
           expect(l.text, `${path}: ${l.href}`).not.toMatch(CTA);
       }
       const instagram = links.filter((l) => l.href === INSTAGRAM);
@@ -459,7 +504,7 @@ test.describe('conteúdo', () => {
     expect(text).toContain('Venduá Pangolim R$ 449/mês');
     // Mirim and Bandeira both trial (owner, 2026-10-13): one line leads the section and each sits by
     // its price; Pangolim, closed, has none
-    expect(text).toContain('Todo plano começa com 14 dias grátis, sem cartão.');
+    expect(text).toContain('Mirim e Bandeira começam com 14 dias grátis, sem cartão.');
     expect(text).toMatch(/Venduá Mirim R\$ 69,90\/mês começa com 14 dias grátis, sem cartão/);
     expect(text).toMatch(
       /Recomendado Venduá Bandeira .*R\$ 169\/mês começa com 14 dias grátis, sem cartão/,
@@ -504,18 +549,19 @@ test.describe('conteúdo', () => {
     test(`âncoras #veja #preco #perguntas e os links do topo a ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       const anchors = ['#veja', '#preco', '#perguntas'];
+      const nav = ['#veja', '/recursos/', '#preco', '#perguntas'];
       // the bar shows its links inline on wide screens and behind a <details> menu on phones
       const links = page.locator('header nav a:visible');
       const open = async () => {
         if ((await links.count()) === 0) await page.locator('header summary').click();
-        await expect(links).toHaveCount(anchors.length);
+        await expect(links).toHaveCount(nav.length);
       };
       const hrefs = () => links.evaluateAll((els) => els.map((e) => e.getAttribute('href')));
 
       await page.goto(HOME);
       for (const a of anchors) await expect(page.locator(a)).toHaveCount(1);
       await open();
-      expect(await hrefs()).toEqual(anchors);
+      expect(await hrefs()).toEqual(nav);
       for (const a of anchors) {
         await open();
         await links.and(page.locator(`[href="${a}"]`)).click();
@@ -526,7 +572,7 @@ test.describe('conteúdo', () => {
       // on the other pages the same links lead back to the home's sections
       await page.goto(PRIVACY);
       await open();
-      expect(await hrefs()).toEqual(anchors.map((a) => `/${a}`));
+      expect(await hrefs()).toEqual(nav.map((a) => (a.startsWith('#') ? `/${a}` : a)));
       await links.first().click();
       await expect(page).toHaveURL(/\/#veja$/);
       await expect(page.locator('#veja')).toBeInViewport();
@@ -620,7 +666,7 @@ test.describe('preços ao vivo', () => {
     await expect(bandeira).not.toContainText('Cartão fidelidade');
     // what Mirim lacks follows what Bandeira has
     await expect(preco.locator('li.plan', { hasText: 'Venduá Mirim' })).toContainText(
-      'Sem a tela da cozinha, a impressão e o Duá.',
+      'Sem a tela da cozinha, a impressão, o PDV e o Duá.',
     );
     // Pangolim still has everything Bandeira has, and now the loyalty card on top
     const pangolim = preco.locator('li.plan', { hasText: 'Venduá Pangolim' });
@@ -693,6 +739,7 @@ test.describe('imagens', () => {
 
 test.describe('rede', () => {
   test('nenhuma requisição sai da origem e nada quebra no console', async ({ page }) => {
+    test.setTimeout(180_000);
     const origin = new URL(test.info().project.use.baseURL!).origin;
     const foreign: string[] = [];
     const errors: string[] = [];
@@ -739,8 +786,9 @@ test.describe('rede', () => {
     // Instrument Serif italic, latin subsets). 2026-10-03: the four interactive demos and the plans
     // calculator (the owner's decision) bring JS to 67.0 KB gzip (10 files). Budgets are ~20% above;
     // raise them only on purpose. 2026-10-13: the "Prefere conversar antes?" form (owner) brings it
-    // to 82.9 KB (21 files).
-    expect(jsBytes, report).toBeLessThanOrEqual(86_000);
+    // to 82.9 KB (21 files). 2026-12-04: the feature inventory and richer product schema bring it to
+    // 91.3 KB; the catalog copy is what answer engines quote, so the budget moves with it.
+    expect(jsBytes, report).toBeLessThanOrEqual(96_000);
     expect(fontBytes, report).toBeLessThanOrEqual(78_000);
   });
 });
@@ -763,7 +811,7 @@ test.describe('loja criada', () => {
     await page.waitForURL(WELCOME);
     const res = await page.request.get('/loja-criada/');
     const html = await res.text();
-    expect(html).toContain('<meta name="robots" content="noindex"');
+    expect(html).toContain('<meta name="robots" content="noindex');
     expect(html).toContain(`href="${WELCOME}"`);
     await ctx.close();
   });

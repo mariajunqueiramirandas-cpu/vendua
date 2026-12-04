@@ -11,6 +11,8 @@ export const FEATURES = [
   'vendedor',
   'customDomain',
   'customSite',
+  'copilot',
+  'pdv',
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 
