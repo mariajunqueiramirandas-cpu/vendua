@@ -141,6 +141,12 @@ export const productList = defineSection({
     title: text({ max: 80 }),
     intro: text({ max: 240 }),
     category: category(),
+    /** Kernel 1.36 — `featured`/`new` read the product tags `destaque`/`novidade` (any casing);
+     *  `promo` reads the live strike-through price. `auto` lists everything, merchant destaques first. */
+    source: select(['auto', 'featured', 'new', 'promo'], {
+      default: 'auto',
+      label: 'Quais produtos',
+    }),
     limit: number({ min: 1, max: 12, default: 4 }),
     variant: select(['grid', 'list'], { default: 'grid' }),
     ctaLabel: text({ max: 40 }),

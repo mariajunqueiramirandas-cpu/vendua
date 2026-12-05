@@ -1137,6 +1137,15 @@ export function CatalogGrid({ settings }: SectionProps<typeof S.catalogGrid>) {
   );
 }
 
+type ProductListSource = 'auto' | 'featured' | 'new' | 'promo';
+
+const inProductListSource = (p: CatalogProduct, source: ProductListSource) => {
+  if (source === 'featured') return (p.tags ?? []).some((t) => t.toLowerCase() === 'destaque');
+  if (source === 'new') return (p.tags ?? []).some((t) => t.toLowerCase() === 'novidade');
+  if (source === 'promo') return p.compareAtPriceCents != null;
+  return true;
+};
+
 export function ProductList({ settings }: SectionProps<typeof S.productList>) {
   const { categories, loading } = useCatalog();
   const { store } = useStore();
@@ -1145,13 +1154,31 @@ export function ProductList({ settings }: SectionProps<typeof S.productList>) {
     ? (categories.find((c) => c.slug === settings.category)?.products ?? [])
     : categories.flatMap((c) => c.products);
   // on a product page, "you may also like" never suggests the product itself
-  const products = pool
-    .filter((p) => p.status === 'active' && p.slug !== params.slug)
+  const products = [...pool]
+    .filter(
+      (p) =>
+        p.status === 'active' && p.slug !== params.slug && inProductListSource(p, settings.source),
+    )
+    .sort((a, b) =>
+      settings.source === 'auto'
+        ? Number(!(a.tags ?? []).some((t) => t.toLowerCase() === 'destaque')) -
+          Number(!(b.tags ?? []).some((t) => t.toLowerCase() === 'destaque'))
+        : 0,
+    )
     .slice(0, settings.limit);
   if (!loading && products.length === 0) return null;
+  const title =
+    settings.title ??
+    (settings.source === 'new'
+      ? 'Novidades'
+      : settings.source === 'promo'
+        ? 'Promoções'
+        : settings.source === 'featured'
+          ? 'Destaques'
+          : undefined);
   return (
     <section className="v-section" data-part="root">
-      <Head eyebrow={settings.eyebrow} title={settings.title} intro={settings.intro} />
+      <Head eyebrow={settings.eyebrow} title={title} intro={settings.intro} />
       {loading && products.length === 0 ? (
         <div className="v-grid" aria-busy="true" aria-label="Carregando produtos">
           {Array.from({ length: settings.limit }, (_, i) => (

@@ -51,6 +51,7 @@ import {
 import { useHeld } from './held.ts';
 import { MenuTabs } from './MenuTabs.tsx';
 import { mediaUrl } from '../../lib/media.ts';
+import { FEATURED_TAG, hasProductTag, NEW_TAG } from '../../lib/merchandising.ts';
 
 type View = 'grade' | 'lista';
 type Avail = 'available' | 'sold_out_today' | 'sold_out' | 'hidden';
@@ -70,13 +71,16 @@ function readView(): View {
   }
 }
 
-type Filter = 'todos' | 'disponiveis' | 'esgotados' | 'escondidos' | 'promocao';
+type Filter =
+  'todos' | 'disponiveis' | 'esgotados' | 'escondidos' | 'promocao' | 'novidades' | 'destaques';
 const FILTERS: { value: Filter; label: string }[] = [
   { value: 'todos', label: 'todos' },
   { value: 'disponiveis', label: 'disponíveis' },
   { value: 'esgotados', label: 'esgotados' },
   { value: 'escondidos', label: 'escondidos' },
   { value: 'promocao', label: 'em promoção' },
+  { value: 'novidades', label: 'novidades' },
+  { value: 'destaques', label: 'destaques' },
 ];
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase('pt-BR');
@@ -84,6 +88,8 @@ const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLocaleL
 const inFilter = (p: Product, f: Filter) => {
   if (f === 'todos') return true;
   if (f === 'promocao') return p.compareAtPriceCents !== null || !!p.promoSchedule;
+  if (f === 'novidades') return hasProductTag(p, NEW_TAG);
+  if (f === 'destaques') return hasProductTag(p, FEATURED_TAG);
   const a = availability(p);
   return f === 'disponiveis'
     ? a === 'available'

@@ -1,9 +1,20 @@
-import { Camera, CheckSquare, Clock, EyeSlash, Square, Stack } from '@phosphor-icons/react';
+import {
+  Camera,
+  CheckSquare,
+  Clock,
+  EyeSlash,
+  SealPercent,
+  Sparkle,
+  Square,
+  Stack,
+  Star,
+} from '@phosphor-icons/react';
 import type { Product } from '../lib/api.ts';
 import { money } from '../lib/format.ts';
 import { cn } from './cn.ts';
 import { ArtPudim } from './illustrations.tsx';
 import { mediaUrl } from '../lib/media.ts';
+import { FEATURED_TAG, hasProductTag, NEW_TAG } from '../lib/merchandising.ts';
 
 /** Core's live status in the merchant's words. Rows Core serves none on (an import preview, a
  *  waitlist entry) read it from status and stock, Core's own rule: stock 0 is sold out. */
@@ -95,6 +106,21 @@ export function ProductTile({
             <Badge>encomenda</Badge>
           ) : p.preorderWhenSoldOut && p.stockQuantity === 0 ? (
             <Badge>por encomenda</Badge>
+          ) : null}
+          {hasProductTag(p, NEW_TAG) ? (
+            <Badge>
+              <Sparkle className="size-3.5" /> novidade
+            </Badge>
+          ) : null}
+          {hasProductTag(p, FEATURED_TAG) ? (
+            <Badge>
+              <Star className="size-3.5" /> destaque
+            </Badge>
+          ) : null}
+          {p.compareAtPriceCents !== null || p.promoSchedule ? (
+            <Badge>
+              <SealPercent className="size-3.5" /> promoção
+            </Badge>
           ) : null}
           {offHours ? (
             <Badge tone="warn">

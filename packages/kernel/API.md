@@ -140,28 +140,34 @@ may only use `store:` types.
 
 ### SDK sections and blocks (Kernel 1.0; additions marked)
 
-| Type                   | Kind    | Variants / settings                                                   | Areas (accepts)                                                                                                                |
-| ---------------------- | ------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `sdk:page-content`     | section | layout marker — where pages render                                    | —                                                                                                                              |
-| `sdk:header`           | section | brand, logo, links, showStatus, cartLabel                             | `actions` (badge, info)                                                                                                        |
-| `sdk:footer`           | section | note, showHours, showContacts, links                                  | `extra` (info, social-proof, promo)                                                                                            |
-| `sdk:announcement-bar` | section | text, href, linkLabel, tone `accent\|surface`                         | —                                                                                                                              |
-| `sdk:header-cart`      | section | label, variant `pill\|text`                                           | —                                                                                                                              |
-| `sdk:bag-bar`          | section | label — phones: sticky sacola bar (count + subtotal) — **Kernel 1.5** | —                                                                                                                              |
-| `sdk:purchase-panel`   | section | variant `split\|compact\|editorial`, product, labels, afterAdd        | `media` (media, badge), `after-price` (purchase-extras, badge, promo, info), `after-cta` (purchase-extras, info, social-proof) |
-| `sdk:catalog-grid`     | section | variant `grid\|list`, search, category tabs, copy                     | `before-grid` (promo, info)                                                                                                    |
-| `sdk:product-list`     | section | category, limit, variant, cta                                         | —                                                                                                                              |
-| `sdk:store-status`     | section | status + hours, variant `card\|inline`                                | —                                                                                                                              |
-| `sdk:rich-text`        | section | eyebrow, title, body (plain paragraphs)                               | —                                                                                                                              |
-| `sdk:stock-counter`    | block   | category `purchase-extras`; showWhenPlenty (threshold: ignored, 1.14) | —                                                                                                                              |
-| `sdk:notify-me`        | block   | category `purchase-extras`; title, successText                        | —                                                                                                                              |
-| `sdk:promo-badge`      | block   | category `badge`; text, tone                                          | —                                                                                                                              |
-| `sdk:delivery-eta`     | block   | category `info`; showFee, showPickup — **Kernel 1.1**                 | —                                                                                                                              |
-| `sdk:pix-info`         | block   | category `info`; title, showQr — **Kernel 1.2**                       | —                                                                                                                              |
-| `sdk:loyalty-teaser`   | block   | category `promo`; text — **Kernel 1.2**                               | —                                                                                                                              |
-| `sdk:recent-order`     | block   | category `promo`; title — **Kernel 1.21**                             | —                                                                                                                              |
-| `sdk:party-cta`        | block   | category `promo`; title, text, cta — **Kernel 1.26**                  | —                                                                                                                              |
-| `sdk:plans-cta`        | block   | category `promo`; title, text, cta — **Kernel 1.26**                  | —                                                                                                                              |
+| Type                   | Kind    | Variants / settings                                                       | Areas (accepts)                                                                                                                |
+| ---------------------- | ------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `sdk:page-content`     | section | layout marker — where pages render                                        | —                                                                                                                              |
+| `sdk:header`           | section | brand, logo, links, showStatus, cartLabel                                 | `actions` (badge, info)                                                                                                        |
+| `sdk:footer`           | section | note, showHours, showContacts, links                                      | `extra` (info, social-proof, promo)                                                                                            |
+| `sdk:announcement-bar` | section | text, href, linkLabel, tone `accent\|surface`                             | —                                                                                                                              |
+| `sdk:header-cart`      | section | label, variant `pill\|text`                                               | —                                                                                                                              |
+| `sdk:bag-bar`          | section | label — phones: sticky sacola bar (count + subtotal) — **Kernel 1.5**     | —                                                                                                                              |
+| `sdk:purchase-panel`   | section | variant `split\|compact\|editorial`, product, labels, afterAdd            | `media` (media, badge), `after-price` (purchase-extras, badge, promo, info), `after-cta` (purchase-extras, info, social-proof) |
+| `sdk:catalog-grid`     | section | variant `grid\|list`, search, category tabs, copy                         | `before-grid` (promo, info)                                                                                                    |
+| `sdk:product-list`     | section | category, source `auto\|featured\|new\|promo` (1.36), limit, variant, cta | —                                                                                                                              |
+| `sdk:store-status`     | section | status + hours, variant `card\|inline`                                    | —                                                                                                                              |
+| `sdk:rich-text`        | section | eyebrow, title, body (plain paragraphs)                                   | —                                                                                                                              |
+| `sdk:stock-counter`    | block   | category `purchase-extras`; showWhenPlenty (threshold: ignored, 1.14)     | —                                                                                                                              |
+| `sdk:notify-me`        | block   | category `purchase-extras`; title, successText                            | —                                                                                                                              |
+| `sdk:promo-badge`      | block   | category `badge`; text, tone                                              | —                                                                                                                              |
+| `sdk:delivery-eta`     | block   | category `info`; showFee, showPickup — **Kernel 1.1**                     | —                                                                                                                              |
+| `sdk:pix-info`         | block   | category `info`; title, showQr — **Kernel 1.2**                           | —                                                                                                                              |
+| `sdk:loyalty-teaser`   | block   | category `promo`; text — **Kernel 1.2**                                   | —                                                                                                                              |
+| `sdk:recent-order`     | block   | category `promo`; title — **Kernel 1.21**                                 | —                                                                                                                              |
+| `sdk:party-cta`        | block   | category `promo`; title, text, cta — **Kernel 1.26**                      | —                                                                                                                              |
+| `sdk:plans-cta`        | block   | category `promo`; title, text, cta — **Kernel 1.26**                      | —                                                                                                                              |
+
+Kernel 1.36: `sdk:product-list`'s `source` is `auto` by default. `featured` lists only products
+tagged `destaque` (any casing), `new` only products tagged `novidade` (any casing), and `promo` only products whose live
+price carries a strike-through `compareAtPriceCents`; `auto` lists everything and puts `destaque`
+first. A filtered rail without an explicit title falls back to "Destaques", "Novidades" or
+"Promoções".
 
 Kernel 1.5: `catalog.ProductCard` receives an optional `quickAdd(children)` render prop — the
 Kernel's add-to-cart button, offered only for products that can be added as-is (active, not a

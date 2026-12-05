@@ -7,10 +7,12 @@ import {
   category,
   defineSection,
   number,
+  select,
   text,
   url,
   useMenu,
   usePageContext,
+  type CatalogProduct,
   type SectionProps,
 } from '@vendua/kernel';
 import { ProductCard } from './_shared/ProductCard.tsx';
@@ -20,11 +22,17 @@ import { Skeleton } from './_shared/Skeleton.tsx';
 // Product showcase: a heading row, then cards — numbered "ficha" cards or captioned feature cards.
 export const schema = defineSection({
   type: 'store:showcase',
+  title: 'Vitrine',
+  addable: true,
   settings: {
     eyebrow: text({ max: 60 }),
     title: text({ max: 80 }),
     lede: text({ max: 240 }),
     category: category(),
+    source: select(['auto', 'featured', 'new', 'promo'], {
+      default: 'auto',
+      label: 'Quais produtos',
+    }),
     limit: number({ min: 1, max: 8, default: 4 }),
     numbered: boolean({ default: true }),
     cardCaption: text({ max: 30 }),
@@ -37,6 +45,19 @@ export const schema = defineSection({
   areas: { 'before-grid': { accepts: ['promo', 'info'], max: 1 } },
 });
 
+type ShowcaseSource = 'auto' | 'featured' | 'new' | 'promo';
+
+const inShowcaseSource = (p: CatalogProduct, source: ShowcaseSource) => {
+  if (source === 'featured') return (p.tags ?? []).some((t) => t.toLowerCase() === 'destaque');
+  if (source === 'new') return (p.tags ?? []).some((t) => t.toLowerCase() === 'novidade');
+  if (source === 'promo') return p.compareAtPriceCents != null;
+  return true;
+};
+
+const featuredFirst = (a: CatalogProduct, b: CatalogProduct) =>
+  Number(!(a.tags ?? []).some((t) => t.toLowerCase() === 'destaque')) -
+  Number(!(b.tags ?? []).some((t) => t.toLowerCase() === 'destaque'));
+
 export default function Showcase({ settings: s }: SectionProps<typeof schema>) {
   const { categories, loading } = useMenu();
   const { params } = usePageContext();
@@ -44,17 +65,29 @@ export default function Showcase({ settings: s }: SectionProps<typeof schema>) {
     ? (categories.find((c) => c.slug === s.category)?.products ?? [])
     : categories.flatMap((c) => c.products);
   // a showcase sells: only what can be bought today, and never the product already open
-  const products = pool
-    .filter((p) => p.slug !== params.slug && !cardState(p, null).soldOut)
+  const products = [...pool]
+    .filter(
+      (p) => p.slug !== params.slug && !cardState(p, null).soldOut && inShowcaseSource(p, s.source),
+    )
+    .sort((a, b) => (s.source === 'auto' ? featuredFirst(a, b) : 0))
     .slice(0, s.limit);
   if (!loading && products.length === 0) return null;
+  const title =
+    s.title ??
+    (s.source === 'new'
+      ? 'Novidades'
+      : s.source === 'promo'
+        ? 'Promoções'
+        : s.source === 'featured'
+          ? 'Destaques'
+          : undefined);
 
   return (
     <section className="container showcase">
       <Reveal className="section-head section-head--row">
         <div>
           {s.eyebrow ? <p className="eyebrow">{s.eyebrow}</p> : null}
-          {s.title ? <h2 className="display display-lg">{s.title}</h2> : null}
+          {title ? <h2 className="display display-lg">{title}</h2> : null}
           {s.lede ? <p className="lede">{s.lede}</p> : null}
         </div>
         {s.ctaLabel && s.ctaHref ? (

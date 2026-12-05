@@ -119,7 +119,7 @@ export const addable = (store?: StoreSchemas): ComponentType[] => [
 export const ADD_HINT: Record<string, string> = {
   'sdk:announcement-bar': 'Uma faixa no alto para um recado: promoção, feriado, novidade.',
   'sdk:catalog-grid': 'Seus produtos em grade, com foto e preço.',
-  'sdk:product-list': 'Uma seleção de produtos lado a lado.',
+  'sdk:product-list': 'Novidades, destaques ou promoções lado a lado.',
   'sdk:store-status': 'Se a loja está aberta, os horários e o endereço.',
   'sdk:rich-text': 'Um título e um texto seu, como um recado ou a sua história.',
   'sdk:recent-order':
@@ -128,6 +128,8 @@ export const ADD_HINT: Record<string, string> = {
     'Um convite para a calculadora de festa: o cliente diz quantas pessoas e a loja calcula tudo.',
   'sdk:plans-cta':
     'Um convite para os planos semanais: o cliente escolhe uma cesta e recebe toda semana.',
+  'store:menu-rail': 'Novidades, destaques ou promoções com a cara da sua loja.',
+  'store:showcase': 'Novidades, destaques ou promoções com a cara da sua loja.',
 };
 
 /** The words a merchant recognises a section by: its own title or first line of copy, else the
@@ -179,6 +181,7 @@ const KEY_NAMES: Record<string, string> = {
   icon: 'Ícone',
   limit: 'Quantos produtos',
   category: 'Categoria',
+  source: 'Quais produtos',
   product: 'Produto',
   numbered: 'Numerar os produtos',
   showStatus: 'Mostrar se está aberta',
@@ -288,6 +291,8 @@ const KEY_HELP: Record<string, string> = {
   itemSingular: 'Vazio usa a palavra do seu cardápio, como “pudim”.',
   itemPlural: 'Vazio usa a palavra do seu cardápio, como “pudins”.',
   feature: 'Bom para kits e combos.',
+  source:
+    'Novidades e destaques são escolhidos no produto, no Cardápio. Promoções entram pelo preço riscado ou pela promoção por horário valendo agora.',
 };
 
 const OPTION_NAMES: Record<string, string> = {
@@ -306,6 +311,10 @@ const OPTION_NAMES: Record<string, string> = {
   stay: 'continuar na página',
   filter: 'mostrar só a categoria',
   jump: 'rolar até a categoria',
+  auto: 'automática',
+  featured: 'destaques',
+  new: 'novidades',
+  promo: 'promoções',
   // the icons a store's own part may pick
   heart: 'coração',
   snowflake: 'gelado',

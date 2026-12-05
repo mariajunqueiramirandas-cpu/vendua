@@ -761,6 +761,7 @@ export function mountCatalog(d: AdminDeps) {
           'stockQuantity',
           'categoryId',
           'costCents',
+          'tags',
         ]),
         after: pick(after, [
           'name',
@@ -770,6 +771,7 @@ export function mountCatalog(d: AdminDeps) {
           'stockQuantity',
           'categoryId',
           'costCents',
+          'tags',
         ]),
       });
       await emitAdminTx(tx, t.id, 'catalog', id);
