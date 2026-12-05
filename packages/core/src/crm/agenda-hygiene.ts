@@ -536,8 +536,41 @@ async function reviewBatch(
   }
   let n = 0;
   for (const [index, r] of rows.entries()) {
-    const v = verdicts.get(index);
+    let v = verdicts.get(index);
     if (!v) continue;
+    // Isolate archive verdicts when multiple prospects shared a batch prompt so one prospect's
+    // untrusted reply can never influence archiving another lead.
+    if (v.decision === 'archive' && rows.length > 1) {
+      const soloItem = { ...items[index]!, index: 0 };
+      try {
+        const soloOut = await gateway.generate(
+          {
+            tier: 'fast',
+            system: [{ id: 'agenda-hygiene', tier: 'static', cache: true, text: REVIEW_PROMPT }],
+            messages: [
+              { role: 'user', parts: [{ type: 'text', text: JSON.stringify({ items: [soloItem] }) }] },
+            ],
+            volatile: null,
+            tools: [],
+            maxTokens: 600,
+            temperature: 0,
+            meta: {
+              tenantId: PLATFORM_TENANT_ID,
+              agentId: CRM_AGENT_ID,
+              actorId: 'agenda-hygiene',
+              turnId: crypto.randomUUID(),
+              lane: 'background',
+            },
+          },
+          { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) },
+        );
+        const confirmed = verdictsOf(soloOut.text, 1).get(0);
+        v = confirmed ?? { decision: 'cancel', reason: v.reason };
+      } catch (e) {
+        logger.warn({ err: e, leadId: r.lead_id }, 'isolated archive confirmation failed');
+        v = { decision: 'cancel', reason: v.reason };
+      }
+    }
     const cancelled = await controlTx(sql, async (tx) => {
       await lockLeadAgendaTx(tx, r.lead_id);
       const [cur] = await tx<{ pending: boolean; last_message_id: string | null }[]>`
