@@ -348,20 +348,27 @@ export interface AgentRun {
   steps?: unknown[];
   params?: Record<string, unknown>;
 }
-/** Privacy-first page views on the site or the admin: visitors are unique per day (a daily hash). */
+/** Privacy-first page views; the site also measures identified browser sessions. */
 export type WebProperty = 'site' | 'admin';
 export type AnalyticsDays = 7 | 30 | 90;
 export interface WebReport {
   property: WebProperty;
   days: AnalyticsDays;
   totals: { visitors: number; pageviews: number; prevVisitors: number; prevPageviews: number };
+  audience: (BrowserCounts & { sessions: number }) | null;
   series: { day: string; visitors: number; pageviews: number }[];
   pages: { path: string; visitors: number; pageviews: number }[];
   referrers: { referrer: string; visitors: number }[];
   campaigns: { source: string; medium: string; campaign: string; visitors: number }[];
   devices: { device: 'mobile' | 'tablet' | 'desktop'; visitors: number }[];
 }
-export interface StoreFunnel {
+interface BrowserCounts {
+  uniqueVisitors: number;
+  returningVisitors: number;
+  unlinkedViews: number;
+}
+
+export interface StoreFunnel extends BrowserCounts {
   sessions: number;
   pageviews: number;
   carts: number;

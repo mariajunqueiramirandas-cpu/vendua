@@ -192,11 +192,36 @@ export default function Reports() {
               />
             </Card>
             <Card as="section" id="r-funil" aria-label="do olhar ao pedido" className="p-5">
+              <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  ['Visualizações', data.funnel.pageviews],
+                  ['Sessões', data.funnel.visits],
+                  ['Navegadores únicos', data.funnel.uniqueVisitors],
+                  ['Navegadores que voltaram', data.funnel.returningVisitors],
+                ].map(([label, value], i) => (
+                  <div key={label}>
+                    <dt className="text-sm text-muted-foreground">{label}</dt>
+                    <dd className="font-semibold tabular-nums">
+                      {i >= 2 &&
+                      data.funnel.unlinkedViews === data.funnel.pageviews &&
+                      data.funnel.pageviews > 0
+                        ? '—'
+                        : num(Number(value))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {data.funnel.unlinkedViews > 0 && (
+                <p className="mb-4 text-sm text-muted-foreground">
+                  {num(data.funnel.unlinkedViews)} visualizações sem código de navegador não entram
+                  nas duas últimas métricas. Sessões antigas eram contadas por aba.
+                </p>
+              )}
               <Funnel
                 title="Do olhar ao pedido"
                 summary={funnelSummary(data)}
                 steps={[
-                  { label: 'Visitaram a loja', value: data.funnel.visits },
+                  { label: 'Sessões na loja', value: data.funnel.visits },
                   { label: 'Viram um produto', value: data.funnel.productViews },
                   { label: 'Montaram sacola', value: data.funnel.carts },
                   { label: 'Foram pagar', value: data.funnel.checkouts },
@@ -345,7 +370,7 @@ function best(d: R) {
 function funnelSummary(d: R) {
   if (!d.funnel.visits) return 'Ainda sem visitas medidas nesse período.';
   const rate = ((d.funnel.orders / d.funnel.visits) * 100).toFixed(1).replace('.', ',');
-  return `${rate}% de quem visitou fez pedido.`;
+  return `${rate} pedidos a cada 100 sessões medidas.`;
 }
 
 function peak(d: R) {

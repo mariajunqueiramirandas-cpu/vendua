@@ -5,6 +5,7 @@ import { addDays, localDateOf, type LocalDate } from '../platform/tz.ts';
 import { isDate, need, type AdminDeps } from './context.ts';
 import { handlers } from './handlers.ts';
 import { storeTz } from './routes-orders.ts';
+import { emptyBrowserCounts, storefrontAudience } from '../modules/analytics-audience.ts';
 
 // Relatórios read orders directly, by the corrected PDV sale date when present. At pilot
 // volume (hundreds of orders/month) a year-range query is milliseconds; the rollup
@@ -249,6 +250,7 @@ export function mountReports(d: AdminDeps) {
         await tx<
           {
             visits: number;
+            pageviews: number;
             productViews: number;
             carts: number;
             checkouts: number;
@@ -257,6 +259,7 @@ export function mountReports(d: AdminDeps) {
         >`
           select
             count(distinct session_id) filter (where name = 'page_view')::int as visits,
+            count(*) filter (where name = 'page_view')::int as pageviews,
             count(distinct session_id) filter (where name = 'product_view')::int as "productViews",
             count(distinct session_id) filter (where name = 'add_to_cart')::int as carts,
             count(distinct session_id) filter (where name = 'checkout_start')::int as checkouts,
@@ -266,6 +269,7 @@ export function mountReports(d: AdminDeps) {
             and ${eventsBetween(tx, tz, r.from, r.to)}
         `
       )[0]!;
+      const [audience] = await storefrontAudience(tx, tz, r.from, r.to, t.id);
       const orderZones = await tx<
         { name: string; orders: number; revenueCents: number; feesCents: number }[]
       >`
@@ -391,7 +395,12 @@ export function mountReports(d: AdminDeps) {
         series,
         hours,
         products,
-        funnel,
+        funnel: {
+          ...funnel,
+          uniqueVisitors: audience?.uniqueVisitors ?? emptyBrowserCounts.uniqueVisitors,
+          returningVisitors: audience?.returningVisitors ?? emptyBrowserCounts.returningVisitors,
+          unlinkedViews: audience?.unlinkedViews ?? emptyBrowserCounts.unlinkedViews,
+        },
         zones,
         outOfZone,
         payments,

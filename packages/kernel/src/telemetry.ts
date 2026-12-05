@@ -29,9 +29,13 @@ interface QueuedEvent {
 }
 
 const SID_KEY = 'vendua.sid';
+const IDS_KEY = 'vendua.storefront.analytics';
 const CONSENT_KEY = 'vendua.consent';
 const MAX_BATCH = 20;
 const FLUSH_MS = 4000;
+const VISITOR_MS = 395 * 86_400_000;
+const IDLE_MS = 30 * 60_000;
+const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 function randomId(): string {
   return (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(
@@ -40,8 +44,7 @@ function randomId(): string {
   );
 }
 
-/** Short-lived, rotating, first-party — tab-scoped via sessionStorage. */
-function sessionId(): string {
+function tabSessionId(): string {
   try {
     let sid = globalThis.sessionStorage?.getItem(SID_KEY);
     if (!sid) {
@@ -54,6 +57,43 @@ function sessionId(): string {
   }
 }
 let memorySid: string | undefined;
+
+interface AnalyticsIds {
+  visitorId?: string;
+  sessionId: string;
+}
+
+function canPersistIds(): boolean {
+  const n = globalThis.navigator as (Navigator & { globalPrivacyControl?: boolean }) | undefined;
+  return !!n && !n.globalPrivacyControl && n.doNotTrack !== '1' && !isPreview();
+}
+
+function analyticsIds(): AnalyticsIds {
+  if (canPersistIds()) {
+    try {
+      const now = Date.now();
+      const ids = JSON.parse(localStorage.getItem(IDS_KEY) ?? 'null');
+      const sameVisitor = ID.test(ids?.visitorId) && now < ids.expiresAt;
+      const sameSession =
+        sameVisitor && ID.test(ids.sessionId) && now >= ids.lastAt && now - ids.lastAt < IDLE_MS;
+      const visitorId = sameVisitor ? ids.visitorId : crypto.randomUUID();
+      const sessionId = sameSession ? ids.sessionId : crypto.randomUUID();
+      localStorage.setItem(
+        IDS_KEY,
+        JSON.stringify({
+          visitorId,
+          sessionId,
+          expiresAt: sameVisitor ? ids.expiresAt : now + VISITOR_MS,
+          lastAt: now,
+        }),
+      );
+      return { visitorId, sessionId };
+    } catch {
+      // Storage may be blocked.
+    }
+  }
+  return { sessionId: tabSessionId() };
+}
 
 export interface ConsentState {
   version: 1;
@@ -112,6 +152,7 @@ export function currentConsent(): ConsentState | null {
 
 class Beacon {
   private queue: QueuedEvent[] = [];
+  private ids: AnalyticsIds | undefined;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private baseUrl = '';
   private wired = false;
@@ -128,6 +169,9 @@ class Beacon {
   }
 
   push(name: string, props: Record<string, unknown>) {
+    const ids = analyticsIds();
+    if (this.ids?.sessionId !== ids.sessionId) this.flush();
+    this.ids = ids;
     this.queue.push({ name, at: Date.now(), props });
     const w = globalThis as { __VENDUA_EVENTS__?: QueuedEvent[] };
     // conformance reads the local tape; bounded so a long session can't grow it forever
@@ -142,9 +186,10 @@ class Beacon {
     this.timer = null;
     if (this.queue.length === 0) return;
     const events = this.queue.splice(0, 50);
+    const ids = canPersistIds() ? this.ids : { sessionId: tabSessionId() };
     const body = JSON.stringify({
       batchId: randomId().slice(0, 32),
-      sessionId: sessionId(),
+      ...ids,
       events,
     });
     const url = `${this.baseUrl}/storefront/v1/events`;

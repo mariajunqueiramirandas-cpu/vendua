@@ -407,6 +407,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('storefront platform (db)', () =
     const batch = {
       batchId: `b-${nonce}`,
       sessionId: `s-${nonce}`,
+      visitorId: crypto.randomUUID(),
       events: [
         { name: 'page_view', at: Date.now(), props: { path: '/' } },
         { name: 'custom.hero_click', props: {} },
@@ -419,5 +420,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('storefront platform (db)', () =
     expect(await e1.json()).toEqual({ accepted: 2, replayed: false });
     const e2 = await pub('POST', '/storefront/v1/events', batch);
     expect(await e2.json()).toEqual({ accepted: 0, replayed: true });
+    const invalid = await pub('POST', '/storefront/v1/events', {
+      ...batch,
+      batchId: `bad-${nonce}`,
+      sessionId: `bad-${nonce}`,
+      visitorId: 'not-an-id',
+    });
+    expect(invalid.status).toBe(202);
+    const events = await withTenant(
+      sql,
+      tenantId,
+      (tx) => tx`
+      select session_id, visitor_id from analytics_events
+      where name = 'page_view' and session_id in (${batch.sessionId}, ${`bad-${nonce}`})
+      order by id
+    `,
+    );
+    expect([...events]).toEqual([
+      { session_id: batch.sessionId, visitor_id: batch.visitorId },
+      { session_id: `bad-${nonce}`, visitor_id: null },
+    ]);
   });
 });
