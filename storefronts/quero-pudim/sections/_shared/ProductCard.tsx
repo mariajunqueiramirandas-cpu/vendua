@@ -17,6 +17,13 @@ import { dietaryBadges } from '@vendua/kernel/rules';
 import { ProductFigure } from './ProductFigure.tsx';
 import { flavorOf, KIT_FLAVOR } from './flavor.ts';
 
+const merchTag = (p: CatalogProduct) => {
+  const tags = (p.tags ?? []).map((t) => t.toLowerCase());
+  if (tags.includes('novidade')) return 'novo';
+  if (tags.includes('destaque')) return 'destaque';
+  return null;
+};
+
 export interface ProductCardProps {
   product: CatalogProduct;
   /** small line above the name (category or a caption) */
@@ -69,8 +76,16 @@ export function ProductCard({
           : card.badge === 'preorder'
             ? { text: 'Sob encomenda', tone: 'soft' }
             : null;
+  const merch = merchTag(p);
+  const promoText =
+    price.promoLabel !== null
+      ? `Promoção · ${price.promoLabel}`
+      : price.form === 'promo'
+        ? 'Promoção'
+        : null;
   const labelParts = [p.name, priceWords(price, store?.currency)];
-  if (price.promoLabel) labelParts.push(price.promoLabel);
+  if (merch) labelParts.push(merch);
+  if (promoText) labelParts.push(promoText);
   if (flag) labelParts.push(flag.text);
   if (diets.length) labelParts.push(...diets);
 
@@ -108,13 +123,14 @@ export function ProductCard({
                 {flag.text}
               </span>
             ) : null}
+            {merch ? <span className="pcard-merch">{merch}</span> : null}
             {number ? <span className="pcard-num">{number}</span> : null}
           </div>
           <div className="pcard-body">
             {eyebrow ? <p className="pcard-eyebrow">{eyebrow}</p> : null}
             <h3 className="pcard-name">{p.name}</h3>
             {p.description ? <p className="pcard-desc">{p.description}</p> : null}
-            {price.promoLabel ? <p className="pcard-promo">Promoção · {price.promoLabel}</p> : null}
+            {promoText ? <p className="pcard-promo">{promoText}</p> : null}
             {diets.length > 0 ? (
               <p className="pcard-diets">
                 {diets.map((tag) => (

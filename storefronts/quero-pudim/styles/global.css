@@ -993,6 +993,22 @@ img {
   color: var(--caramel-800);
   box-shadow: var(--shadow-sm);
 }
+.pcard-merch {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 4px 9px;
+  border: 1px solid rgb(58 30 12 / 0.08);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.9);
+  color: var(--caramel-800);
+  box-shadow: 0 4px 10px -6px rgb(58 30 12 / 0.35);
+  font-size: 0.6875rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-transform: uppercase;
+}
 .pcard-body {
   display: flex;
   flex: 1;
