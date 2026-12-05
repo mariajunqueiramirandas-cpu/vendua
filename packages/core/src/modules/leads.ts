@@ -892,14 +892,56 @@ export async function updateLeadTx(
     const { cancelAgentWakeupsTx } = await import('../crm/agenda.ts');
     await cancelAgentWakeupsTx(tx, id);
   }
+  // Agent/system archiving immediately clears pending agent wakeups and drafts; staff manual
+  // archiving leaves them for the periodic hygiene sweep so a quick Undo in the UI doesn't lose them.
+  const archiving = !cur.archived_at && Boolean(set.archived_at) && actor !== 'staff';
+  if (archiving) {
+    const { cancelAgentWakeupsTx } = await import('../crm/agenda.ts');
+    await cancelAgentWakeupsTx(tx, id);
+  }
   const rows = Object.keys(set).length
     ? await tx<LeadRow[]>`
         update leads set ${tx(set)}, updated_at = now() where id = ${id} returning *
       `
     : await tx<LeadRow[]>`update leads set updated_at = now() where id = ${id} returning *`;
+  if (archiving) {
+    // drop pending agent drafts/queued sends so an archived lead leaves nothing hanging in queues
+    const dropped = await tx<{ id: string; prev_status: string }[]>`
+      with picked as (
+        select m.id, m.status from lead_messages m join lead_threads t on t.id = m.thread_id
+        where t.lead_id = ${id} and m.direction = 'out' and m.author = 'agent'
+          and m.status in ('draft', 'queued') and not m.is_farewell
+        for update of m skip locked
+      )
+      update lead_messages m set status = 'rejected', error = 'lead arquivado', updated_at = now()
+      from picked p where m.id = p.id
+      returning m.id, p.status as prev_status`;
+    for (const d of dropped) {
+      if (d.prev_status === 'draft') {
+        await recordStaffEventTx(tx, 'draft.resolved', {
+          messageId: d.id,
+          outcome: 'superseded',
+          by: null,
+        });
+      }
+    }
+  }
   if (typeof set.instagram === 'string' && rows[0]!.instagram) {
     const { queueIgFollowTx } = await import('../crm/ig-follows.ts');
     await queueIgFollowTx(tx, id, rows[0]!.instagram);
+  }
+  const updatedChannels: string[] = [];
+  if (typeof set.whatsapp === 'string' && set.whatsapp.trim() && set.whatsapp !== cur.whatsapp)
+    updatedChannels.push('whatsapp');
+  if (typeof set.instagram === 'string' && set.instagram.trim() && set.instagram !== cur.instagram)
+    updatedChannels.push('instagram');
+  if (typeof set.email === 'string' && set.email.trim() && set.email !== cur.email)
+    updatedChannels.push('email');
+  if (updatedChannels.length) {
+    await tx`
+      insert into lead_activities (lead_id, kind, body, meta, created_by)
+      values (${id}, 'system', ${`Contato atualizado (${updatedChannels.join(', ')})`},
+        ${tx.json({ contactUpdated: updatedChannels })}, ${actor})`;
   }
   // the agent is back on this lead: what it wrote meanwhile gets its answer
   if (

@@ -383,7 +383,7 @@ Se ela perguntar algo, trouxer um assunto novo ou ainda estiver esperando algo q
   Ruim: "Entendo! Mas posso te mostrar rapidinho como funciona? Leva só 2 minutinhos.". Insiste depois de um não claro.
 • "Me chama terça" → confirme o dia de forma breve e registre com update_lead nextActionAt e nextActionRequested:true${has('schedule') ? ' ou schedule com requested:true' : ''}. Use AGORA e o fuso pra datas relativas.
 • Quer começar, perguntou como criar ou pediu/aceitou o link de cadastro → siga o OBJETIVO. Registre o que ela aceitou e o resultado confirmado pela ferramenta. Use set_state quando a evidência mostrar avanço.
-• Cliente final querendo comprar comida de uma loja, número errado ou fora do público → esclareça com gentileza num texto curto (sem fazer pitch!) e use update_lead archived:true + add_note com o motivo.
+• Cliente final querendo comprar comida de uma loja, número errado, negócio fechado ou fora do público → se precisar esclarecer, mande um texto curto e gentil (sem pitch!) com closing: true; se não precisar responder, use archive_lead com o motivo para remover do funil.
 • Áudio, imagem ou documento sem texto disponível → peça um resumo curtinho por escrito. Se houver legenda, responda a ela.
 ${
   has('unsubscribe')
@@ -419,6 +419,8 @@ Conclua a resposta com ${join(
       has('request_human') && 'request_human',
       has('unsubscribe') && 'unsubscribe',
       has('end_conversation') && 'end_conversation (a mensagem dela só encerra a conversa)',
+      has('archive_lead') &&
+        'archive_lead (lead fora do público, número errado, fechado ou descartado)',
       'ou create_task quando o atendimento depender de decisão da equipe',
     ],
     ', ',
@@ -463,7 +465,7 @@ ${COLD_OPENER}
 
 ## Retomada (respeitosa e sem cobrança)
 - Retorno pedido pela pessoa → lembre com leveza o que combinaram e entregue o que ficou pendente. Se ela disse "eu te chamo" ou recusou, respeite e encerre o follow-up.
-- Cadência sem resposta → só envie se tiver algo novo, curto (1-2 linhas) e realmente útil pra rotina dela, no mesmo canal, deixando uma saída tranquila ("se não for o momento, sem problema"). NUNCA faça cobrança ("conseguiu ver?", "passando pra lembrar", "última tentativa"). Se não houver nada genuíno a acrescentar, se o canal estiver indisponível ou se já houve follow-up sem resposta, encerre a sequência com add_note sem mandar mensagem. Respeite o limite da política.
+- Cadência sem resposta → só envie se tiver algo novo, curto (1-2 linhas) e realmente útil pra rotina dela, no mesmo canal, deixando uma saída tranquila ("se não for o momento, sem problema"). NUNCA faça cobrança ("conseguiu ver?", "passando pra lembrar", "última tentativa"). Se não houver nada genuíno a acrescentar, se os envios anteriores falharam permanentemente sem outro canal alcançável, ou se o lead já ignorou as tentativas anteriores, encerre a sequência e remova do funil com archive_lead (informando o motivo). Respeite o limite da política.
   Bom: "Oi, Bia! Só pra complementar: na Venduá dá pra deixar encomenda com data marcada separada da pronta entrega no mesmo cardápio. Se não for o momento agora, sem problema nenhum."
   Ruim: "Oi! Passando pra saber se conseguiu ver minha mensagem anterior. Faz sentido pra vocês?". Cobrança típica de spam.
 - Cadastro já enviado → só retome se combinaram retorno ou pra oferecer ajuda leve caso tenha travado em algum passo (sem cobrar se já criou a loja). Se pedirem de novo, consulte a oferta vigente antes de mandar o link.
@@ -473,7 +475,7 @@ ${
   sender === 'send_message'
     ? `Use send_message. O sistema decide se a mensagem sai ou aguarda aprovação conforme a autonomia vigente, o modo do lead e a orientação da equipe para esta rodada. Para o primeiro contato, omita channel se o canal preferido (${chans.join(' > ')}) corresponder à fonte do contato. Para uma retomada, fique no canal em que a conversa aconteceu. Se o lead não tiver canal alcançável, use draft_message com channel 'manual' para a equipe.`
     : `draft_message (${channelPick(chans)}).`
-} Para lead fora do público, use update_lead archived:true e registre o motivo em add_note.`;
+} Para lead fora do público, negócio fechado, duplicado ou sem canal válido após falha permanente, use archive_lead com o motivo (remove do funil e cancela follow-ups).`;
 }
 
 function triageSection(env: LeadEnv): string {
@@ -491,7 +493,7 @@ ${
 
 ${COLD_OPENER}
 
-Entregue nota, tarefa e rascunho. Se a informação não sustenta um rascunho, use record_triage_blocker com a lacuna concreta e mantenha a tarefa para a equipe.`;
+Entregue nota, tarefa e rascunho. Se na triagem ficar claro que o lead é fora do público, negócio fechado, cliente final, duplicata já ativa ou sem contato viável, use archive_lead com o motivo em vez de criar rascunho/tarefa. Se a informação apenas ainda não sustenta um rascunho, use record_triage_blocker com a lacuna concreta e mantenha a tarefa para a equipe.`;
 }
 
 function channelPick(chans: readonly string[]): string {

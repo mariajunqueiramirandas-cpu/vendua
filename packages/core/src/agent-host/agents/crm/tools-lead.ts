@@ -9,6 +9,7 @@ import {
   leadPatch,
   listLeads,
   updateLead,
+  updateLeadTx,
   type AgentPlanKey,
   type AgentPlanStatus,
   type AgentPlanStep,
@@ -435,5 +436,54 @@ export const requestHumanTool = defineTool<{ reason: string }, Sql>({
       });
       emitAfter(ctx, 'lead.change', leadId);
       return { handedOff: true };
+    }),
+});
+
+export const archiveLeadTool = defineTool<{ reason: string }, Sql>({
+  name: 'archive_lead',
+  description:
+    'Discard and archive this lead, removing it from the active pipeline (staff still sees it under arquivados). Use for bad/off-ICP leads, closed businesses, duplicates, consumers looking to buy food, wrong numbers, contacts that failed with no reachable channel, explicit refusals, or unresponsive leads after follow-up attempts. Cancels agent wakeups, rejects pending drafts, and ends this turn.',
+  effect: 'write',
+  input: s.object({
+    reason: s
+      .string({ min: 3, max: 300 })
+      .describe('short Portuguese reason for archiving (saved in lostReason and timeline)'),
+  }),
+  run: (ctx: Ctx, input) =>
+    refusals(async () => {
+      const leadId = leadOf(ctx);
+      const reason = input.reason.trim().slice(0, 300);
+      if (reason.length < 3) return { error: 'Informe um motivo curto para arquivar o lead.' };
+      const out = await crm(ctx, async (tx) => {
+        const [cur] = await tx<
+          { state: string; tenant_id: string | null; archived_at: Date | null }[]
+        >`select state, tenant_id, archived_at from leads where id = ${leadId}`;
+        if (!cur) throw new HttpError(404, 'LEAD_NOT_FOUND', 'lead not found');
+        if (cur.state === 'live' || cur.tenant_id) {
+          return {
+            blocked: true,
+            reason: 'não é permitido arquivar um cliente já ativo (loja criada)',
+          };
+        }
+        await updateLeadTx(
+          tx,
+          leadId,
+          {
+            archived_at: cur.archived_at ? cur.archived_at.toISOString() : new Date().toISOString(),
+            lost_reason: reason,
+          },
+          'agent',
+        );
+        await tx`
+          insert into lead_activities (lead_id, kind, body, meta, created_by)
+          values (${leadId}, 'system', ${`Lead arquivado pelo agente: ${reason}`},
+            ${tx.json({ archivedByAgent: true, reason, turnId: ctx.turnId })}, 'agent')`;
+        return { archived: true, leadId, reason };
+      });
+      if ('archived' in out) {
+        emitAfter(ctx, 'lead.change', leadId);
+        emitAfter(ctx, 'draft.change', leadId);
+      }
+      return out as unknown as Json;
     }),
 });

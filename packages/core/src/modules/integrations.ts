@@ -239,6 +239,9 @@ export const DEFAULT_GUARDRAILS = {
   /** after an agent send with no reply, book a follow-up N days out on the lead's
    *  agenda unless something is already there; 0 = off */
   followupCadenceDays: 3,
+  /** after the unanswered follow-up sequence ends with no reply, auto-archive the lead
+   *  after N silent days so it leaves the active pipeline; 0 = off */
+  autoArchiveSilentDays: 7,
   /** approving a draft older than N days supersedes it and recomposes against
    *  current state; 0 = approve always sends */
   staleDraftDays: 3,
@@ -281,6 +284,7 @@ export type Guardrails = {
   inboundReplyDelayMin: number;
   firstContactDelayMin: number;
   followupCadenceDays: number;
+  autoArchiveSilentDays: number;
   staleDraftDays: number;
   briefAutoPauseRuns: number;
   whatsappColdPerDay: number;
@@ -633,6 +637,7 @@ export function validateSetting(key: string, value: unknown, { partialAgent = fa
     intField('firstContactDelayMin', 0, 10080);
     intField('maxUnansweredTouches', 1, 20);
     intField('followupCadenceDays', 0, 90);
+    intField('autoArchiveSilentDays', 0, 90);
     intField('staleDraftDays', 0, 90);
     intField('briefAutoPauseRuns', 0, 100);
     intField('whatsappColdPerDay', 0, 200);
