@@ -37,6 +37,10 @@ export const LEAD_FIELDS = {
     .string({ max: 300 })
     .describe('one line: the pain or intent signals observed')
     .optional(),
+  lostReason: s
+    .string({ max: 300 })
+    .describe('one line: why the lead was discarded/archived or lost')
+    .optional(),
 };
 
 export const NEXT_ACTION_REQUESTED = s

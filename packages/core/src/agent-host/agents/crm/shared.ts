@@ -188,6 +188,7 @@ export function turnOf(
 /** Tools whose landed call is the turn's visible, lead-facing outcome. */
 export const ACTION_TOOLS = new Set([
   'update_lead',
+  'archive_lead',
   'set_state',
   'create_task',
   'draft_message',
@@ -216,6 +217,7 @@ export function landed(p: JsonObject): boolean {
 export const NUDGES = ['must_act', 'book_settled', 'campaign_settled'];
 
 export function triageMissing(t: TurnInfo): string[] {
+  if (t.actions.includes('archive_lead')) return [];
   const missing = ['add_note', 'create_task'].filter((action) => !t.actions.includes(action));
   if (!t.actions.includes('draft_message') && !t.actions.includes('record_triage_blocker'))
     missing.push('draft_message ou record_triage_blocker');
@@ -229,6 +231,7 @@ export const RESPONSE_ACTIONS = [
   'unsubscribe',
   'mark_auto_reply',
   'end_conversation',
+  'archive_lead',
 ];
 export const waitsForResponse = (t: TurnInfo) =>
   t.trigger === 'message.inbound' || t.source === 'site';
@@ -262,15 +265,21 @@ export function applyCrm(prev: Json, e: AgentEvent): Json {
               : 'send_message'
             : name;
         if (!c.turn.actions.includes(action)) c.turn.actions = [...c.turn.actions, action];
+        const archivedViaUpdate = name === 'update_lead' && obj(data.lead).archivedAt != null;
+        if (archivedViaUpdate && !c.turn.actions.includes('archive_lead')) {
+          c.turn.actions = [...c.turn.actions, 'archive_lead'];
+        }
       }
       // a robot's greeting gets no answer: the turn ends where the marking lands; nothing goes
-      // out after a goodbye, ours or theirs
+      // out after a goodbye, ours or theirs, or once the lead is archived
       if (
         landed(p) &&
         (name === 'unsubscribe' ||
           name === 'request_human' ||
           name === 'mark_auto_reply' ||
           name === 'end_conversation' ||
+          name === 'archive_lead' ||
+          (name === 'update_lead' && obj(obj(p.data).lead).archivedAt != null) ||
           (name === 'send_message' && obj(p.data).closing === true))
       )
         c.turn.closed = true;
