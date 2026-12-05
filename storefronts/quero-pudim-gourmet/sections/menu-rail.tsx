@@ -92,6 +92,14 @@ export default function MenuRail({ settings: s }: SectionProps<typeof schema>) {
   const title =
     s.title ??
     (s.source === 'new' ? 'Novidades' : s.source === 'promo' ? 'Promoções' : 'Destaques');
+  const note =
+    s.source === 'new'
+      ? 'recém-saído da cozinha'
+      : s.source === 'promo'
+        ? 'por tempo limitado'
+        : s.source === 'featured'
+          ? 'escolha da confeitaria'
+          : 'a seleção de hoje';
 
   const labels: DishLabels = {
     add: s.addLabel,
@@ -103,15 +111,20 @@ export default function MenuRail({ settings: s }: SectionProps<typeof schema>) {
   };
 
   return (
-    <section className="rail" aria-labelledby={titleId}>
-      <h2 id={titleId} className="rail-title">
-        {title}
-      </h2>
-      <ol className="rail-list">
-        {picks.map(({ product, category: c }) => (
-          <DishCard key={product.id} product={product} category={c} labels={labels} />
-        ))}
-      </ol>
+    <section className="rail" data-source={s.source} aria-labelledby={titleId}>
+      <div className="rail-case">
+        <div className="rail-head">
+          <p className="rail-note">{note}</p>
+          <h2 id={titleId} className="rail-title">
+            {title}
+          </h2>
+        </div>
+        <ol className="rail-list">
+          {picks.map(({ product, category: c }) => (
+            <DishCard key={product.id} product={product} category={c} labels={labels} />
+          ))}
+        </ol>
+      </div>
     </section>
   );
 }

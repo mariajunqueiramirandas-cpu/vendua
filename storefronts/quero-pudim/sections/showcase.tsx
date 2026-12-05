@@ -55,9 +55,11 @@ const inShowcaseSource = (p: CatalogProduct, source: ShowcaseSource) => {
   return true;
 };
 
+const isFeatured = (p: CatalogProduct) =>
+  (p.tags ?? []).some((t) => t.toLowerCase() === 'destaque');
+
 const featuredFirst = (a: CatalogProduct, b: CatalogProduct) =>
-  Number(!(a.tags ?? []).some((t) => t.toLowerCase() === 'destaque')) -
-  Number(!(b.tags ?? []).some((t) => t.toLowerCase() === 'destaque'));
+  Number(!isFeatured(a)) - Number(!isFeatured(b));
 
 export default function Showcase({ settings: s }: SectionProps<typeof schema>) {
   const { categories, loading } = useMenu();
@@ -82,9 +84,17 @@ export default function Showcase({ settings: s }: SectionProps<typeof schema>) {
         : s.source === 'featured'
           ? 'Destaques'
           : undefined);
+  const spotlight =
+    s.source === 'new'
+      ? 'novo na vitrine'
+      : s.source === 'promo'
+        ? 'preço bom agora'
+        : s.source === 'featured'
+          ? 'escolha da casa'
+          : 'vitrine de hoje';
 
   return (
-    <section className="container showcase">
+    <section className="container showcase" data-source={s.source}>
       <Reveal className="section-head section-head--row">
         <div>
           {s.eyebrow ? <p className="eyebrow">{s.eyebrow}</p> : null}
@@ -132,6 +142,13 @@ export default function Showcase({ settings: s }: SectionProps<typeof schema>) {
               number={s.numbered ? String(i + 1).padStart(2, '0') : undefined}
               eyebrow={s.cardCaption}
               cta={s.cardCta}
+              badge={
+                i === 0 && !s.feature
+                  ? s.source === 'auto' && isFeatured(p)
+                    ? 'escolha da casa'
+                    : spotlight
+                  : undefined
+              }
             />
           ))}
         </Reveal>

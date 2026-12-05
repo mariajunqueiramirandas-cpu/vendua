@@ -28,6 +28,8 @@ export interface ProductCardProps {
   soldOutLabel?: string | undefined;
   /** larger, horizontal on wide screens */
   feature?: boolean | undefined;
+  /** the rail's one-line reason this product leads */
+  badge?: string | undefined;
   /** attach #produto-<slug> anchor (set only on the primary catalog grid to avoid duplicate IDs) */
   anchor?: boolean | undefined;
 }
@@ -41,6 +43,7 @@ export function ProductCard({
   cta,
   soldOutLabel = 'Esgotado hoje',
   feature,
+  badge,
   anchor,
 }: ProductCardProps) {
   const card = useCardState(p);
@@ -70,6 +73,7 @@ export function ProductCard({
             ? { text: 'Sob encomenda', tone: 'soft' }
             : null;
   const labelParts = [p.name, priceWords(price, store?.currency)];
+  if (badge) labelParts.push(badge);
   if (price.promoLabel) labelParts.push(price.promoLabel);
   if (flag) labelParts.push(flag.text);
   if (diets.length) labelParts.push(...diets);
@@ -108,6 +112,7 @@ export function ProductCard({
                 {flag.text}
               </span>
             ) : null}
+            {badge ? <span className="pcard-merch">{badge}</span> : null}
             {number ? <span className="pcard-num">{number}</span> : null}
           </div>
           <div className="pcard-body">
