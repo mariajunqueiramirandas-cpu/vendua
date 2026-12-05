@@ -551,6 +551,7 @@ img {
   padding: 24px 0 22px;
   border: 1px solid var(--line-gold);
   border-radius: calc(var(--v-radius-lg, 20px) + 4px);
+  background: var(--paper);
   background: linear-gradient(
     135deg,
     color-mix(in srgb, var(--blush) 72%, var(--card)),

@@ -744,6 +744,7 @@ img {
   overflow: hidden;
   padding: 24px 0 24px;
   border-radius: 30px;
+  background: var(--ink);
   background:
     radial-gradient(
       circle at 88% 0%,
