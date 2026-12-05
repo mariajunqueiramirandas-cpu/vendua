@@ -34,13 +34,13 @@ const COLS: Column<Row>[] = [
     key: 'uniqueVisitors',
     header: 'navegadores',
     align: 'end',
-    cell: (r) => (r.pageviews > r.unlinkedViews ? r.uniqueVisitors : '—'),
+    cell: (r) => (r.uniqueVisitors > 0 ? r.uniqueVisitors : '—'),
   },
   {
     key: 'returningVisitors',
     header: 'voltaram',
     align: 'end',
-    cell: (r) => (r.pageviews > r.unlinkedViews ? r.returningVisitors : '—'),
+    cell: (r) => (r.uniqueVisitors > 0 ? r.returningVisitors : '—'),
   },
   { key: 'carts', header: 'carrinho', align: 'end', cell: (r) => r.carts },
   { key: 'checkouts', header: 'checkout', align: 'end', cell: (r) => r.checkouts },
@@ -58,7 +58,7 @@ export function StoresView({ days }: { days: AnalyticsDays }) {
   if (!q.data) return <LoadingRows />;
   const r = q.data;
   const t = r.totals;
-  const hasBrowserData = t.pageviews > t.unlinkedViews;
+  const hasBrowserData = t.uniqueVisitors > 0;
   if (!t.sessions && !t.orders)
     return (
       <EmptyState
@@ -140,7 +140,7 @@ export function StoresView({ days }: { days: AnalyticsDays }) {
               <span className="shrink-0 text-right text-xs text-muted-foreground tnum">
                 {s.sessions} sessões · {s.orders} pedidos ·{' '}
                 <b className="font-medium text-foreground">{rate(s.ordered, s.sessions)}</b>
-                {s.pageviews > s.unlinkedViews && (
+                {s.uniqueVisitors > 0 && (
                   <span className="block">
                     {s.uniqueVisitors} navegadores · {s.returningVisitors} voltaram
                   </span>

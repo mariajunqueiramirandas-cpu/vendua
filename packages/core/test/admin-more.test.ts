@@ -1174,18 +1174,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('merchant admin, Track A (db)', 
     const before = await report();
     expect(before.status).toBe(200);
     const s = crypto.randomUUID();
+    const visitor = crypto.randomUUID();
     await sql`
-      insert into analytics_events (tenant_id, name, at, session_id) values
-        (${tenantId}, 'add_to_cart', now(), ${s}),
-        (${tenantId}, 'checkout_start', now(), ${s}),
-        (${tenantId}, 'delivery_quoted', now(), ${crypto.randomUUID()}),
-        (${tenantId}, 'order_placed', now(), ${crypto.randomUUID()})
+      insert into analytics_events (tenant_id, name, at, session_id, visitor_id) values
+        (${tenantId}, 'add_to_cart', now(), ${s}, ${visitor}),
+        (${tenantId}, 'checkout_start', now(), ${s}, ${visitor}),
+        (${tenantId}, 'add_to_cart', now() - interval '2 days', ${crypto.randomUUID()}, ${visitor}),
+        (${tenantId}, 'delivery_quoted', now(), ${crypto.randomUUID()}, null),
+        (${tenantId}, 'order_placed', now(), ${crypto.randomUUID()}, null)
     `;
     const after = await report();
     expect(after.status).toBe(200);
     expect(after.body.funnel).toMatchObject({
       visits: before.body.funnel.visits + 1,
       pageviews: before.body.funnel.pageviews,
+      uniqueVisitors: before.body.funnel.uniqueVisitors + 1,
+      returningVisitors: before.body.funnel.returningVisitors + 1,
+      unlinkedViews: before.body.funnel.unlinkedViews,
       carts: before.body.funnel.carts + 1,
       checkouts: before.body.funnel.checkouts + 1,
     });

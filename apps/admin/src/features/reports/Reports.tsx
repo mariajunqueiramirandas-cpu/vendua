@@ -202,9 +202,7 @@ export default function Reports() {
                   <div key={label}>
                     <dt className="text-sm text-muted-foreground">{label}</dt>
                     <dd className="font-semibold tabular-nums">
-                      {i >= 2 &&
-                      data.funnel.unlinkedViews === data.funnel.pageviews &&
-                      data.funnel.pageviews > 0
+                      {i >= 2 && data.funnel.uniqueVisitors === 0 && data.funnel.visits > 0
                         ? '—'
                         : num(Number(value))}
                     </dd>

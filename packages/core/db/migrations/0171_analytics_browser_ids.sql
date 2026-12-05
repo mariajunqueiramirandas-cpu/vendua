@@ -10,4 +10,4 @@ create index web_analytics_browser_day
 
 create index storefront_analytics_browser_at
   on analytics_events (tenant_id, visitor_id, at)
-  where name = 'page_view' and visitor_id is not null;
+  where visitor_id is not null;

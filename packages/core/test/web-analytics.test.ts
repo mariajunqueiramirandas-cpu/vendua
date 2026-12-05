@@ -249,6 +249,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('web analytics (db)', () => {
       await app.request('/control/v1/analytics/storefronts?days=7', { headers: staff })
     ).json()) as { series: { sessions: number }[]; totals: { sessions: number } };
     const browser = crypto.randomUUID();
+    const resumedBrowser = crypto.randomUUID();
     await sql.begin(async (tx) => {
       await tx`select set_config('vendua.tenant_id', ${tenantId}, true)`;
       await tx`
@@ -267,8 +268,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('web analytics (db)', () => {
         where tenant_id = ${tenantId} and session_id = 's1aaaaaaaa'
       `;
       await tx`
-        insert into analytics_events (tenant_id, name, at, session_id, visitor_id)
-        values (${tenantId}, 'page_view', now() - interval '8 days', 's0historical', ${browser})
+        update analytics_events set visitor_id = ${resumedBrowser}
+        where tenant_id = ${tenantId} and session_id = 's4resumed00'
+      `;
+      await tx`
+        insert into analytics_events (tenant_id, name, at, session_id, visitor_id) values
+          (${tenantId}, 'page_view', now() - interval '8 days', 's0historical', ${browser}),
+          (${tenantId}, 'add_to_cart', now() - interval '2 days', 's5resumeold', ${resumedBrowser})
       `;
       // revenue is the orders' own: a cancelled one doesn't count
       for (const [n, state, total] of [
@@ -303,14 +309,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('web analytics (db)', () => {
     };
     expect(s.series).toHaveLength(7);
     expect(s.series.at(-1)!.sessions - before.series.at(-1)!.sessions).toBe(3);
-    expect(s.totals.sessions - before.totals.sessions).toBe(3);
+    expect(s.totals.sessions - before.totals.sessions).toBe(4);
     expect(s.stores.find((r) => r.slug === slug)).toMatchObject({
-      sessions: 3,
+      sessions: 4,
       pageviews: 2,
-      uniqueVisitors: 1,
-      returningVisitors: 1,
+      uniqueVisitors: 2,
+      returningVisitors: 2,
       unlinkedViews: 1,
-      carts: 2,
+      carts: 3,
       checkouts: 1,
       ordered: 1,
       orders: 1,
