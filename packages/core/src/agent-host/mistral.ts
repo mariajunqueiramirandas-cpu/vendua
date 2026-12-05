@@ -8,28 +8,34 @@ import {
   type ProviderRequest,
 } from '@vendua/agent-runtime';
 
-// The Mistral primary is DeepSeek V4.1 Flash, hosted by Mistral (public preview). The id is the one
+// DeepSeek V4.1 Flash is hosted by Mistral (public preview). The id is the one
 // Mistral's model page gives; a live key checks it against /v1/models in the CRM's picker.
-export const MISTRAL_DEEPSEEK_V4_1 = 'deepseek-v4-1-flash-1017';
+const MISTRAL_DEEPSEEK_V4_1 = 'deepseek-v4-1-flash-1017';
 export const MISTRAL_LARGE_4 = 'mistral-large-4';
 const DEEPSEEK_V4_1_PRICING = { inputPerMTok: 0.3, cacheReadPerMTok: 0.007, outputPerMTok: 1.2 };
 const LARGE_4_PRICING = { inputPerMTok: 0.7, cacheReadPerMTok: 0.07, outputPerMTok: 2.1 };
 
-export const MISTRAL_PRIMARY_ROUTE = {
+export const MISTRAL_DEEPSEEK_ROUTE = {
   provider: 'mistral',
   model: MISTRAL_DEEPSEEK_V4_1,
   zdr: false,
   pricing: DEEPSEEK_V4_1_PRICING,
 } satisfies ModelRoute;
 
-export const isMistralPrimary = (model: string) => model === MISTRAL_DEEPSEEK_V4_1;
+export function withMistralPricing(route: ModelRoute): ModelRoute {
+  return route.provider === MISTRAL_DEEPSEEK_ROUTE.provider &&
+    route.model === MISTRAL_DEEPSEEK_ROUTE.model &&
+    route.pricing == null
+    ? { ...route, pricing: MISTRAL_DEEPSEEK_ROUTE.pricing }
+    : route;
+}
 
 const isLarge4 = (model: string) => model === MISTRAL_LARGE_4 || model === 'mistral-large-4-0';
 
 // Both reason before answering, and the reasoning counts against max_tokens (seen on Large 4; the
 // DeepSeek model is tagged as a reasoning model, so it gets the same room until a live call says
 // otherwise). Only Large 4 takes reasoning_effort: Mistral documents it there and nowhere else.
-const isReasoner = (model: string) => isLarge4(model) || isMistralPrimary(model);
+const isReasoner = (model: string) => isLarge4(model) || model === MISTRAL_DEEPSEEK_V4_1;
 const REASONING_HEADROOM = { low: 8_192, medium: 16_384, high: 32_768 } as const;
 
 function effortOf(req: ProviderRequest): keyof typeof REASONING_HEADROOM {

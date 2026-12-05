@@ -1,28 +1,19 @@
 import { describe, expect, test } from 'bun:test';
-import { createGateway, ProviderError, type ModelRequest } from '@vendua/agent-runtime';
-import { mistralAdapter, MISTRAL_PRIMARY_ROUTE } from '../src/agent-host/mistral.ts';
-import { adaptersFromEnv, preferMistralPrimary, routesFrom } from '../src/agent-host/models.ts';
+import {
+  createGateway,
+  NoRouteError,
+  ProviderError,
+  type ModelRequest,
+} from '@vendua/agent-runtime';
+import { mistralAdapter, MISTRAL_DEEPSEEK_ROUTE } from '../src/agent-host/mistral.ts';
+import { adaptersFromEnv, routesFrom } from '../src/agent-host/models.ts';
+import { simGateways } from '../src/agent-host/sim-gateways.ts';
 
 test('registers a direct Mistral adapter only with a Mistral key', () => {
   expect(adaptersFromEnv({})).toHaveLength(0);
   expect(adaptersFromEnv({ MISTRAL_API_KEY: 'test-mistral-key' }).map((a) => a.id)).toEqual([
     'mistral',
   ]);
-});
-
-test('promotes the Mistral primary once, keeps its chosen options and fallback order, and leaves Large 4 as a fallback', () => {
-  const fallback = { provider: 'openrouter', model: 'mistralai/mistral-large-4-0', zdr: true };
-  const chosen = {
-    provider: 'mistral',
-    model: MISTRAL_PRIMARY_ROUTE.model,
-    zdr: true,
-    timeoutMs: 30_000,
-  };
-  const largeFour = { provider: 'mistral', model: 'mistral-large-4-0', zdr: true };
-  const claude = { provider: 'anthropic', model: 'claude-haiku-5-5', zdr: true };
-  expect(
-    preferMistralPrimary([fallback, largeFour, chosen, MISTRAL_PRIMARY_ROUTE, claude]),
-  ).toEqual([{ ...MISTRAL_PRIMARY_ROUTE, ...chosen }, fallback, largeFour, claude]);
 });
 
 const shortRequest: ModelRequest = {
@@ -35,7 +26,20 @@ const shortRequest: ModelRequest = {
   maxTokens: 30,
 };
 
-test('adds reasoning tokens to the Mistral primary budget, without a reasoning_effort it does not document', async () => {
+test('a Mistral key does not give either side of a live sim a route', async () => {
+  const { agentGateway, userGateway } = simGateways({ MISTRAL_API_KEY: 'test-mistral-key' })!;
+  const meter = {
+    before: () => {
+      throw new Error('unexpected model route');
+    },
+    after: () => {},
+  };
+  for (const gateway of [agentGateway, userGateway]) {
+    await expect(gateway.generate(shortRequest, { meter })).rejects.toBeInstanceOf(NoRouteError);
+  }
+});
+
+test('adds reasoning tokens to the DeepSeek budget, without a reasoning_effort it does not document', async () => {
   const requests: unknown[] = [];
   const estimates: number[] = [];
   const adapter = mistralAdapter('test', async (_url, init) => {
@@ -51,7 +55,7 @@ test('adds reasoning tokens to the Mistral primary budget, without a reasoning_e
   });
   const gateway = createGateway({
     adapters: [adapter],
-    routes: { routes: async () => [MISTRAL_PRIMARY_ROUTE] },
+    routes: { routes: async () => [MISTRAL_DEEPSEEK_ROUTE] },
   });
   const meter = {
     before: (e: { maxOutputTokens: number }) => {
@@ -63,9 +67,9 @@ test('adds reasoning tokens to the Mistral primary budget, without a reasoning_e
   await gateway.generate({ ...shortRequest, maxTokens: 1200 }, { meter });
   await gateway.generate({ ...shortRequest, tier: 'strong', maxTokens: 4000 }, { meter });
   expect(requests).toMatchObject([
-    { model: MISTRAL_PRIMARY_ROUTE.model, max_tokens: 8222 },
-    { model: MISTRAL_PRIMARY_ROUTE.model, max_tokens: 17584 },
-    { model: MISTRAL_PRIMARY_ROUTE.model, max_tokens: 36768 },
+    { model: MISTRAL_DEEPSEEK_ROUTE.model, max_tokens: 8222 },
+    { model: MISTRAL_DEEPSEEK_ROUTE.model, max_tokens: 17584 },
+    { model: MISTRAL_DEEPSEEK_ROUTE.model, max_tokens: 36768 },
   ]);
   for (const body of requests) expect(body).not.toHaveProperty('reasoning_effort');
   expect(estimates).toEqual([8222, 17584, 36768]);
@@ -102,7 +106,7 @@ test('counts the bill for a reasoning-only response and lets the gateway fall ba
   );
   await expect(
     adapter.generate(
-      { ...shortRequest, model: MISTRAL_PRIMARY_ROUTE.model },
+      { ...shortRequest, model: MISTRAL_DEEPSEEK_ROUTE.model },
       new AbortController().signal,
     ),
   ).rejects.toBeInstanceOf(ProviderError);
@@ -132,7 +136,7 @@ test('counts the bill for a reasoning-only response and lets the gateway fall ba
     ],
     routes: {
       routes: async () => [
-        MISTRAL_PRIMARY_ROUTE,
+        MISTRAL_DEEPSEEK_ROUTE,
         { provider: 'fallback', model: 'backup', zdr: true },
       ],
     },
@@ -144,6 +148,22 @@ test('counts the bill for a reasoning-only response and lets the gateway fall ba
 });
 
 describe('routesFrom', () => {
+  test('prices an explicit DeepSeek route only with Mistral configured, preserving order and custom pricing', () => {
+    const { model, provider, pricing } = MISTRAL_DEEPSEEK_ROUTE;
+    const openrouter = { provider: 'openrouter', model, zdr: true };
+    const deepseek = { provider, model, zdr: true, timeoutMs: 30_000 };
+    const custom = { ...deepseek, pricing: { inputPerMTok: 1, outputPerMTok: 2 } };
+    const large = { provider, model: 'mistral-large-4-0', zdr: true };
+    const setting = { default: { fast: [openrouter, deepseek, custom, large] } };
+    expect(routesFrom(setting, 't', 'vendedor', 'fast', true)).toEqual([
+      openrouter,
+      { ...deepseek, pricing },
+      custom,
+      large,
+    ]);
+    expect(routesFrom(setting, 't', 'vendedor', 'fast')).toEqual(setting.default.fast);
+  });
+
   test('a route must say whether it wants zero retention (AGENT_MODEL_ROUTES skips validation)', () => {
     const setting = {
       default: {
