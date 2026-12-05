@@ -141,10 +141,22 @@
         </ul>
         <p>
           O primeiro código fica guardado neste navegador por cerca de 13 meses e só vale neste
-          site. O segundo muda depois de 30 minutos sem abrir uma página. Eles não trazem seu nome,
+          site. O segundo muda depois de 30 minutos sem atividade medida. Eles não trazem seu nome,
           telefone ou e-mail, não são ligados ao que você manda nos formulários e não vão para o
           Google. Usamos esses códigos com base no legítimo interesse da Venduá de medir o uso e
           melhorar o site, sem precisar saber quem você é.
+        </p>
+        <p>
+          Também contamos cliques para criar uma loja e formulários recebidos. Nesse aviso vai
+          somente a página e qual botão ou formulário foi usado, sem as respostas. Se você abrir uma
+          loja pelo site, podemos guardar com o cadastro a campanha ou o domínio de origem para
+          saber, em conjunto, quais campanhas levam ao primeiro pedido. O código do navegador do
+          site não vai junto com o cadastro.
+        </p>
+        <p>
+          Nas vitrines, a campanha ou o domínio de origem pode acompanhar o pedido para mostrar à
+          loja quais origens resultaram em pagamentos online. A contagem de pagamentos e estornos
+          vem da confirmação do pagamento, sem dados do cartão, nome, e-mail ou telefone no evento.
         </p>
         <p>
           A contagem não guarda seu IP nem a identificação técnica do navegador. Se o navegador não
@@ -174,7 +186,7 @@
       <section aria-labelledby="erros">
         <h2 id="erros" class="t-title-2">Quando algo dá errado</h2>
         <p>
-          Fora a contagem e os formulários acima, o servidor não anota as visitas que dão certo. Ele
+          Fora a medição e os formulários acima, o servidor não anota as visitas que dão certo. Ele
           só registra os pedidos que falham, como uma página que não existe ou um erro nosso. Nesses
           casos ficam os dados técnicos de costume:
         </p>

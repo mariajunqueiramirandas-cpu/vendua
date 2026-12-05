@@ -39,6 +39,8 @@ export interface Draft {
   /** a referral link's code (?indica= a store's address, ?parceiro= a partner's code) */
   referral?: string | null;
   salesLead?: string | null;
+  attribution?:
+    { source?: string; medium?: string; campaign?: string; referrer?: string } | undefined;
   /** after POST /signup: the store exists and this device is signed in to it */
   created: {
     store: StoreRef;

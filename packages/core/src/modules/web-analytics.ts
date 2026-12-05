@@ -12,6 +12,8 @@ import {
   storefrontSessionCount,
   type BrowserCounts,
 } from './analytics-audience.ts';
+import { analyticsHost, analyticsSource } from './analytics-source.ts';
+import { paidSources, type PaidSource } from './payment-analytics.ts';
 
 // Privacy-first page views for Venduá's own surfaces (the marketing site, the merchant admin),
 // plus the CRM's cross-store read of the storefront funnel (15-analytics.md). The collector keeps
@@ -50,21 +52,8 @@ export function normalizePath(raw: unknown): string | null {
   return segs.join('/').slice(0, 200) || '/';
 }
 
-const host = (v: unknown) => {
-  if (typeof v !== 'string') return null;
-  const h = v
-    .trim()
-    .toLowerCase()
-    .replace(/^www\./, '');
-  return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) && h.length <= 100 ? h : null;
-};
-
-const utm = (v: unknown) => {
-  if (typeof v !== 'string') return null;
-  const s = v.trim().toLowerCase().slice(0, 60);
-  // a campaign name, never a phone, an order number or an email pasted into a link
-  return /^[a-z0-9 ._+-]+$/.test(s) && !/\d{4,}/.test(s) ? s : null;
-};
+const CTA_ACTIONS = new Set(['header', 'pitch', 'closing', 'night', 'plan']);
+const FORM_ACTIONS = new Set(['contact', 'partner']);
 
 export const deviceOf = (w: unknown) =>
   typeof w !== 'number' || !(w > 0)
@@ -103,7 +92,8 @@ export interface CollectInput {
 /** Records one page view; false when it was dropped (a bot, a replayed beacon). */
 export async function collectPageview(sql: Sql, input: CollectInput): Promise<boolean> {
   const b = input.body;
-  const property = b.p;
+  const isAction = b.p === 'site_action';
+  const property = isAction ? 'site' : b.p;
   if (!WEB_PROPERTIES.includes(property as WebProperty))
     throw new HttpError(400, 'BAD_REQUEST', `p must be one of ${WEB_PROPERTIES.join(', ')}`);
   const beaconId = typeof b.id === 'string' ? b.id : '';
@@ -112,9 +102,19 @@ export async function collectPageview(sql: Sql, input: CollectInput): Promise<bo
   if (!path) throw new HttpError(400, 'BAD_REQUEST', 'path must start with / (≤ 400 chars)');
   if (!input.userAgent || BOT_UA.test(input.userAgent)) return false;
 
-  const self = host(input.host.split(':')[0]);
-  const ref = host(b.ref);
+  const event = isAction ? b.event : 'page_view';
+  const action = isAction && typeof b.action === 'string' ? b.action : null;
+  if (
+    isAction &&
+    (!action ||
+      !(event === 'cta_click' ? CTA_ACTIONS : event === 'form_submit' ? FORM_ACTIONS : null)?.has(
+        action,
+      ))
+  )
+    throw new HttpError(400, 'BAD_REQUEST', 'unknown site action');
+  const self = analyticsHost(input.host.split(':')[0]);
   const u = (b.utm && typeof b.utm === 'object' ? b.utm : {}) as Record<string, unknown>;
+  const source = isAction ? null : analyticsSource({ ...u, referrer: b.ref }, self);
   const { day, value } = await daySalt(sql);
   const suppliedId = (id: unknown) => (typeof id === 'string' && UUID_RE.test(id) ? id : null);
   const visitorId = property === 'site' ? suppliedId(b.visitorId) : null;
@@ -128,10 +128,11 @@ export async function collectPageview(sql: Sql, input: CollectInput): Promise<bo
     await sql`
       insert into web_analytics_events
         (beacon_id, property, day, path, referrer, utm_source, utm_medium, utm_campaign, device,
-         visitor, visitor_id, session_id)
+         visitor, visitor_id, session_id, event_name, action)
       values (${beaconId}, ${property as string}, ${day}::date, ${path},
-        ${ref && ref !== self ? ref : null}, ${utm(u.source)}, ${utm(u.medium)}, ${utm(u.campaign)},
-        ${deviceOf(b.w)}, ${visitor}, ${visitorId}, ${sessionId})
+        ${source?.referrer ?? null}, ${source?.source ?? null}, ${source?.medium ?? null},
+        ${source?.campaign ?? null}, ${deviceOf(b.w)}, ${visitor}, ${visitorId}, ${sessionId},
+        ${event as string}, ${action})
     `;
     return true;
   } catch (err) {
@@ -167,7 +168,15 @@ export interface WebReport {
   series: { day: string; visitors: number; pageviews: number }[];
   pages: { path: string; visitors: number; pageviews: number }[];
   referrers: { referrer: string; visitors: number }[];
-  campaigns: { source: string; medium: string; campaign: string; visitors: number }[];
+  campaigns: {
+    source: string;
+    medium: string;
+    campaign: string;
+    visitors: number;
+    signups: number;
+    activated: number;
+  }[];
+  actions: { event: string; action: string; path: string; count: number }[];
   devices: { device: string; visitors: number }[];
 }
 
@@ -179,57 +188,81 @@ export async function webReport(
   const today = brDay();
   return controlTx(sql, async (tx) => {
     const since = tx`${today}::date - ${days - 1}::int`;
-    const ev = tx`web_analytics_events where property = ${property} and day >= ${since}`;
-    const [series, prev, pages, referrers, campaigns, devices, audience] = await Promise.all([
-      tx<WebReport['series']>`
+    const ev = tx`web_analytics_events where property = ${property} and day >= ${since}
+      and day <= ${today}::date and event_name = 'page_view'`;
+    const [series, prev, pages, referrers, campaigns, devices, audience, actions] =
+      await Promise.all([
+        tx<WebReport['series']>`
         select d::date::text as day,
           coalesce(count(distinct e.visitor), 0)::int as visitors,
           count(e.id)::int as pageviews
         from generate_series(${since}, ${today}::date, interval '1 day') d
-        left join web_analytics_events e on e.property = ${property} and e.day = d::date
+        left join web_analytics_events e
+          on e.property = ${property} and e.day = d::date and e.event_name = 'page_view'
         group by d order by d
       `,
-      tx<{ visitors: number; pageviews: number }[]>`
+        tx<{ visitors: number; pageviews: number }[]>`
         select coalesce(sum(v), 0)::int as visitors, coalesce(sum(n), 0)::int as pageviews from (
           select count(distinct visitor) as v, count(*) as n from web_analytics_events
           where property = ${property} and day >= ${since} - ${days}::int and day < ${since}
+            and event_name = 'page_view'
           group by day
         ) x
       `,
-      tx<WebReport['pages']>`
+        tx<WebReport['pages']>`
         select path, count(distinct (day, visitor))::int as visitors, count(*)::int as pageviews
         from ${ev} group by path order by pageviews desc, path limit 10
       `,
-      tx<WebReport['referrers']>`
+        tx<WebReport['referrers']>`
         -- one source per visitor-day: the first referrer they arrived with, direct only if none
         select coalesce(src, '') as referrer, count(*)::int as visitors from (
           select (array_agg(referrer order by at, id) filter (where referrer is not null))[1] as src
           from ${ev} group by day, visitor
         ) v group by 1 order by visitors desc, 1 limit 10
       `,
-      tx<WebReport['campaigns']>`
-        select utm_source as source, coalesce(utm_medium, '') as medium,
-          coalesce(utm_campaign, '') as campaign, count(distinct (day, visitor))::int as visitors
-        from ${ev} and utm_source is not null
-        group by 1, 2, 3 order by visitors desc, 1 limit 10
+        tx<WebReport['campaigns']>`
+        with visits as (
+          select coalesce(utm_source, referrer) as source, coalesce(utm_medium, '') as medium,
+            coalesce(utm_campaign, '') as campaign, count(distinct (day, visitor))::int as visitors
+          from ${ev} and coalesce(utm_source, referrer) is not null
+          group by 1, 2, 3
+        ), conversions as (
+          select coalesce(p.signup_attribution->>'source', p.signup_attribution->>'referrer') as source,
+            coalesce(p.signup_attribution->>'medium', '') as medium,
+            coalesce(p.signup_attribution->>'campaign', '') as campaign,
+            count(*)::int as signups, count(a.tenant_id)::int as activated
+          from provisionings p
+          left join (select distinct tenant_id from store_order_days(${since})) a using (tenant_id)
+          where ${property}::text = 'site' and p.source = 'signup'
+            and p.signup_attribution is not null
+            and p.created_at >= (${since})::timestamp at time zone ${TZ}
+          group by 1, 2, 3
+        )
+        select source, medium, campaign, coalesce(visits.visitors, 0) as visitors,
+          coalesce(conversions.signups, 0) as signups, coalesce(conversions.activated, 0) as activated
+        from visits full join conversions using (source, medium, campaign)
+        where source is not null
+        order by visitors desc, signups desc, source, medium, campaign limit 20
       `,
-      tx<WebReport['devices']>`
+        tx<WebReport['devices']>`
         -- one device per visitor-day (the first seen): a rotated phone isn't also a tablet
         select device, count(*)::int as visitors from (
           select (array_agg(device order by at, id))[1] as device
           from ${ev} group by day, visitor
         ) v group by device order by visitors desc
       `,
-      property === 'site'
-        ? tx<(BrowserCounts & { sessions: number })[]>`
+        property === 'site'
+          ? tx<(BrowserCounts & { sessions: number })[]>`
           with browsers as (
             select visitor_id, min(day) as first_day, max(day) as last_day
-            from ${ev} and day <= ${today}::date and visitor_id is not null
+            from web_analytics_events where property = ${property}
+              and day between ${since} and ${today}::date and visitor_id is not null
             group by visitor_id
           ), traffic as (
             select count(distinct session_id)::int as sessions,
-              count(*) filter (where visitor_id is null)::int as "unlinkedViews"
-            from ${ev} and day <= ${today}::date
+              count(*) filter (where visitor_id is null and event_name = 'page_view')::int as "unlinkedViews"
+            from web_analytics_events where property = ${property}
+              and day between ${since} and ${today}::date
           )
           select traffic.*, (select count(*)::int from browsers) as "uniqueVisitors",
             (select count(*)::int from browsers b where first_day <> last_day or exists (
@@ -239,8 +272,16 @@ export async function webReport(
             )) as "returningVisitors"
           from traffic
         `
-        : [],
-    ]);
+          : [],
+        property === 'site'
+          ? tx<WebReport['actions']>`
+          select event_name as event, action, path, count(*)::int as count
+          from web_analytics_events where property = 'site' and event_name <> 'page_view'
+            and day between ${since} and ${today}::date
+          group by 1, 2, 3 order by event, count desc, action, path
+        `
+          : [],
+      ]);
     return {
       property,
       days,
@@ -255,6 +296,7 @@ export async function webReport(
       pages,
       referrers,
       campaigns,
+      actions,
       devices,
       audience: audience[0] ?? null,
     };
@@ -269,6 +311,7 @@ interface Funnel {
   checkouts: number;
   /** checkouts that placed an order — the funnel's last step */
   ordered: number;
+  paid: number;
   /** orders from the orders table (every channel), cancelled and refunded left out */
   orders: number;
   revenueCents: number;
@@ -278,6 +321,7 @@ export interface StorefrontReport {
   totals: Funnel & BrowserCounts & { stores: number; avgTicketCents: number | null };
   series: { day: string; sessions: number; orders: number }[];
   stores: (Funnel & BrowserCounts & { tenantId: string; slug: string; name: string })[];
+  paidSources: PaidSource[];
 }
 
 /** The storefront funnel across every store (15-analytics "Platform-facing"): counts, no PII. */
@@ -297,15 +341,19 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
       count(*) filter (where e.name = 'page_view')::int as pageviews,
       count(distinct e.session_id) filter (where e.name = 'add_to_cart')::int as carts,
       count(distinct e.session_id) filter (where e.name = 'checkout_start')::int as checkouts,
-      count(distinct e.session_id) filter (where e.name = 'order_placed')::int as ordered
+      count(distinct e.session_id) filter (where e.name = 'order_placed')::int as ordered,
+      count(*) filter (where e.name = 'order_paid')::int as paid
     `;
     // money comes from the orders themselves, through an aggregate-only definer function
     const od = tx`store_order_days(${from})`;
-    const [totals, orderTotals, sessionDays, orderDays, stores, audience] = await Promise.all([
-      tx<Omit<Funnel, 'orders' | 'revenueCents'>[]>`
+    const [totals, orderTotals, sessionDays, orderDays, stores, audience, sources] =
+      await Promise.all([
+        tx<Omit<Funnel, 'orders' | 'revenueCents'>[]>`
         select ${funnel} from analytics_events e where ${inWindow(tx`e.at`)}
       `,
-      tx<{ orders: number; revenueCents: string; avgTicketCents: number | null; stores: number }[]>`
+        tx<
+          { orders: number; revenueCents: string; avgTicketCents: number | null; stores: number }[]
+        >`
         select coalesce(sum(orders), 0)::int as orders,
           coalesce(sum(revenue_cents), 0)::bigint as "revenueCents",
           round(sum(revenue_cents)::numeric / nullif(sum(orders), 0))::int as "avgTicketCents",
@@ -315,7 +363,7 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
           ) x)::int as stores
         from ${od}
       `,
-      tx<{ day: string; sessions: number }[]>`
+        tx<{ day: string; sessions: number }[]>`
         select d::date::text as day,
           ${storefrontSessionCount(tx)} as sessions
         from generate_series(${from}, ${today}::date, interval '1 day') d
@@ -324,17 +372,17 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
           and e.at < (d + interval '1 day')::timestamp at time zone ${TZ}
         group by d order by d
       `,
-      tx<{ day: string; orders: number }[]>`
+        tx<{ day: string; orders: number }[]>`
         select day::text, sum(orders)::int as orders from ${od} group by day
       `,
-      tx<
-        (Omit<Funnel, 'revenueCents'> & {
-          revenueCents: string;
-          tenantId: string;
-          slug: string;
-          name: string;
-        })[]
-      >`
+        tx<
+          (Omit<Funnel, 'revenueCents'> & {
+            revenueCents: string;
+            tenantId: string;
+            slug: string;
+            name: string;
+          })[]
+        >`
         with ev as (
           select e.tenant_id, ${funnel} from analytics_events e
           where ${inWindow(tx`e.at`)} group by e.tenant_id
@@ -345,14 +393,16 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
         select t.id as "tenantId", t.slug, t.name,
           coalesce(ev.sessions, 0) as sessions, coalesce(ev.pageviews, 0) as pageviews,
           coalesce(ev.carts, 0) as carts, coalesce(ev.checkouts, 0) as checkouts,
-          coalesce(ev.ordered, 0) as ordered, coalesce(o.orders, 0) as orders,
+          coalesce(ev.ordered, 0) as ordered, coalesce(ev.paid, 0) as paid,
+          coalesce(o.orders, 0) as orders,
           coalesce(o.revenue, 0) as "revenueCents"
         from ev full join o using (tenant_id)
         join tenants t on t.id = tenant_id
         order by sessions desc, orders desc, t.slug limit 100
       `,
-      storefrontAudience(tx, TZ, firstDay, today),
-    ]);
+        storefrontAudience(tx, TZ, firstDay, today),
+        paidSources(tx, TZ, firstDay, today),
+      ]);
     const ordersOn = new Map(orderDays.map((d) => [d.day, d.orders]));
     const o = orderTotals[0]!;
     const audienceByStore = new Map(audience.map((row) => [row.tenantId, row]));
@@ -375,6 +425,7 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
         stores: o.stores,
       },
       series: sessionDays.map((d) => ({ ...d, orders: ordersOn.get(d.day) ?? 0 })),
+      paidSources: sources,
       stores: stores.map((r) => ({
         ...(audienceByStore.get(r.tenantId) ?? emptyBrowserCounts),
         ...r,
@@ -434,7 +485,7 @@ export async function signupReport(sql: Sql, days: ReportDays): Promise<SignupRe
       tx<{ visitors: number }[]>`
         select coalesce(sum(v), 0)::int as visitors from (
           select count(distinct visitor) as v from web_analytics_events
-          where property = 'site' and day >= ${since} group by day
+          where property = 'site' and day >= ${since} and event_name = 'page_view' group by day
         ) x
       `,
       stepCounts('/admin/comecar/', SIGNUP_STEPS),

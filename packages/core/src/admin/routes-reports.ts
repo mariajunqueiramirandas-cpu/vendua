@@ -4,6 +4,7 @@ import {
   storefrontAudience,
   storefrontSessionCount,
 } from '../modules/analytics-audience.ts';
+import { paidSources } from '../modules/payment-analytics.ts';
 import { withTenant, type Sql } from '../platform/db.ts';
 import { HttpError } from '../platform/http.ts';
 import { addDays, localDateOf, type LocalDate } from '../platform/tz.ts';
@@ -259,6 +260,7 @@ export function mountReports(d: AdminDeps) {
             carts: number;
             checkouts: number;
             orders: number;
+            paid: number;
           }[]
         >`
           select
@@ -267,13 +269,15 @@ export function mountReports(d: AdminDeps) {
             count(distinct session_id) filter (where name = 'product_view')::int as "productViews",
             count(distinct session_id) filter (where name = 'add_to_cart')::int as carts,
             count(distinct session_id) filter (where name = 'checkout_start')::int as checkouts,
-            count(distinct session_id) filter (where name = 'order_placed')::int as orders
+            count(distinct session_id) filter (where name = 'order_placed')::int as orders,
+            count(*) filter (where name = 'order_paid')::int as paid
           from analytics_events
           where tenant_id = ${t.id}
             and ${eventsBetween(tx, tz, r.from, r.to)}
         `
       )[0]!;
       const [audience] = await storefrontAudience(tx, tz, r.from, r.to, t.id);
+      const sources = await paidSources(tx, tz, r.from, r.to, t.id);
       const orderZones = await tx<
         { name: string; orders: number; revenueCents: number; feesCents: number }[]
       >`
@@ -406,6 +410,7 @@ export function mountReports(d: AdminDeps) {
           unlinkedViews: audience?.unlinkedViews ?? emptyBrowserCounts.unlinkedViews,
         },
         zones,
+        paidSources: sources,
         outOfZone,
         payments,
         coupons,

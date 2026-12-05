@@ -23,7 +23,7 @@
   <div class="close">
     <h2 id="fim-t" class="t-display moment">{title}</h2>
     <div class="cta">
-      <Start tone="after" />
+      <Start tone="after" placement="closing" />
       <p class="plans tnum">
         {bandeira.short} por {bandeira.price}/mês{bandeira.trial ? `, com ${bandeira.trial}` : ''}.
         Também tem o {mirim.short}, por {mirim.price}/mês{#if pangolim.available}, e o {pangolim.short},

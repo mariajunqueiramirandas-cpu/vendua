@@ -5,6 +5,7 @@ import { phoneVariants } from '../store-whatsapp/text.ts';
 import { emitAdminTx } from '../admin/live.ts';
 import type { Sql } from '../platform/db.ts';
 import { HttpError } from '../platform/http.ts';
+import type { checkoutAnalyticsHeader } from './analytics-source.ts';
 import { isCalendarDate } from '../platform/tz.ts';
 import { loadCartRow, loadCartView, loadZoneRows, repriceLines, storeCoords } from './cart.ts';
 import { getProductsById, type ProductDetail } from './catalog.ts';
@@ -68,6 +69,7 @@ export async function placeOrderTx(
     route?: RouteQuote | null;
     /** where the order came from (orders.source, the placed event's `via`) */
     source?: string;
+    analytics?: ReturnType<typeof checkoutAnalyticsHeader>;
     /** the Vendedor conversation that sold it */
     threadId?: string | null;
     /** dine_in: the QR's table, its open comanda already locked (tableForToken) */
@@ -539,9 +541,9 @@ export async function placeOrderTx(
     tx`update carts set status = 'completed', updated_at = now() where id = ${cartId}`,
     // authoritative funnel event (15-analytics) — the cart id is the session scope
     tx`
-      insert into analytics_events (tenant_id, name, at, session_id, props)
-      values (${tenantId}, 'order_placed', now(), ${cartId},
-        ${tx.json({ order_id: orderId, value: total, method: body.payment.method, ...(coupon ? { coupon: coupon.code } : {}), ...(paymentAdjustment ? { payment_adjustment: paymentAdjustment } : {}), ...(ref ? { ref } : {}) })})
+      insert into analytics_events (tenant_id, name, at, session_id, visitor_id, props)
+      values (${tenantId}, 'order_placed', now(), ${cartId}, ${opts.analytics?.visitorId ?? null},
+        ${tx.json({ order_id: orderId, value: total, method: body.payment.method, ...(coupon ? { coupon: coupon.code } : {}), ...(paymentAdjustment ? { payment_adjustment: paymentAdjustment } : {}), ...(ref ? { ref } : {}), ...(opts.analytics ? { analytics_session_id: opts.analytics.sessionId, attribution: opts.analytics.attribution } : {}) })})
     `,
     // the merchant admin's live board rings on commit
     emitAdminTx(tx, tenantId, 'order.placed', orderId),

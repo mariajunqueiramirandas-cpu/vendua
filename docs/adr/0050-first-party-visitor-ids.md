@@ -29,3 +29,10 @@ as a new session even if the browser just visited. Neither can measure returning
 - Keep the 13-month analytics event retention horizon, traffic filtering, cross-tenant safeguards
   and staff reporting of ADR 0028. Add nullable columns so old and new releases can share the
   database during rollout; don't backfill browser IDs from IP or User-Agent.
+- The site also measures signup CTA clicks and accepted contact or partner submissions using
+  fixed action names, never the form answers. Only campaign labels and referrer hostname carry to
+  signup; the site's browser ID does not. Staff see source aggregates for store creation and the
+  first order.
+- Each storefront carries validated landing source and browser/session IDs to checkout. Core records
+  payment and refund milestones from the provider state in the same transaction, without shopper
+  details. These milestones belong to the order and do not create new browsing sessions or views.

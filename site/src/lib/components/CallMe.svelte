@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { trackForm } from '$lib/analytics';
 
   // "Prefere conversar antes?": the one form on the site besides the partners' (owner,
   // 2026-10-13). A name and a WhatsApp go to Core (/site/v1/leads, first-party through the site's
@@ -53,8 +54,10 @@
           website,
         }),
       });
-      if (r.status === 202) phase = 'sent';
-      else {
+      if (r.status === 202) {
+        phase = 'sent';
+        trackForm('contact');
+      } else {
         phase = 'error';
         error =
           r.status === 429

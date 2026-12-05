@@ -1301,7 +1301,7 @@ export function idemKey(): string {
 const DEVICE_ID_RE = /^[A-Za-z0-9_:.-]{1,512}$/;
 const deviceIdOr = (v: string | null | undefined) => (v && DEVICE_ID_RE.test(v) ? v : null);
 
-export function createApi(baseUrl = '') {
+export function createApi(baseUrl = '', checkoutAnalytics?: () => string | null) {
   const sf = (path: string) => `${baseUrl}/storefront/v1${path}`;
   const co = (path: string) => `${baseUrl}/checkout/v1${path}`;
   // the page navigates to a redirect and posts the shopper's bank challenge into a frame:
@@ -1796,6 +1796,7 @@ export function createApi(baseUrl = '') {
       // the cart this order closes: its token is the order's tracking credential
       const sent = current();
       const ref = linkRef();
+      const analytics = checkoutAnalytics?.();
       const body = JSON.stringify(ref ? { ...input, ref } : input);
       const of = hashOf(`${sent ?? ''}\n${body}`);
       if (checkoutKey?.of !== of) {
@@ -1823,6 +1824,7 @@ export function createApi(baseUrl = '') {
             ...(sent ? { authorization: `Bearer ${sent}` } : {}),
             // a table order carries no phone: no customer token rides with it
             ...(input.customer.phone ? customerHeader(input.customer.phone) : {}),
+            ...(analytics ? { 'x-vendua-analytics': analytics } : {}),
             'idempotency-key': attempt.key,
           },
           body,

@@ -5,6 +5,7 @@ import { HttpError, UUID_RE } from '../../platform/http.ts';
 import { log } from '../../platform/log.ts';
 import { storeOrigin } from '../../platform/store-origin.ts';
 import { ORDER_CHANNEL, loadOrderView, recordOrderStep, type OrderView } from '../orders.ts';
+import { recordPaymentAnalytics } from '../payment-analytics.ts';
 import {
   customMethod,
   methodsForDeliveryQuote,
@@ -1464,6 +1465,7 @@ export async function syncOrderPayment(
   }
   // the "Pix recebido" push: once, when money first lands on this order
   if (patch.paidAt && !cur.payment.paidAt) {
+    await recordPaymentAnalytics(tx, tenantId, orderId, 'order_paid', 0, null);
     await emitAdminTx(tx, tenantId, 'payment.received', orderId);
     await recordOrderStep(
       tx,
@@ -1477,11 +1479,20 @@ export async function syncOrderPayment(
   // money given back reaches the shopper once it's approved, whichever path approved it; the
   // running total names the occurrence, so a replayed sync never texts twice
   const before = Number(cur.payment.refundedCents ?? 0);
-  if (refunded > before)
+  if (refunded > before) {
+    await recordPaymentAnalytics(
+      tx,
+      tenantId,
+      orderId,
+      'order_refunded',
+      refunded,
+      refunded - before,
+    );
     await enqueueOrderMessageTx(tx, tenantId, orderId, 'refunded', {
       occurrence: String(refunded),
       refund: { cents: refunded - before, full: !before && status === 'refunded', online: true },
     });
+  }
   return { changed: true, status };
 }
 

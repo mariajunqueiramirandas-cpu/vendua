@@ -1202,7 +1202,9 @@ export interface Reports {
     carts: number;
     checkouts: number;
     orders: number;
+    paid: number;
   };
+  paidSources: { source: string; medium: string; campaign: string; paid: number }[];
   zones: {
     name: string;
     orders: number;
@@ -3010,6 +3012,7 @@ export const api = {
     create: (p: {
       signupToken: string;
       salesLead?: string;
+      attribution?: { source?: string; medium?: string; campaign?: string; referrer?: string };
       planId: string;
       /** the plan's free trial: no payment method asked */
       trial?: boolean;

@@ -82,7 +82,12 @@ export function mountStorefrontPlatform(d: Deps) {
         on conflict (tenant_id, key) do nothing returning key
       `;
       if (!claimed[0]) return null;
-      return ingestEventsTx(tx, tenant.id, body);
+      return ingestEventsTx(
+        tx,
+        tenant.id,
+        body,
+        c.req.header('sec-gpc') === '1' || c.req.header('dnt') === '1',
+      );
     });
     return c.json({ accepted: accepted ?? 0, replayed: accepted === null }, 202);
   });

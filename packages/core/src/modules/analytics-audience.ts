@@ -1,9 +1,8 @@
 import type { Sql } from '../platform/db.ts';
 
 export function storefrontSessionCount(tx: Sql) {
-  // These Core events carry a cart ID in session_id, not a browsing session.
   return tx`count(distinct (tenant_id, session_id))
-    filter (where name not in ('order_placed', 'delivery_quoted'))::int`;
+    filter (where name not in ('order_placed', 'delivery_quoted', 'order_paid', 'order_refunded'))::int`;
 }
 
 export interface BrowserCounts {
@@ -32,6 +31,7 @@ export async function storefrontAudience(
     with activity as (
       select tenant_id, at, visitor_id from analytics_events
       where (visitor_id is not null or name = 'page_view')
+        and name not in ('order_placed', 'order_paid', 'order_refunded')
         and at >= ${start} and at < ${end} ${scope}
     ), browsers as (
       select tenant_id, visitor_id,
@@ -45,6 +45,7 @@ export async function storefrontAudience(
           select 1 from analytics_events h
           where h.tenant_id = b.tenant_id and h.visitor_id = b.visitor_id
             and h.at < ${start}
+            and h.name not in ('order_placed', 'order_paid', 'order_refunded')
         ))::int as returning_visitors
       from browsers b group by tenant_id
     )

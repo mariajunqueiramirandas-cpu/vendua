@@ -110,6 +110,61 @@ test('first-party analytics recognizes a returning browser without merging sessi
   expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBeNull();
 });
 
+test('first-party analytics records signup clicks and successful contact forms without answers', async ({
+  page,
+  baseURL,
+}) => {
+  const origin = 'https://analytics.test';
+  const events: Record<string, unknown>[] = [];
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'webdriver', { get: () => false });
+    window.addEventListener('click', (event) => {
+      if ((event.target as Element)?.closest('a[href*="/admin/comecar"]')) event.preventDefault();
+    });
+  });
+  await page.route('https://www.googletagmanager.com/**', (route) => route.abort());
+  let contactStatus = 422;
+  await page.route(`${origin}/**`, async (route) => {
+    const { pathname, search } = new URL(route.request().url());
+    if (pathname === '/analytics/v1/collect') {
+      events.push(route.request().postDataJSON());
+      return route.fulfill({ status: 202, json: { accepted: true } });
+    }
+    if (pathname === '/site/v1/leads') return route.fulfill({ status: contactStatus });
+    return route.fulfill({
+      response: await route.fetch({ url: new URL(pathname + search, baseURL).href }),
+    });
+  });
+  await page.goto(`${origin}/?utm_source=instagram&utm_campaign=festa`);
+  const cta = page.locator('header a[href*="/admin/comecar"]').first();
+  await expect(cta).toHaveAttribute('href', /utm_source=instagram.*utm_campaign=festa/);
+  await cta.click();
+  await expect
+    .poll(() => events.find((e) => e.event === 'cta_click'))
+    .toMatchObject({
+      action: 'header',
+      path: '/',
+    });
+  await page
+    .getByRole('button', { name: /prefere conversar/i })
+    .first()
+    .click();
+  await page.getByLabel('Seu nome').fill('Contato Exemplo');
+  await page.getByLabel('WhatsApp com DDD').fill('22998887777');
+  await page.getByRole('button', { name: 'Pedir para me chamarem' }).click();
+  await expect(page.getByText('Confira o nome e o WhatsApp, com o DDD.')).toBeVisible();
+  expect(events.some((e) => e.event === 'form_submit')).toBe(false);
+  contactStatus = 202;
+  await page.getByRole('button', { name: 'Pedir para me chamarem' }).click();
+  await expect
+    .poll(() => events.find((e) => e.event === 'form_submit'))
+    .toMatchObject({
+      action: 'contact',
+      path: '/',
+    });
+  expect(JSON.stringify(events)).not.toMatch(/Contato Exemplo|22998887777/);
+});
+
 // Lazy images load only near the viewport: walk the page one screen at a time, waiting a frame
 // for layout at each stop, then wait for every rendered image to settle.
 async function scrollThrough(page: Page) {

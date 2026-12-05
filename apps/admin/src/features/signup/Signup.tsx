@@ -152,6 +152,22 @@ export default function Signup({ signedIn = false }: { signedIn?: boolean }) {
   // cards), then the recommended one: one less tap
   const fromSite = useRef(new URLSearchParams(window.location.search).get('plano'));
   const salesLead = useRef(new URLSearchParams(window.location.search).get('lead'));
+  const landing = useRef(new URLSearchParams(window.location.search));
+  useEffect(() => {
+    const q = landing.current;
+    const n = navigator as Navigator & { globalPrivacyControl?: boolean };
+    if (n.globalPrivacyControl || n.doNotTrack === '1') {
+      if (cur.current.attribution) patch({ attribution: undefined });
+      return;
+    }
+    const attribution: NonNullable<Draft['attribution']> = {};
+    for (const key of ['source', 'medium', 'campaign', 'referrer'] as const) {
+      const value = q.get(key === 'referrer' ? 'landing_referrer' : `utm_${key}`);
+      const max = key === 'referrer' ? 100 : 60;
+      if (value && value.length <= max) attribution[key] = value;
+    }
+    if (Object.keys(attribution).length && !cur.current.created) patch({ attribution });
+  }, [patch]);
   useEffect(() => {
     const token = salesLead.current;
     salesLead.current = null;
