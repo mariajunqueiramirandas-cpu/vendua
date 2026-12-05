@@ -359,7 +359,15 @@ export interface WebReport {
   series: { day: string; visitors: number; pageviews: number }[];
   pages: { path: string; visitors: number; pageviews: number }[];
   referrers: { referrer: string; visitors: number }[];
-  campaigns: { source: string; medium: string; campaign: string; visitors: number }[];
+  campaigns: {
+    source: string;
+    medium: string;
+    campaign: string;
+    visitors: number;
+    signups: number;
+    activated: number;
+  }[];
+  actions: { event: string; action: string; path: string; count: number }[];
   devices: { device: 'mobile' | 'tablet' | 'desktop'; visitors: number }[];
 }
 interface BrowserCounts {
@@ -373,8 +381,9 @@ export interface StoreFunnel extends BrowserCounts {
   pageviews: number;
   carts: number;
   checkouts: number;
-  /** storefront checkouts that placed an order (the funnel's last step) */
+  /** storefront checkouts that placed an order */
   ordered: number;
+  paid: number;
   /** every channel's orders, cancelled and refunded left out */
   orders: number;
   revenueCents: number;
@@ -472,6 +481,7 @@ export interface StorefrontReport {
   totals: StoreFunnel & { stores: number; avgTicketCents: number | null };
   series: { day: string; sessions: number; orders: number }[];
   stores: (StoreFunnel & { tenantId: string; slug: string; name: string })[];
+  paidSources: { source: string; medium: string; campaign: string; paid: number }[];
 }
 
 export interface AgentMetrics {

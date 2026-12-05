@@ -830,6 +830,7 @@ export function PayStep({
       api.signup.create({
         signupToken: verified.token,
         ...(d.salesLead ? { salesLead: d.salesLead } : {}),
+        ...(d.attribution ? { attribution: d.attribution } : {}),
         planId: d.planId!,
         ...(freeDays ? {} : trial ? { trial: true } : { method: d.method }),
         ...(applied ? { coupon: d.coupon! } : {}),

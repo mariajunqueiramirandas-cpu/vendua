@@ -38,31 +38,53 @@ export function measured(): boolean {
   return !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 }
 
-export function trackPageview(): void {
-  if (!measured()) return;
-  let ref = '';
-  // a client-side navigation keeps the landing page's referrer: only the landing counts it
-  if (first && document.referrer) {
-    try {
-      ref = new URL(document.referrer).host;
-    } catch {
-      /* not a URL */
+let landing: URLSearchParams | undefined;
+
+export function signupAttribution(): URLSearchParams {
+  if (!measured()) return new URLSearchParams();
+  if (landing) return landing;
+  landing = new URLSearchParams();
+  const q = new URLSearchParams(location.search);
+  for (const key of ['utm_source', 'utm_medium', 'utm_campaign']) {
+    const value = q.get(key)?.trim().toLowerCase();
+    if (value && /^[a-z0-9 ._+-]{1,60}$/.test(value) && !/\d{4,}/.test(value)) {
+      landing.set(key, value);
     }
   }
-  const q = new URLSearchParams(first ? location.search : '');
-  first = false;
+  if (document.referrer) {
+    const ref = new URL(document.referrer).hostname.toLowerCase().replace(/^www\./, '');
+    if (
+      ref !== location.hostname.replace(/^www\./, '') &&
+      ref.length <= 100 &&
+      /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(ref)
+    ) {
+      landing.set('landing_referrer', ref);
+    }
+  }
+  return landing;
+}
+
+function track(event?: 'cta_click' | 'form_submit', action?: string): void {
+  if (!measured()) return;
+  const q = signupAttribution();
+  const includeSource = !event && first;
+  if (!event) first = false;
   const body = JSON.stringify({
-    p: 'site',
+    p: event ? 'site_action' : 'site',
     id: (crypto.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, ''),
     ...browserIds(),
     path: location.pathname,
-    ref,
+    event,
+    action,
+    ref: includeSource ? q.get('landing_referrer') : undefined,
     w: window.innerWidth,
-    utm: {
-      source: q.get('utm_source') ?? undefined,
-      medium: q.get('utm_medium') ?? undefined,
-      campaign: q.get('utm_campaign') ?? undefined,
-    },
+    utm: includeSource
+      ? {
+          source: q.get('utm_source') ?? undefined,
+          medium: q.get('utm_medium') ?? undefined,
+          campaign: q.get('utm_campaign') ?? undefined,
+        }
+      : undefined,
   });
   try {
     const blob = new Blob([body], { type: 'application/json' });
@@ -71,4 +93,16 @@ export function trackPageview(): void {
   } catch {
     /* lossy by design */
   }
+}
+
+export function trackPageview(): void {
+  track();
+}
+
+export function trackCta(action: 'header' | 'pitch' | 'closing' | 'night' | 'plan'): void {
+  track('cta_click', action);
+}
+
+export function trackForm(action: 'contact' | 'partner'): void {
+  track('form_submit', action);
 }

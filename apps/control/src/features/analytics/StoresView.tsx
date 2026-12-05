@@ -59,7 +59,7 @@ export function StoresView({ days }: { days: AnalyticsDays }) {
   const r = q.data;
   const t = r.totals;
   const hasBrowserData = t.uniqueVisitors > 0;
-  if (!t.sessions && !t.orders)
+  if (!t.sessions && !t.orders && !t.paid)
     return (
       <EmptyState
         icon={Store}
@@ -120,10 +120,29 @@ export function StoresView({ days }: { days: AnalyticsDays }) {
               { label: 'puseram no carrinho', value: t.carts },
               { label: 'abriram o checkout', value: t.checkouts },
               { label: 'pediram', value: t.ordered },
+              { label: 'pagaram online', value: t.paid },
             ]}
           />
         </Panel>
       </div>
+      {!!r.paidSources?.length && (
+        <Panel title="origem dos pedidos pagos online" aside="UTM ou domínio de origem">
+          <dl className="divide-y text-sm">
+            {r.paidSources.map((s) => (
+              <div
+                key={JSON.stringify([s.source, s.medium, s.campaign])}
+                className="flex justify-between gap-2 py-2"
+              >
+                <dt className="min-w-0 break-words">
+                  {[s.source, s.medium, s.campaign].filter(Boolean).join(' · ') ||
+                    'sem origem identificada'}
+                </dt>
+                <dd className="tnum">{s.paid}</dd>
+              </div>
+            ))}
+          </dl>
+        </Panel>
+      )}
 
       <Panel
         title="por loja"

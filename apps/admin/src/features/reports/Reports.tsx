@@ -224,8 +224,28 @@ export default function Reports() {
                   { label: 'Montaram sacola', value: data.funnel.carts },
                   { label: 'Foram pagar', value: data.funnel.checkouts },
                   { label: 'Pediram', value: data.funnel.orders },
+                  { label: 'Pagaram online', value: data.funnel.paid },
                 ]}
               />
+              {!!data.paidSources?.length && (
+                <div className="mt-5 border-t border-border pt-4">
+                  <h3 className="text-sm font-semibold">Origem dos pedidos pagos online</h3>
+                  <dl className="mt-2 space-y-1 text-sm">
+                    {data.paidSources.map((s) => (
+                      <div
+                        key={JSON.stringify([s.source, s.medium, s.campaign])}
+                        className="flex justify-between gap-2"
+                      >
+                        <dt className="min-w-0 break-words">
+                          {[s.source, s.medium, s.campaign].filter(Boolean).join(' · ') ||
+                            'Sem origem identificada'}
+                        </dt>
+                        <dd className="tabular-nums">{num(s.paid)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              )}
             </Card>
             <Card as="section" id="r-produtos" aria-label="mais vendidos" className="p-5">
               <RankBars

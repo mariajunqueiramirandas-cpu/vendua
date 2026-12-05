@@ -61,6 +61,30 @@ let memorySid: string | undefined;
 interface AnalyticsIds {
   visitorId?: string;
   sessionId: string;
+  attribution?: typeof landing;
+}
+
+let landing: { source?: string; medium?: string; campaign?: string; referrer?: string } | undefined;
+
+function landingSource() {
+  if (landing) return landing;
+  landing = {};
+  if (typeof location === 'undefined' || typeof document === 'undefined') return landing;
+  const q = new URLSearchParams(location.search);
+  for (const key of ['source', 'medium', 'campaign'] as const) {
+    const value = q.get(`utm_${key}`)?.trim().toLowerCase();
+    if (value && /^[a-z0-9 ._+-]{1,60}$/.test(value) && !/\d{4,}/.test(value)) landing[key] = value;
+  }
+  if (document.referrer) {
+    const host = new URL(document.referrer).hostname.toLowerCase().replace(/^www\./, '');
+    if (
+      host !== location.hostname.replace(/^www\./, '') &&
+      host.length <= 100 &&
+      /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)
+    )
+      landing.referrer = host;
+  }
+  return landing;
 }
 
 function canPersistIds(): boolean {
@@ -78,6 +102,7 @@ function analyticsIds(): AnalyticsIds {
         sameVisitor && ID.test(ids.sessionId) && now >= ids.lastAt && now - ids.lastAt < IDLE_MS;
       const visitorId = sameVisitor ? ids.visitorId : crypto.randomUUID();
       const sessionId = sameSession ? ids.sessionId : crypto.randomUUID();
+      const attribution = sameSession ? (ids.attribution ?? landingSource()) : landingSource();
       localStorage.setItem(
         IDS_KEY,
         JSON.stringify({
@@ -85,14 +110,21 @@ function analyticsIds(): AnalyticsIds {
           sessionId,
           expiresAt: sameVisitor ? ids.expiresAt : now + VISITOR_MS,
           lastAt: now,
+          attribution,
         }),
       );
-      return { visitorId, sessionId };
+      return { visitorId, sessionId, attribution };
     } catch {
       // Storage may be blocked.
     }
   }
   return { sessionId: tabSessionId() };
+}
+
+export function checkoutAnalytics(): string | null {
+  if (!canPersistIds()) return null;
+  const ids = analyticsIds();
+  return ids.visitorId ? JSON.stringify(ids) : null;
 }
 
 export interface ConsentState {
@@ -172,7 +204,14 @@ class Beacon {
     const ids = analyticsIds();
     if (this.ids?.sessionId !== ids.sessionId) this.flush();
     this.ids = ids;
-    this.queue.push({ name, at: Date.now(), props });
+    this.queue.push({
+      name,
+      at: Date.now(),
+      props:
+        name === 'page_view' && ids.attribution
+          ? { ...props, attribution: ids.attribution }
+          : props,
+    });
     const w = globalThis as { __VENDUA_EVENTS__?: QueuedEvent[] };
     // conformance reads the local tape; bounded so a long session can't grow it forever
     (w.__VENDUA_EVENTS__ ??= []).push({ name, at: Date.now(), props });

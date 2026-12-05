@@ -107,6 +107,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
   const place = async (
     method: string,
     customer = { name: 'Joana Lima', phone: '(22) 98888-7777' },
+    headers: Record<string, string> = {},
   ) => {
     const auth = await shopper();
     const r = await call(
@@ -117,7 +118,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
         delivery: { mode: 'pickup' },
         payment: { method },
       },
-      auth,
+      { ...auth, ...headers },
     );
     return { ...r, auth };
   };
@@ -356,7 +357,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
   let paidPix = { id: '', auth: {} as Record<string, string>, providerId: '' };
 
   test('Pix: checkout → pay → QR → webhook approves → paid, version bumps; replay is a no-op', async () => {
-    const o = await place('pix');
+    const visitor = crypto.randomUUID();
+    const session = crypto.randomUUID();
+    const o = await place('pix', undefined, {
+      'x-vendua-analytics': JSON.stringify({
+        visitorId: visitor,
+        sessionId: session,
+        attribution: { source: 'Instagram', campaign: 'festa', referrer: 'bad.com/path' },
+      }),
+    });
     expect(o.status).toBe(201);
     const order = o.body.order;
     expect(order.payment).toMatchObject({
@@ -418,6 +427,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
     expect(paid.version).toBe(3);
     expect((await hook(providerId)).status).toBe(200);
     expect((await getOrder(order.id, o.auth)).version).toBe(3);
+    const events = await sql`
+      select session_id, visitor_id, props->'attribution' as attribution
+      from analytics_events where tenant_id = ${tenantId}
+        and name = 'order_paid' and props->>'order_id' = ${order.id}
+    `;
+    expect([...events]).toEqual([
+      {
+        session_id: session,
+        visitor_id: visitor,
+        attribution: { source: 'instagram', medium: null, campaign: 'festa', referrer: null },
+      },
+    ]);
     const row = (
       await sql<{ status: string; provider_fee_cents: number; net_cents: number }[]>`
         select status, provider_fee_cents, net_cents from payments where provider_payment_id = ${providerId}
@@ -582,6 +603,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('store payments (db)', () => {
       'NOTHING_TO_REFUND',
     );
     expect(fake.refunds.filter((r) => r.paymentId === done.body.paymentId)).toHaveLength(2);
+    const milestones = await sql`
+      select name, (props->>'value')::int as cents from analytics_events
+      where tenant_id = ${tenantId} and props->>'order_id' = ${id}
+        and name in ('order_paid', 'order_refunded') order by id
+    `;
+    expect([...milestones]).toEqual([
+      { name: 'order_paid', cents: null },
+      { name: 'order_refunded', cents: 500 },
+      { name: 'order_refunded', cents: o.body.order.totalCents - 500 },
+    ]);
     const audits =
       await sql`select 1 from audit_log where tenant_id = ${tenantId} and action = 'order.payment.refund' and entity_id = ${id}`;
     expect(audits.length).toBe(2);

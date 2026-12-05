@@ -18,6 +18,7 @@ import { DEFAULT_BUNDLE } from './fleet/deps.ts';
 import { withTenant, type Sql } from '../platform/db.ts';
 import { HttpError, UUID_RE } from '../platform/http.ts';
 import { storeOrigin } from '../platform/store-origin.ts';
+import { analyticsSource } from './analytics-source.ts';
 import { ipRateKey } from './billing/signup.ts';
 import { optedOutTx } from '../store-whatsapp/messages.ts';
 import { phoneVariants } from '../store-whatsapp/text.ts';
@@ -646,7 +647,12 @@ export const PLATFORM_EVENTS = new Set([
 ]);
 
 /** Lossy by design — invalid events are dropped, never fail the batch. */
-export async function ingestEventsTx(tx: Sql, tenantId: string, body: unknown): Promise<number> {
+export async function ingestEventsTx(
+  tx: Sql,
+  tenantId: string,
+  body: unknown,
+  privateMode = false,
+): Promise<number> {
   const b = body as { visitorId?: unknown; sessionId?: unknown; events?: unknown } | null;
   const sessionId = typeof b?.sessionId === 'string' ? b.sessionId : '';
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(sessionId))
@@ -654,7 +660,9 @@ export async function ingestEventsTx(tx: Sql, tenantId: string, body: unknown): 
   if (!Array.isArray(b?.events) || b.events.length > 50)
     throw new HttpError(400, 'BAD_REQUEST', 'events must be an array of ≤ 50');
   const visitorId =
-    typeof b.visitorId === 'string' && UUID_RE.test(b.visitorId) ? b.visitorId : null;
+    !privateMode && typeof b.visitorId === 'string' && UUID_RE.test(b.visitorId)
+      ? b.visitorId
+      : null;
   const now = Date.now();
   const rows: { name: string; at: Date; props: Record<string, unknown> }[] = [];
   for (const e of b.events as unknown[]) {
@@ -664,7 +672,14 @@ export async function ingestEventsTx(tx: Sql, tenantId: string, body: unknown): 
     if (!ev.name.startsWith('custom.') && !PLATFORM_EVENTS.has(ev.name)) continue;
     const at = typeof ev.at === 'number' && Math.abs(now - ev.at) < 86_400_000 ? ev.at : now;
     const props =
-      ev.props && typeof ev.props === 'object' && !Array.isArray(ev.props) ? ev.props : {};
+      ev.props && typeof ev.props === 'object' && !Array.isArray(ev.props)
+        ? { ...(ev.props as Record<string, unknown>) }
+        : {};
+    if (ev.name === 'page_view') {
+      const source = privateMode ? null : analyticsSource(props.attribution);
+      delete props.attribution;
+      if (source) props.attribution = source;
+    }
     if (JSON.stringify(props).length > 2048) continue;
     rows.push({ name: ev.name, at: new Date(at), props: props as Record<string, unknown> });
   }

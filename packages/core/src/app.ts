@@ -103,6 +103,7 @@ import {
   TERMINAL_STATES,
 } from './modules/orders.ts';
 import { placeOrderTx } from './modules/place-order.ts';
+import { checkoutAnalyticsHeader } from './modules/analytics-source.ts';
 import { readTableToken, tableForToken } from './modules/pdv/qr.ts';
 import { parseSelections } from './modules/combos.ts';
 import {
@@ -719,7 +720,13 @@ export function createApp({
         (trustProxy ? c.req.header('x-forwarded-host') : undefined) ?? c.req.header('host') ?? '';
       return originHost === reqHost ? o : null;
     },
-    allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Vendua-Customer'],
+    allowHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Idempotency-Key',
+      'X-Vendua-Customer',
+      'X-Vendua-Analytics',
+    ],
     credentials: true,
   });
   app.use('*', async (c, next) => {
@@ -1353,6 +1360,13 @@ export function createApp({
           provenPhone: known?.proven ? known.phone : null,
           route,
           table,
+          analytics:
+            c.req.header('sec-gpc') !== '1' && c.req.header('dnt') !== '1'
+              ? checkoutAnalyticsHeader(
+                  c.req.header('x-vendua-analytics'),
+                  new URL(c.req.url).hostname,
+                )
+              : null,
         });
       } catch (err) {
         // the repriced lines must commit with the refusal (a thrown error rolls them back)

@@ -1,10 +1,16 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { signupAttribution, trackCta } from '$lib/analytics';
   import Dua from '$lib/components/Dua.svelte';
   import { plans, signupFor, type Feature, type LivePlan } from './live.svelte';
 
   // Everything here follows the CRM (live.svelte.ts): prices, trial, Duá's conversations, what is
   // open, and what each plan includes, so a feature staff switch on or off shows on the card.
   const { mirim, bandeira, pangolim } = plans;
+  let carry = $state('');
+  onMount(() => {
+    carry = signupAttribution().toString();
+  });
 
   // a perk with a live demo links to it in the hub (`#demo-<id>`, Demos.svelte)
   type Perk = { text: string; demo?: 'vendedor' | 'pedido' | 'cozinha' | 'loja'; see?: string };
@@ -89,7 +95,11 @@
 {#snippet take(p: typeof bandeira, main = false)}
   {@const href = signupFor(p)}
   {#if href}
-    <a class="take" class:main {href}
+    <a
+      class="take"
+      class:main
+      href={carry ? `${href}&${carry}` : href}
+      onclick={() => trackCta('plan')}
       >Criar loja no {p.short}<i class="go" aria-hidden="true"></i></a
     >
   {:else}

@@ -20,7 +20,7 @@ import {
   type StorefrontTokens,
 } from './config.ts';
 import { setStatusRefresher, showError, showInfo } from './errors.ts';
-import { beacon } from './telemetry.ts';
+import { beacon, checkoutAnalytics } from './telemetry.ts';
 import { storeSchemas, type StorefrontBundle } from './composition/registry.ts';
 import { setThemeColor } from './theme-color.ts';
 import { takeTableLink } from './table.ts';
@@ -126,7 +126,7 @@ export function VenduaProvider({
     // baseUrl change: the old client's cache/session belong to the previous
     // backend — drop the session and mint a fresh client
     apiRef.current?.api.clearSession();
-    apiRef.current = { api: createApi(baseUrl), baseUrl };
+    apiRef.current = { api: createApi(baseUrl, checkoutAnalytics), baseUrl };
     // before any page's first read: the order page must ask with the link's credential
     takeTrackingLink(apiRef.current.api);
   }

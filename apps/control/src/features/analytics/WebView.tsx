@@ -39,6 +39,8 @@ const CAMPAIGN_COLS: Column<CampaignRow>[] = [
   { key: 'medium', header: 'meio', cell: (r) => r.medium || '—' },
   { key: 'campaign', header: 'campanha', cell: (r) => r.campaign || '—' },
   { key: 'visitors', header: 'visitantes-dia', align: 'end', cell: (r) => r.visitors },
+  { key: 'signups', header: 'cadastros', align: 'end', cell: (r) => r.signups },
+  { key: 'activated', header: 'primeiro pedido', align: 'end', cell: (r) => r.activated },
 ];
 
 export function WebView({ property, days }: { property: WebProperty; days: AnalyticsDays }) {
@@ -50,7 +52,7 @@ export function WebView({ property, days }: { property: WebProperty; days: Analy
   if (!q.data) return <LoadingRows />;
   const r = q.data;
   const t = r.totals;
-  if (!t.pageviews && !t.prevPageviews)
+  if (!t.pageviews && !t.prevPageviews && !r.actions?.length && !r.campaigns.length)
     return (
       <EmptyState
         icon={BarChart3}
@@ -60,7 +62,7 @@ export function WebView({ property, days }: { property: WebProperty; days: Analy
     );
   const mobile = r.devices.find((d) => d.device === 'mobile')?.visitors ?? 0;
   const a = r.audience;
-  const hasBrowserData = a && t.pageviews > a.unlinkedViews;
+  const hasBrowserData = a && a.uniqueVisitors > 0;
 
   return (
     <div className="flex flex-col gap-3">
@@ -158,14 +160,12 @@ export function WebView({ property, days }: { property: WebProperty; days: Analy
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Panel title="campanhas" aside="utm_source · utm_medium · utm_campaign" flush>
+        <Panel title="campanhas" aside="UTM ou domínio de origem" flush>
           <DataList
             rows={r.campaigns}
             rowKey={(c) => `${c.source}|${c.medium}|${c.campaign}`}
-            columns={CAMPAIGN_COLS}
-            empty={
-              <p className="p-3 text-sm text-muted-foreground">nenhum link com utm no período</p>
-            }
+            columns={property === 'site' ? CAMPAIGN_COLS : CAMPAIGN_COLS.slice(0, 4)}
+            empty={<p className="p-3 text-sm text-muted-foreground">nenhuma origem no período</p>}
             mobileRow={(c) => (
               <div className="flex items-center justify-between gap-2 text-sm">
                 <span className="min-w-0 truncate">
@@ -174,7 +174,14 @@ export function WebView({ property, days }: { property: WebProperty; days: Analy
                     {[c.medium, c.campaign].filter(Boolean).map((v) => ` · ${v}`)}
                   </span>
                 </span>
-                <span className="shrink-0 tnum">{c.visitors}</span>
+                <span className="shrink-0 text-right text-xs tnum">
+                  {c.visitors} visitantes-dia
+                  {property === 'site' && (
+                    <span className="block">
+                      {c.signups} cadastros · {c.activated} 1º pedido
+                    </span>
+                  )}
+                </span>
               </div>
             )}
           />
@@ -195,6 +202,36 @@ export function WebView({ property, days }: { property: WebProperty; days: Analy
           )}
         </Panel>
       </div>
+      {property === 'site' && r.actions?.length > 0 && (
+        <Panel title="ações no site" aside="cliques e formulários recebidos">
+          <ul className="divide-y text-sm">
+            {r.actions.map((a) => (
+              <li
+                key={`${a.event}|${a.action}|${a.path}`}
+                className="flex justify-between gap-2 py-2"
+              >
+                <span className="min-w-0 break-all">
+                  {
+                    (
+                      {
+                        header: 'Criar loja · menu',
+                        pitch: 'Criar loja · apresentação',
+                        closing: 'Criar loja · rodapé',
+                        night: 'Criar loja · seção noturna',
+                        plan: 'Criar loja · planos',
+                        contact: 'Pedir contato',
+                        partner: 'Seja parceiro',
+                      } as Record<string, string>
+                    )[a.action]
+                  }
+                  <span className="ml-2 text-muted-foreground">{a.path}</span>
+                </span>
+                <b className="tnum">{a.count}</b>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
     </div>
   );
 }

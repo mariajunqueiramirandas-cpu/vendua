@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { trackForm } from '$lib/analytics';
 
   // The partners' application (/parceiros/): Core keeps it as 'pendente' for the team to approve
   // in the CRM (ADR 0043), first-party through the site's nginx. One per WhatsApp: a repeat
@@ -41,8 +42,10 @@
           website,
         }),
       });
-      if (r.status === 202) phase = 'sent';
-      else {
+      if (r.status === 202) {
+        phase = 'sent';
+        trackForm('partner');
+      } else {
         phase = 'error';
         error =
           r.status === 429

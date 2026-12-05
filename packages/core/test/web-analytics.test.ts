@@ -325,6 +325,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('web analytics (db)', () => {
     expect(s.totals.avgTicketCents).toBeGreaterThan(0);
   });
 
+  test('marketing actions aggregate separately from page views', async () => {
+    const path = `/t-${run}/actions`;
+    const action = (event: string, name: string) => ({
+      p: 'site_action',
+      id: crypto.randomUUID(),
+      path,
+      event,
+      action: name,
+    });
+    expect((await collect(action('cta_click', 'header'))).status).toBe(202);
+    expect((await collect(action('form_submit', 'contact'))).status).toBe(202);
+    expect((await collect(action('form_submit', 'not-allowed'))).status).toBe(400);
+    expect(
+      await (await collect(action('cta_click', 'closing'), { 'sec-gpc': '1' })).json(),
+    ).toEqual({ accepted: false });
+    const res = await app.request('/control/v1/analytics/web?property=site&days=7', {
+      headers: { 'x-vendua-control': 'ctl' },
+    });
+    const report = (await res.json()) as WebReport;
+    expect(report.pages.some((row) => row.path === path)).toBe(false);
+    expect(report.actions.filter((row) => row.path === path)).toEqual([
+      { event: 'cta_click', action: 'header', path, count: 1 },
+      { event: 'form_submit', action: 'contact', path, count: 1 },
+    ]);
+  });
+
   test('persistent site IDs count browsers across sessions; invalid IDs use the daily estimate', async () => {
     const visitorId = crypto.randomUUID();
     const path = `/t-${run}/returning`;

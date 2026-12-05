@@ -455,7 +455,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('self-serve signup (db)', () => 
   test('pix signup: store paused behind the hold → pay → open, period set', async () => {
     const phone = mkPhone();
     pixToken = (await verified(phone)).signupToken;
-    const r = await signup(pixToken, pixSlug.toUpperCase());
+    const r = await signup(pixToken, pixSlug.toUpperCase(), {
+      attribution: {
+        source: 'News',
+        medium: 'email',
+        campaign: 'novidades',
+        referrer: 'https://private.test/path',
+      },
+    });
     expect(r.status).toBe(201);
     expect(r.body.signedIn).toBe(true);
     expect(r.body.store).toMatchObject({ slug: pixSlug, name: 'Doces da Praia', role: 'owner' });
@@ -471,6 +478,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('self-serve signup (db)', () => 
     expect(welcome[0]!.text).toContain(`https://${pixSlug}.vendua.test`);
     expect(welcome[0]!.text).toContain('primeiro pagamento');
     pixStore = r.body.store.id;
+    const [entry] =
+      await sql`select signup_attribution from provisionings where tenant_id = ${pixStore}`;
+    expect(entry?.signup_attribution).toEqual({
+      source: 'news',
+      medium: 'email',
+      campaign: 'novidades',
+      referrer: null,
+    });
     pixCookie = r.cookie;
     expect(pixCookie).toContain('vendua_admin=');
 

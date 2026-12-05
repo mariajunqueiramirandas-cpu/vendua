@@ -30,7 +30,7 @@
             Comece pelo {bandeira.name}: {bandeira.trial}, sem cartão.
           {/if}
         </p>
-        <Start plano={bandeira.id} label="Criar loja no {bandeira.short}" />
+        <Start plano={bandeira.id} placement="plan" label="Criar loja no {bandeira.short}" />
       </div>
     {/if}
   </div>

@@ -143,7 +143,7 @@
   <div class="close">
     <p class="moment t-display">A próxima loja no ar pode ser a sua.</p>
     <div class="cta">
-      <Start tone="after" />
+      <Start tone="after" placement="night" />
       <p class="plans tnum">
         {bandeira.short} por {bandeira.price}/mês{bandeira.trial ? `, com ${bandeira.trial}` : ''}.
         Também tem o {mirim.short}, por {mirim.price}/mês{#if pangolim.available}, e o {pangolim.short},

@@ -10,11 +10,12 @@ import {
   type Membership,
 } from '../../admin/auth.ts';
 import { text, type AdminApp, type AdminDeps, type Merchant } from '../../admin/context.ts';
-import { beginTracked, withTenant, type Sql } from '../../platform/db.ts';
+import { beginTracked, inControlScope, withTenant, type Sql } from '../../platform/db.ts';
 import { HttpError, bodyJson, clientIp, windowCounter } from '../../platform/http.ts';
 import { log } from '../../platform/log.ts';
 import { platformHost, storeOrigin } from '../../platform/store-origin.ts';
 import { phoneVariants } from '../../store-whatsapp/text.ts';
+import { analyticsSource } from '../analytics-source.ts';
 import { recordStaffEventTx } from '../staff-events.ts';
 import {
   couponCodeOr422,
@@ -203,6 +204,10 @@ export function mountSignup(admin: AdminApp, d: Omit<AdminDeps, 'admin'>) {
   // numbers, the provider idempotency keys).
   admin.post('/signup', createLimit, async (c) => {
     const body = await bodyJson(c);
+    const attribution =
+      c.req.header('sec-gpc') !== '1' && c.req.header('dnt') !== '1'
+        ? analyticsSource(body.attribution)
+        : null;
     const phone = readSignupToken(d.sessionSecret, body.signupToken);
     if (!phone) throw new HttpError(401, 'SIGNUP_EXPIRED', 'confirm your phone again');
     // an access code skips Mercado Pago: the store waits on its first invoice like any other,
@@ -325,6 +330,14 @@ export function mountSignup(admin: AdminApp, d: Omit<AdminDeps, 'admin'>) {
           )[0]!.id;
           // as the new store: its own transaction may record an event about itself
           await tx`select set_config('vendua.tenant_id', ${tenantId}, true)`;
+          if (attribution)
+            await inControlScope(
+              tx,
+              () => tx`
+                update provisionings set signup_attribution = ${tx.json(attribution)}
+                where tenant_id = ${tenantId} and source = 'signup'
+              `,
+            );
           // the onboarding wizard opens on what signup already asked
           await tx`
             update store_settings set segment = ${segment}, onboarding = '{"from":"signup"}'::jsonb

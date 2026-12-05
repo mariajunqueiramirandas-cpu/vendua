@@ -74,7 +74,7 @@
       </ul>
     </nav>
     <ThemeToggle />
-    <Start size="sm" short tone={after ? 'after' : 'day'} />
+    <Start size="sm" short placement="header" tone={after ? 'after' : 'day'} />
     <details class="menu" bind:this={menu}>
       <summary aria-label="Seções da página"><span class="lines" aria-hidden="true"></span></summary
       >
