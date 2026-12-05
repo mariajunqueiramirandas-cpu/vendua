@@ -83,7 +83,7 @@ import { ScheduleEditor } from './ScheduleEditor.tsx';
 import { useHeld } from './held.ts';
 import { useStoreQuery } from '../store/StatusPill.tsx';
 import { mediaUrl } from '../../lib/media.ts';
-import { FEATURED_TAG, hasProductTag, NEW_TAG, withProductTag } from '../../lib/merchandising.ts';
+import { FEATURED_TAG, hasProductTag, NEW_TAG } from '../../lib/merchandising.ts';
 
 export default function ProductPage() {
   const { id = '' } = useParams();
@@ -212,13 +212,10 @@ function Editor({
     onError: (e) => toast.error(messageOf(e)),
   });
   const [pricing, setPricing] = useState(false);
-  const merchTags = useRef(p.tags);
-  useEffect(() => {
-    merchTags.current = p.tags;
-  }, [p.tags]);
   const markProduct = (tag: string, on: boolean) => {
-    merchTags.current = withProductTag(merchTags.current, tag, on);
-    void patch({ tags: merchTags.current });
+    void patch({ merchTag: { tag, on } }).then(() =>
+      qc.invalidateQueries({ queryKey: qk.product(p.id) }),
+    );
   };
   const a = availability(p);
   const tracked = p.stockQuantity !== null;
