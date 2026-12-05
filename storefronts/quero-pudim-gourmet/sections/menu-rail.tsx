@@ -45,9 +45,11 @@ const inRailSource = (p: CatalogProduct, source: RailSource) => {
   return true;
 };
 
+const isFeatured = (p: CatalogProduct) =>
+  (p.tags ?? []).some((t) => t.toLowerCase() === 'destaque');
+
 const featuredFirst = (a: CatalogProduct, b: CatalogProduct) =>
-  Number(!(a.tags ?? []).some((t) => t.toLowerCase() === 'destaque')) -
-  Number(!(b.tags ?? []).some((t) => t.toLowerCase() === 'destaque'));
+  Number(!isFeatured(a)) - Number(!isFeatured(b));
 
 export default function MenuRail({ settings: s }: SectionProps<typeof schema>) {
   const { categories } = useCatalog();
@@ -75,7 +77,14 @@ export default function MenuRail({ settings: s }: SectionProps<typeof schema>) {
     for (let i = 0; pool.some((c) => c.products[i]); i++)
       for (const c of pool)
         if (c.products[i]) rounds.push({ product: c.products[i]!, category: c.name });
-    return rounds.slice(0, s.limit);
+    const ordered =
+      s.source === 'auto'
+        ? [
+            ...rounds.filter((x) => isFeatured(x.product)),
+            ...rounds.filter((x) => !isFeatured(x.product)),
+          ]
+        : rounds;
+    return ordered.slice(0, s.limit);
   }, [categories, s.category, s.source, s.limit, params.slug]);
 
   if (picks.length === 0) return null;
