@@ -731,7 +731,7 @@ export function mountCatalog(d: AdminDeps) {
         await tx`update products set ${tx(set as never)} where tenant_id = ${t.id} and id = ${id}`;
       if (merch) {
         const tags = before.tags.map((t) => t.toLowerCase());
-        if (merch.on && !tags.includes(merch.tag) && new Set(tags).size >= 12)
+        if (merch.on && !tags.includes(merch.tag) && before.tags.length >= 12)
           throw new HttpError(422, 'BAD_REQUEST', 'tags: at most 12', { field: 'merchTag' });
         if (merch.on)
           await tx`
