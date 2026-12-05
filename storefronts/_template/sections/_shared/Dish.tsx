@@ -54,6 +54,13 @@ function useDish(p: CatalogProduct) {
 
 type DishState = ReturnType<typeof useDish>;
 
+const merchTag = (p: CatalogProduct) => {
+  const tags = (p.tags ?? []).map((t) => t.toLowerCase());
+  if (tags.includes('novidade')) return 'novo';
+  if (tags.includes('destaque')) return 'destaque';
+  return null;
+};
+
 function Media({
   p,
   category,
@@ -90,16 +97,20 @@ function Media({
 
 // the Kernel picks the one badge; the words are the menu's
 function Tags({
+  p,
   card,
   shown,
   diets,
   labels,
 }: {
+  p: CatalogProduct;
   card: CardState;
   shown: PriceDisplay;
   diets: string[];
   labels: DishLabels;
 }) {
+  const merch = merchTag(p);
+  const promo = shown.promoLabel ?? (shown.form === 'promo' ? 'promoção' : null);
   let primary = null;
   switch (card.badge) {
     case 'sold-out':
@@ -122,9 +133,10 @@ function Tags({
   }
   return (
     <>
-      {shown.promoLabel ? (
+      {merch ? <span className="dish-tag">{merch}</span> : null}
+      {promo ? (
         <span className="dish-tag" data-tone="spark">
-          {shown.promoLabel}
+          {promo}
         </span>
       ) : null}
       {primary}
@@ -207,7 +219,10 @@ function useLinkLabel(
 ) {
   const { store } = useStore();
   const parts = [p.name, priceWords(shown, store?.currency)];
+  const merch = merchTag(p);
+  if (merch) parts.push(merch);
   if (shown.promoLabel) parts.push(shown.promoLabel);
+  else if (shown.form === 'promo') parts.push('promoção');
   if (d.card.soldOut) parts.push(labels.soldOut);
   else if (d.card.allInBag) parts.push(labels.allInBag);
   else if (d.card.badge === 'low-stock')
@@ -234,7 +249,7 @@ export function DishRow({ product: p, category, labels }: DishProps) {
             {p.description ? <span className="dish-desc">{p.description}</span> : null}
             <span className="dish-foot">
               <DishPrice shown={shown} />
-              <Tags card={d.card} shown={shown} diets={diets} labels={labels} />
+              <Tags p={p} card={d.card} shown={shown} diets={diets} labels={labels} />
             </span>
           </span>
           <Media
@@ -271,7 +286,7 @@ export function DishCard({ product: p, category, labels }: DishProps) {
           <span className="dish-name">{p.name}</span>
           <span className="dish-foot">
             <DishPrice shown={shown} />
-            <Tags card={d.card} shown={shown} diets={diets} labels={labels} />
+            <Tags p={p} card={d.card} shown={shown} diets={diets} labels={labels} />
           </span>
         </a>
       </ProductLink>

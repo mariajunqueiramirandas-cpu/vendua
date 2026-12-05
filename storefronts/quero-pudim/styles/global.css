@@ -997,15 +997,17 @@ img {
   position: absolute;
   left: 12px;
   bottom: 12px;
-  max-width: calc(100% - 24px);
-  padding: 5px 11px;
+  padding: 4px 9px;
+  border: 1px solid rgb(58 30 12 / 0.08);
   border-radius: 999px;
-  background: var(--brand-600);
-  color: var(--cream);
-  box-shadow: 0 5px 14px -8px rgb(58 30 12 / 0.55);
-  font-size: 0.75rem;
-  font-weight: 700;
-  line-height: 1.1;
+  background: rgb(255 255 255 / 0.9);
+  color: var(--caramel-800);
+  box-shadow: 0 4px 10px -6px rgb(58 30 12 / 0.35);
+  font-size: 0.6875rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-transform: uppercase;
 }
 .pcard-body {
   display: flex;
@@ -1110,51 +1112,6 @@ img {
 }
 .pcard-add[data-added] {
   background: var(--v-color-success, var(--success));
-}
-
-/* the first choice in a showcase is the counter's signboard: wider, horizontal,
- * with its reason pinned to the photo */
-.showcase .card-grid:not(.card-grid--feature) > .pcard:first-child {
-  grid-column: 1 / -1;
-  padding: 10px;
-  border: 1px solid rgb(58 30 12 / 0.08);
-  border-radius: calc(var(--r-lg) + 8px);
-  background: var(--blush);
-  box-shadow:
-    0 2px 0 rgb(58 30 12 / 0.05),
-    0 24px 38px -26px rgb(58 30 12 / 0.46);
-}
-.showcase .card-grid:not(.card-grid--feature) > .pcard:first-child .pcard-link {
-  display: grid;
-  grid-template-columns: minmax(122px, 0.86fr) minmax(0, 1fr);
-  align-items: center;
-  column-gap: 14px;
-}
-.showcase .card-grid:not(.card-grid--feature) > .pcard:first-child .pcard-body {
-  padding: 4px 46px 4px 0;
-}
-.showcase .card-grid:not(.card-grid--feature) > .pcard:first-child .pcard-name {
-  font-size: clamp(1.45rem, 5vw, 2rem);
-}
-.showcase .card-grid:not(.card-grid--feature) > .pcard:first-child .pcard-desc {
-  -webkit-line-clamp: 3;
-  font-size: 0.9375rem;
-}
-.showcase .card-grid:not(.card-grid--feature) > .pcard:first-child .pcard-price {
-  font-size: 1.1875rem;
-}
-.showcase .card-grid:not(.card-grid--feature) > .pcard:first-child .pcard-add {
-  right: 10px;
-  bottom: 10px;
-}
-@media (min-width: 720px) {
-  .showcase .card-grid:not(.card-grid--feature) > .pcard:first-child {
-    grid-column: span 2;
-    padding: 14px;
-  }
-  .showcase .card-grid:not(.card-grid--feature) > .pcard:first-child .pcard-link {
-    column-gap: 18px;
-  }
 }
 .pcard-diets {
   display: flex;

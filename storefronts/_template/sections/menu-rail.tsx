@@ -131,14 +131,6 @@ export default function MenuRail({ settings: s }: SectionProps<typeof schema>) {
   const title =
     s.title ??
     (s.source === 'new' ? 'Novidades' : s.source === 'promo' ? 'Promoções' : 'Destaques');
-  const note =
-    s.source === 'new'
-      ? 'acabou de chegar'
-      : s.source === 'promo'
-        ? 'preço bom agora'
-        : s.source === 'featured'
-          ? 'escolha da casa'
-          : 'a vitrine de hoje';
 
   const labels: DishLabels = {
     add: s.addLabel,
@@ -150,47 +142,42 @@ export default function MenuRail({ settings: s }: SectionProps<typeof schema>) {
   };
 
   return (
-    <section className="rail" data-source={s.source} aria-labelledby={titleId}>
-      <div className="rail-frame">
-        <div className="rail-head">
-          <div>
-            <p className="rail-note">{note}</p>
-            <h2 id={titleId} className="rail-title">
-              {title}
-            </h2>
+    <section className="rail" aria-labelledby={titleId}>
+      <div className="rail-head">
+        <h2 id={titleId} className="rail-title">
+          {title}
+        </h2>
+        {ends.start && ends.end ? null : (
+          <div className="rail-nav">
+            <button
+              type="button"
+              aria-label={s.prevLabel}
+              disabled={ends.start}
+              onClick={() => page(-1)}
+            >
+              <ChevronLeft size={20} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={s.nextLabel}
+              disabled={ends.end}
+              onClick={() => page(1)}
+            >
+              <ChevronRight size={20} aria-hidden="true" />
+            </button>
           </div>
-          {ends.start && ends.end ? null : (
-            <div className="rail-nav">
-              <button
-                type="button"
-                aria-label={s.prevLabel}
-                disabled={ends.start}
-                onClick={() => page(-1)}
-              >
-                <ChevronLeft size={20} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label={s.nextLabel}
-                disabled={ends.end}
-                onClick={() => page(1)}
-              >
-                <ChevronRight size={20} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-        </div>
-        <ol
-          className="rail-list"
-          ref={list}
-          data-start={ends.start || undefined}
-          data-end={ends.end || undefined}
-        >
-          {picks.map(({ product, category: c }) => (
-            <DishCard key={product.id} product={product} category={c} labels={labels} />
-          ))}
-        </ol>
+        )}
       </div>
+      <ol
+        className="rail-list"
+        ref={list}
+        data-start={ends.start || undefined}
+        data-end={ends.end || undefined}
+      >
+        {picks.map(({ product, category: c }) => (
+          <DishCard key={product.id} product={product} category={c} labels={labels} />
+        ))}
+      </ol>
     </section>
   );
 }
