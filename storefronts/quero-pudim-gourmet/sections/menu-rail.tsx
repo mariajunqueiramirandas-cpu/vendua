@@ -61,21 +61,21 @@ export default function MenuRail({ settings: s }: SectionProps<typeof schema>) {
       .filter((c) => !s.category || c.slug === s.category)
       .map((c) => ({
         name: c.name,
-        products: c.products.filter(
-          (p) => p.status === 'active' && p.slug !== params.slug && inRailSource(p, s.source),
-        ),
+        products: c.products
+          .filter(
+            (p) => p.status === 'active' && p.slug !== params.slug && inRailSource(p, s.source),
+          )
+          .sort(
+            (a, b) =>
+              (s.source === 'auto' ? featuredFirst(a, b) : 0) ||
+              Number(!a.imageUrl) - Number(!b.imageUrl),
+          ),
       }));
     const rounds: { product: (typeof pool)[number]['products'][number]; category: string }[] = [];
     for (let i = 0; pool.some((c) => c.products[i]); i++)
       for (const c of pool)
         if (c.products[i]) rounds.push({ product: c.products[i]!, category: c.name });
-    return rounds
-      .sort(
-        (a, b) =>
-          (s.source === 'auto' ? featuredFirst(a.product, b.product) : 0) ||
-          Number(!a.product.imageUrl) - Number(!b.product.imageUrl),
-      )
-      .slice(0, s.limit);
+    return rounds.slice(0, s.limit);
   }, [categories, s.category, s.source, s.limit, params.slug]);
 
   if (picks.length === 0) return null;
