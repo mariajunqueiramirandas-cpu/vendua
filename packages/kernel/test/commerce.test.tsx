@@ -714,7 +714,7 @@ describe('stock already in the cart — kits, modifier lines, catalog', () => {
     expect($('.v-card [data-part="badge"]')?.textContent).toBe('Últimas 2');
   });
 
-  test('quick add on an idle catalog starts a measured session without navigating', async () => {
+  test('quick add on an idle catalog rotates the session without sending a page view', async () => {
     const key = 'vendua.storefront.analytics';
     localStorage.removeItem(key);
     const product = { ...PRODUCT, stockQuantity: 3, needsChoices: false };
@@ -729,7 +729,7 @@ describe('stock already in the cart — kits, modifier lines, catalog', () => {
       c.calls.filter((call) => call.path === '/storefront/v1/events').at(-1)?.body as {
         visitorId: string;
         sessionId: string;
-        events: { name: string; props: Record<string, unknown> }[];
+        events: { name: string }[];
       };
     try {
       m = await mount({ path: '/', session: 'tok' });
@@ -750,11 +750,9 @@ describe('stock already in the cart — kits, modifier lines, catalog', () => {
       const resumed = lastBeacon();
       expect(resumed.visitorId).toBe(initial.visitorId);
       expect(resumed.sessionId).not.toBe(initial.sessionId);
-      expect(resumed.events.slice(0, 2).map((event) => event.name)).toEqual([
-        'page_view',
-        'add_to_cart',
-      ]);
-      expect(resumed.events[0]?.props.path).toBe('/');
+      const events = resumed.events.map((event) => event.name);
+      expect(events).toContain('add_to_cart');
+      expect(events).not.toContain('page_view');
     } finally {
       localStorage.removeItem(key);
     }

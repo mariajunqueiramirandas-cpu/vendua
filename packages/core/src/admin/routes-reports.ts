@@ -1,11 +1,15 @@
 import type { Context } from 'hono';
+import {
+  emptyBrowserCounts,
+  storefrontAudience,
+  storefrontSessionCount,
+} from '../modules/analytics-audience.ts';
 import { withTenant, type Sql } from '../platform/db.ts';
 import { HttpError } from '../platform/http.ts';
 import { addDays, localDateOf, type LocalDate } from '../platform/tz.ts';
 import { isDate, need, type AdminDeps } from './context.ts';
 import { handlers } from './handlers.ts';
 import { storeTz } from './routes-orders.ts';
-import { emptyBrowserCounts, storefrontAudience } from '../modules/analytics-audience.ts';
 
 // Relatórios read orders directly, by the corrected PDV sale date when present. At pilot
 // volume (hundreds of orders/month) a year-range query is milliseconds; the rollup
@@ -258,7 +262,7 @@ export function mountReports(d: AdminDeps) {
           }[]
         >`
           select
-            count(distinct session_id) filter (where name = 'page_view')::int as visits,
+            ${storefrontSessionCount(tx)} as visits,
             count(*) filter (where name = 'page_view')::int as pageviews,
             count(distinct session_id) filter (where name = 'product_view')::int as "productViews",
             count(distinct session_id) filter (where name = 'add_to_cart')::int as carts,

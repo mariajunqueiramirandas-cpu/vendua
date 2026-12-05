@@ -1,5 +1,11 @@
 import type { Sql } from '../platform/db.ts';
 
+export function storefrontSessionCount(tx: Sql) {
+  // These Core events carry a cart ID in session_id, not a browsing session.
+  return tx`count(distinct (tenant_id, session_id))
+    filter (where name not in ('order_placed', 'delivery_quoted'))::int`;
+}
+
 export interface BrowserCounts {
   uniqueVisitors: number;
   returningVisitors: number;

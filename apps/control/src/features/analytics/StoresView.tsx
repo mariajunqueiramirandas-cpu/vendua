@@ -116,7 +116,7 @@ export function StoresView({ days }: { days: AnalyticsDays }) {
         <Panel title="funil" aside="sessões que chegaram a cada passo">
           <FunnelBars
             steps={[
-              { label: 'visitaram', value: t.sessions },
+              { label: 'sessões na loja', value: t.sessions },
               { label: 'puseram no carrinho', value: t.carts },
               { label: 'abriram o checkout', value: t.checkouts },
               { label: 'pediram', value: t.ordered },

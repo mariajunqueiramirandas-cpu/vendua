@@ -368,7 +368,7 @@ function best(d: R) {
 }
 
 function funnelSummary(d: R) {
-  if (!d.funnel.visits) return 'Ainda sem visitas medidas nesse período.';
+  if (!d.funnel.visits) return 'Ainda sem sessões medidas nesse período.';
   const rate = ((d.funnel.orders / d.funnel.visits) * 100).toFixed(1).replace('.', ',');
   return `${rate} pedidos a cada 100 sessões medidas.`;
 }

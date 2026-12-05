@@ -9,6 +9,7 @@ import { controlTx } from './control.ts';
 import {
   emptyBrowserCounts,
   storefrontAudience,
+  storefrontSessionCount,
   type BrowserCounts,
 } from './analytics-audience.ts';
 
@@ -292,7 +293,7 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
         and ${at} < (${today}::date + 1)::timestamp at time zone ${TZ}`;
     // `order_placed` is Core's and keyed by cart, so it counts as a step, never as a session
     const funnel = tx`
-      count(distinct e.session_id) filter (where e.name = 'page_view')::int as sessions,
+      ${storefrontSessionCount(tx)} as sessions,
       count(*) filter (where e.name = 'page_view')::int as pageviews,
       count(distinct e.session_id) filter (where e.name = 'add_to_cart')::int as carts,
       count(distinct e.session_id) filter (where e.name = 'checkout_start')::int as checkouts,
@@ -316,7 +317,7 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
       `,
       tx<{ day: string; sessions: number }[]>`
         select d::date::text as day,
-          count(distinct e.session_id) filter (where e.name = 'page_view')::int as sessions
+          ${storefrontSessionCount(tx)} as sessions
         from generate_series(${from}, ${today}::date, interval '1 day') d
         left join analytics_events e
           on e.at >= d::timestamp at time zone ${TZ}

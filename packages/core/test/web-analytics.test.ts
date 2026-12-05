@@ -245,6 +245,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('web analytics (db)', () => {
     expect(w.pages.find((p) => p.path === `/t-${run}/`)?.pageviews).toBe(1);
     expect(w.referrers.map((r) => r.referrer)).toContain('google.com');
 
+    const before = (await (
+      await app.request('/control/v1/analytics/storefronts?days=7', { headers: staff })
+    ).json()) as { series: { sessions: number }[]; totals: { sessions: number } };
     const browser = crypto.randomUUID();
     await sql.begin(async (tx) => {
       await tx`select set_config('vendua.tenant_id', ${tenantId}, true)`;
@@ -254,7 +257,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('web analytics (db)', () => {
           (${tenantId}, 'page_view', now(), 's2aaaaaaaa', '{}'),
           (${tenantId}, 'page_view', now() + interval '2 days', 's3future00', '{}'),
           (${tenantId}, 'add_to_cart', now(), 's1aaaaaaaa', '{}'),
+          (${tenantId}, 'add_to_cart', now(), 's4resumed00', '{}'),
           (${tenantId}, 'checkout_start', now(), 's1aaaaaaaa', '{}'),
+          (${tenantId}, 'delivery_quoted', now(), 'cartbbbbbb', '{}'),
           (${tenantId}, 'order_placed', now(), 'cartaaaaaa', ${tx.json({ value: 4590 })})
       `;
       await tx`
@@ -283,7 +288,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('web analytics (db)', () => {
     const sf = await app.request('/control/v1/analytics/storefronts?days=7', { headers: staff });
     expect(sf.status).toBe(200);
     const s = (await sf.json()) as {
-      series: unknown[];
+      series: { sessions: number }[];
       stores: {
         slug: string;
         sessions: number;
@@ -294,16 +299,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('web analytics (db)', () => {
         orders: number;
         revenueCents: number;
       }[];
-      totals: { avgTicketCents: number | null };
+      totals: { sessions: number; avgTicketCents: number | null };
     };
     expect(s.series).toHaveLength(7);
+    expect(s.series.at(-1)!.sessions - before.series.at(-1)!.sessions).toBe(3);
+    expect(s.totals.sessions - before.totals.sessions).toBe(3);
     expect(s.stores.find((r) => r.slug === slug)).toMatchObject({
-      sessions: 2,
+      sessions: 3,
       pageviews: 2,
       uniqueVisitors: 1,
       returningVisitors: 1,
       unlinkedViews: 1,
-      carts: 1,
+      carts: 2,
       checkouts: 1,
       ordered: 1,
       orders: 1,

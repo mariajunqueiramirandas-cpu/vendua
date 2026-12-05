@@ -153,7 +153,6 @@ export function currentConsent(): ConsentState | null {
 class Beacon {
   private queue: QueuedEvent[] = [];
   private ids: AnalyticsIds | undefined;
-  private pagePath: string | undefined;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private baseUrl = '';
   private wired = false;
@@ -171,26 +170,15 @@ class Beacon {
 
   push(name: string, props: Record<string, unknown>) {
     const ids = analyticsIds();
-    const rotated = this.ids && this.ids.sessionId !== ids.sessionId;
-    if (rotated) this.flush();
+    if (this.ids?.sessionId !== ids.sessionId) this.flush();
     this.ids = ids;
-    const at = Date.now();
-    if (name === 'page_view') {
-      this.pagePath = typeof props.path === 'string' ? props.path : undefined;
-    } else if (rotated && ids.visitorId && this.pagePath !== undefined) {
-      this.enqueue({ name: 'page_view', at, props: { path: this.pagePath } });
-    }
-    this.enqueue({ name, at, props });
-    if (this.queue.length >= MAX_BATCH) this.flush();
-    else this.timer ??= setTimeout(() => this.flush(), FLUSH_MS);
-  }
-
-  private enqueue(event: QueuedEvent) {
-    this.queue.push(event);
+    this.queue.push({ name, at: Date.now(), props });
     const w = globalThis as { __VENDUA_EVENTS__?: QueuedEvent[] };
     // conformance reads the local tape; bounded so a long session can't grow it forever
-    (w.__VENDUA_EVENTS__ ??= []).push(event);
+    (w.__VENDUA_EVENTS__ ??= []).push({ name, at: Date.now(), props });
     if (w.__VENDUA_EVENTS__.length > 200) w.__VENDUA_EVENTS__.splice(0, 100);
+    if (this.queue.length >= MAX_BATCH) this.flush();
+    else this.timer ??= setTimeout(() => this.flush(), FLUSH_MS);
   }
 
   flush(unloading = false) {
