@@ -892,7 +892,9 @@ export async function updateLeadTx(
     const { cancelAgentWakeupsTx } = await import('../crm/agenda.ts');
     await cancelAgentWakeupsTx(tx, id);
   }
-  const archiving = !cur.archived_at && Boolean(set.archived_at);
+  // Agent/system archiving immediately clears pending agent wakeups and drafts; staff manual
+  // archiving leaves them for the periodic hygiene sweep so a quick Undo in the UI doesn't lose them.
+  const archiving = !cur.archived_at && Boolean(set.archived_at) && actor !== 'staff';
   if (archiving) {
     const { cancelAgentWakeupsTx } = await import('../crm/agenda.ts');
     await cancelAgentWakeupsTx(tx, id);
