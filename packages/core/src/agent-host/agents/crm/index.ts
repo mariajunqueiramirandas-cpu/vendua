@@ -27,6 +27,7 @@ import {
 } from './shared.ts';
 import {
   addNoteTool,
+  archiveLeadTool,
   createTaskTool,
   getLeadTool,
   planTool,
@@ -65,6 +66,7 @@ const LEAD_TOOLS = [
   'get_lead',
   'get_sales_offer',
   'update_lead',
+  'archive_lead',
   'set_state',
   'set_fact',
   'add_note',
@@ -139,7 +141,7 @@ export const mustAct: OutputGuard = {
     return block(
       'no_action',
       t.trigger === 'timer.followup'
-        ? 'Registre o resultado do retorno. Se houver uma ajuda concreta, responda. Se a sequência deve acabar, registre o motivo em add_note.'
+        ? 'Registre o resultado do retorno. Se houver uma ajuda concreta, responda. Se a sequência deve acabar (lead sem resposta ou fora do público), arquive com archive_lead ou registre o motivo em add_note.'
         : t.kind === 'reply'
           ? 'A pessoa ou a equipe precisa de um próximo passo concreto. Responda ao pedido com a ferramenta adequada ou registre a tarefa com a decisão pendente. Se a mensagem dela só encerra a conversa (agradecimento, despedida, emoji) e não sobrou nada em aberto, use end_conversation.'
           : 'A pessoa ou a equipe precisa de um próximo passo concreto. Responda ao pedido com a ferramenta adequada ou registre a tarefa com a decisão pendente.',
@@ -249,6 +251,7 @@ export const crmAgent = defineAgent<Sql>({
   tools: [
     getLeadTool,
     updateLeadTool,
+    archiveLeadTool,
     setStateTool,
     setFactTool,
     addNoteTool,

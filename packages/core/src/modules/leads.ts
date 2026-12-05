@@ -892,11 +892,38 @@ export async function updateLeadTx(
     const { cancelAgentWakeupsTx } = await import('../crm/agenda.ts');
     await cancelAgentWakeupsTx(tx, id);
   }
+  const archiving = !cur.archived_at && Boolean(set.archived_at);
+  if (archiving) {
+    const { cancelAgentWakeupsTx } = await import('../crm/agenda.ts');
+    await cancelAgentWakeupsTx(tx, id);
+  }
   const rows = Object.keys(set).length
     ? await tx<LeadRow[]>`
         update leads set ${tx(set)}, updated_at = now() where id = ${id} returning *
       `
     : await tx<LeadRow[]>`update leads set updated_at = now() where id = ${id} returning *`;
+  if (archiving) {
+    // drop pending agent drafts/queued sends so an archived lead leaves nothing hanging in queues
+    const dropped = await tx<{ id: string; prev_status: string }[]>`
+      with picked as (
+        select m.id, m.status from lead_messages m join lead_threads t on t.id = m.thread_id
+        where t.lead_id = ${id} and m.direction = 'out' and m.author = 'agent'
+          and m.status in ('draft', 'queued') and not m.is_farewell
+        for update of m skip locked
+      )
+      update lead_messages m set status = 'rejected', error = 'lead arquivado', updated_at = now()
+      from picked p where m.id = p.id
+      returning m.id, p.status as prev_status`;
+    for (const d of dropped) {
+      if (d.prev_status === 'draft') {
+        await recordStaffEventTx(tx, 'draft.resolved', {
+          messageId: d.id,
+          outcome: 'superseded',
+          by: null,
+        });
+      }
+    }
+  }
   if (typeof set.instagram === 'string' && rows[0]!.instagram) {
     const { queueIgFollowTx } = await import('../crm/ig-follows.ts');
     await queueIgFollowTx(tx, id, rows[0]!.instagram);
