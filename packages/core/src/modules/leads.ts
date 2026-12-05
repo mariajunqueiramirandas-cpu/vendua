@@ -931,10 +931,7 @@ export async function updateLeadTx(
     await queueIgFollowTx(tx, id, rows[0]!.instagram);
   }
   const updatedChannels: string[] = [];
-  if (
-    (typeof set.whatsapp === 'string' && set.whatsapp.trim() && set.whatsapp !== cur.whatsapp) ||
-    (typeof set.phone === 'string' && set.phone.trim() && set.phone !== cur.phone)
-  )
+  if (typeof set.whatsapp === 'string' && set.whatsapp.trim() && set.whatsapp !== cur.whatsapp)
     updatedChannels.push('whatsapp');
   if (typeof set.instagram === 'string' && set.instagram.trim() && set.instagram !== cur.instagram)
     updatedChannels.push('instagram');

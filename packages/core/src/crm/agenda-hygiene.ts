@@ -271,7 +271,7 @@ async function applyRules(sql: Sql, touched: Set<string>, agentEnabled: boolean)
       for (const fl of failedLeads) {
         if (await leadEverReachedTx(tx, fl.id)) continue;
         const tried = new Set(fl.failed_channels ?? []);
-        const hasWhatsapp = Boolean(fl.whatsapp?.trim() || fl.phone?.trim() || fl.wa_thread);
+        const hasWhatsapp = Boolean(fl.whatsapp?.trim() || fl.wa_thread);
         const hasInstagram = Boolean(fl.instagram?.trim() || fl.ig_thread);
         const hasEmail = Boolean(fl.email?.trim()) && !fl.email_bounced_at;
         const hasUntriedChannel =
