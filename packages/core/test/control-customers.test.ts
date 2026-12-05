@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import postgres from 'postgres';
 import { createApp } from '../src/app.ts';
 import { mountAgentRuntimeAi } from '../src/agent-host/control-ai.ts';
-import { MISTRAL_PRIMARY_ROUTE } from '../src/agent-host/mistral.ts';
+import { MISTRAL_DEEPSEEK_ROUTE } from '../src/agent-host/mistral.ts';
 import { settingRoutes } from '../src/agent-host/models.ts';
 import { aiAllowanceTx } from '../src/modules/billing/ai-allowance.ts';
 import { validateSetting } from '../src/modules/integrations.ts';
@@ -663,10 +663,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('control customers (db)', () => 
 
   test('ai/models: routes and where they come from, provider keys (never their values), agents', async () => {
     await sql`delete from control_settings where key = 'agent_runtime.routes'`;
+    const fast = [
+      route(),
+      route({ provider: 'mistral', model: MISTRAL_DEEPSEEK_ROUTE.model, timeoutMs: 30_000 }),
+    ];
     const env = {
       ANTHROPIC_API_KEY: 'sk-secret-value',
       MISTRAL_API_KEY: 'mistral-secret-value',
-      AGENT_MODEL_ROUTES: JSON.stringify({ default: { fast: [route()] } }),
+      AGENT_MODEL_ROUTES: JSON.stringify({ default: { fast } }),
     };
     const get = async (e: Record<string, string> = env) => {
       const h = new Hono();
@@ -679,14 +683,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('control customers (db)', () => 
     };
     const fromEnv = await get();
     expect(fromEnv.routesSource).toBe('env');
-    expect(fromEnv.routes).toEqual({ default: { fast: [route()] } });
-    expect(fromEnv.primaryRoute).toEqual(MISTRAL_PRIMARY_ROUTE);
+    expect(fromEnv.routes).toEqual({ default: { fast } });
+    expect(fromEnv).not.toHaveProperty('primaryRoute');
     const envRoutes = settingRoutes(appSql, env);
-    expect(await envRoutes.routes(T1, 'vendedor', 'fast')).toEqual([
-      MISTRAL_PRIMARY_ROUTE,
-      route(),
-    ]);
-    expect(await envRoutes.routes(T1, 'crm', 'strong')).toEqual([MISTRAL_PRIMARY_ROUTE]);
+    expect(await envRoutes.routes(T1, 'vendedor', 'fast')).toEqual(fast);
+    expect(await envRoutes.routes(T1, 'crm', 'strong')).toEqual([]);
     expect(fromEnv.providers).toEqual([
       { id: 'anthropic', configured: true, secretName: 'ANTHROPIC_API_KEY' },
       { id: 'openrouter', configured: false, secretName: 'OPENROUTER_API_KEY' },
@@ -711,11 +712,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('control customers (db)', () => 
     expect(
       (await get({ ANTHROPIC_API_KEY: 'sk-secret-value', AGENT_MODEL_ROUTES: '{' })).routesSource,
     ).toBe('none');
-    expect(await get({})).toMatchObject({ routes: {}, routesSource: 'none', primaryRoute: null });
-    expect(await get({ MISTRAL_API_KEY: env.MISTRAL_API_KEY })).toMatchObject({
+    expect(await get({})).toMatchObject({ routes: {}, routesSource: 'none' });
+    const keyOnly = { MISTRAL_API_KEY: env.MISTRAL_API_KEY };
+    expect(await get(keyOnly)).toMatchObject({
       routes: {},
-      primaryRoute: MISTRAL_PRIMARY_ROUTE,
+      routesSource: 'none',
     });
+    expect(await settingRoutes(appSql, keyOnly).routes(T1, 'crm', 'fast')).toEqual([]);
 
     const value = {
       default: { strong: [route({ provider: 'anthropic', model: 'claude-haiku-5-5' })] },
@@ -733,18 +736,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('control customers (db)', () => 
     const fromSettings = await get();
     expect(fromSettings.routesSource).toBe('settings');
     expect(fromSettings.routes).toEqual(value);
-    expect(fromSettings.primaryRoute).toEqual(MISTRAL_PRIMARY_ROUTE);
+    expect(fromSettings).not.toHaveProperty('primaryRoute');
     const routes = settingRoutes(appSql, env);
-    expect(await routes.routes(T1, 'crm', 'strong')).toEqual([
-      MISTRAL_PRIMARY_ROUTE,
-      ...value.agents.crm.strong,
-    ]);
-    expect(await routes.routes(T1, 'copilot', 'fast')).toEqual([
-      MISTRAL_PRIMARY_ROUTE,
-      ...value.tenants[T1].fast,
-    ]);
+    expect(await routes.routes(T1, 'crm', 'strong')).toEqual(value.agents.crm.strong);
+    expect(await routes.routes(T1, 'copilot', 'fast')).toEqual(value.tenants[T1].fast);
     expect(await routes.routes(T1, 'menu-import', 'strong')).toEqual([
-      MISTRAL_PRIMARY_ROUTE,
       { ...value.default.strong[0]!, pricing: { inputPerMTok: 0.1, outputPerMTok: 0.5 } },
     ]);
     expect(await settingRoutes(appSql, {}).routes(T1, 'crm', 'strong')).toEqual(

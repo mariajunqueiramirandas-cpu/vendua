@@ -1,5 +1,5 @@
 import { createGateway, type ChatMessage, type ModelGateway } from '@vendua/agent-runtime';
-import { MISTRAL_PRIMARY_ROUTE, mistralAdapter } from '../../agent-host/mistral.ts';
+import { MISTRAL_DEEPSEEK_ROUTE, mistralAdapter } from '../../agent-host/mistral.ts';
 import { isRaw } from './adapters/types.ts';
 import {
   clean,
@@ -87,7 +87,7 @@ export interface CatalogReader {
 export function catalogReader(apiKey: string, fetcher = fetch): CatalogReader {
   const gateway = createGateway({
     adapters: [mistralAdapter(apiKey, fetcher)],
-    routes: { routes: async () => [MISTRAL_PRIMARY_ROUTE] },
+    routes: { routes: async () => [MISTRAL_DEEPSEEK_ROUTE] },
   });
   return {
     async pdf(bytes, source, tenantId) {

@@ -6,7 +6,6 @@ import type { Sql } from '../platform/db.ts';
 import { HttpError } from '../platform/http.ts';
 import { AGENTS } from './agents/index.ts';
 import { createModelCatalog, type ModelCatalog } from './model-catalog.ts';
-import { MISTRAL_PRIMARY_ROUTE } from './mistral.ts';
 import { routesFromEnv } from './models.ts';
 
 // /control/v1/ai (CRM "IA"): which models Duá runs on, how it hears voice notes and what it costs.
@@ -79,7 +78,6 @@ export function mountAgentRuntimeAi(o: {
     const fromEnv = routesRow ? null : routesFromEnv(env.AGENT_MODEL_ROUTES);
     return c.json({
       routes: routesRow?.value ?? fromEnv ?? {},
-      primaryRoute: env.MISTRAL_API_KEY ? MISTRAL_PRIMARY_ROUTE : null,
       routesSource: routesRow ? 'settings' : fromEnv ? 'env' : 'none',
       budgets: rows.find((r) => r.key === 'agent_runtime.budgets')?.value ?? {},
       providers: PROVIDERS.map((p) => ({
