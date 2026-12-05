@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/godbus/dbus/v5"
 	"golang.org/x/sys/unix"
 )
 
@@ -29,6 +30,20 @@ func HasDisplay() bool {
 	return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
 }
 
+// HasTrayBus reports whether the StatusNotifier tray can reach an existing
+// session bus. It never autostarts one: a private bus would be invisible to the desktop.
+func HasTrayBus() bool {
+	conn, err := dbus.SessionBusPrivateNoAutoStartup()
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	if err := conn.Auth(nil); err != nil {
+		return false
+	}
+	return conn.Hello() == nil
+}
+
 func OpenURL(u string) error {
 	if err := checkWebURL(u); err != nil {
 		return err
@@ -45,7 +60,7 @@ func OpenChrome(u string) error {
 	if err := checkWebURL(u); err != nil {
 		return err
 	}
-	for _, bin := range []string{"google-chrome", "chromium", "chromium-browser"} {
+	for _, bin := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"} {
 		if path, err := exec.LookPath(bin); err == nil {
 			cmd := exec.Command(path, u)
 			if err := cmd.Start(); err == nil {

@@ -40,6 +40,8 @@ func DefaultDataDir() (string, error) {
 
 func HasDisplay() bool { return true }
 
+func HasTrayBus() bool { return true }
+
 func OpenURL(u string) error {
 	if err := checkWebURL(u); err != nil {
 		return err
