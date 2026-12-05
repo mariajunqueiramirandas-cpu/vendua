@@ -233,7 +233,7 @@ async function applyRules(sql: Sql, touched: Set<string>, agentEnabled: boolean)
               select 1 from lead_activities ca
               where ca.lead_id = l.id
                 and ca.meta->'contactUpdated' ? t.channel
-                and ca.created_at > coalesce(m.dispatch_attempted_at, m.created_at)
+                and ca.at > coalesce(m.dispatch_attempted_at, m.created_at)
             )
         ) f on f.failed_count > 0
         where l.archived_at is null and l.unsubscribed_at is null and l.tenant_id is null
@@ -244,7 +244,7 @@ async function applyRules(sql: Sql, touched: Set<string>, agentEnabled: boolean)
           and not exists (
             select 1 from lead_activities aa
             where aa.lead_id = l.id and aa.meta->>'autoArchived' = 'true'
-              and aa.created_at >= f.last_failed_at
+              and aa.at >= f.last_failed_at
           )
           -- no in-flight message
           and not exists (
@@ -314,7 +314,7 @@ async function applyRules(sql: Sql, touched: Set<string>, agentEnabled: boolean)
             and not exists (
               select 1 from lead_activities aa
               where aa.lead_id = l.id and aa.meta->>'autoArchived' = 'true'
-                and aa.created_at >= o.last_out_at
+                and aa.at >= o.last_out_at
             )
             and not exists (
               select 1 from lead_messages m join lead_threads t on t.id = m.thread_id
@@ -548,7 +548,10 @@ async function reviewBatch(
             tier: 'fast',
             system: [{ id: 'agenda-hygiene', tier: 'static', cache: true, text: REVIEW_PROMPT }],
             messages: [
-              { role: 'user', parts: [{ type: 'text', text: JSON.stringify({ items: [soloItem] }) }] },
+              {
+                role: 'user',
+                parts: [{ type: 'text', text: JSON.stringify({ items: [soloItem] }) }],
+              },
             ],
             volatile: null,
             tools: [],
