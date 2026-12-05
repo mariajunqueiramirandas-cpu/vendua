@@ -29,7 +29,7 @@ const PAGE_COLS: Column<PageRow>[] = [
     cell: (r) => <span className="font-mono text-xs">{r.path}</span>,
     className: 'max-w-0 w-full truncate',
   },
-  { key: 'visitors', header: 'visitantes', align: 'end', cell: (r) => r.visitors },
+  { key: 'visitors', header: 'visitantes-dia', align: 'end', cell: (r) => r.visitors },
   { key: 'pageviews', header: 'views', align: 'end', cell: (r) => r.pageviews },
 ];
 
@@ -38,7 +38,7 @@ const CAMPAIGN_COLS: Column<CampaignRow>[] = [
   { key: 'source', header: 'origem', cell: (r) => r.source },
   { key: 'medium', header: 'meio', cell: (r) => r.medium || '—' },
   { key: 'campaign', header: 'campanha', cell: (r) => r.campaign || '—' },
-  { key: 'visitors', header: 'visitantes', align: 'end', cell: (r) => r.visitors },
+  { key: 'visitors', header: 'visitantes-dia', align: 'end', cell: (r) => r.visitors },
 ];
 
 export function WebView({ property, days }: { property: WebProperty; days: AnalyticsDays }) {
@@ -59,28 +59,65 @@ export function WebView({ property, days }: { property: WebProperty; days: Analy
       />
     );
   const mobile = r.devices.find((d) => d.device === 'mobile')?.visitors ?? 0;
+  const a = r.audience;
+  const hasBrowserData = a && t.pageviews > a.unlinkedViews;
 
   return (
     <div className="flex flex-col gap-3">
       <KpiStrip
-        items={[
-          { label: 'visitantes', value: t.visitors, hint: delta(t.visitors, t.prevVisitors) },
-          { label: 'visualizações', value: t.pageviews, hint: delta(t.pageviews, t.prevPageviews) },
-          {
-            label: 'páginas por visitante',
-            value: t.visitors ? (t.pageviews / t.visitors).toFixed(1).replace('.', ',') : '—',
-          },
-          {
-            label: 'no celular',
-            value: t.visitors ? `${Math.round((mobile / t.visitors) * 100)}%` : '—',
-          },
-        ]}
+        className={
+          a
+            ? '[&>div]:grid [&>div]:grid-cols-2 sm:[&>div]:grid-cols-4 [&>div>div]:min-w-0 [&>div>div>div:first-child]:whitespace-normal'
+            : undefined
+        }
+        items={
+          a
+            ? [
+                {
+                  label: 'visualizações',
+                  value: t.pageviews,
+                  hint: delta(t.pageviews, t.prevPageviews),
+                },
+                { label: 'sessões', value: hasBrowserData ? a.sessions : '—' },
+                { label: 'navegadores únicos', value: hasBrowserData ? a.uniqueVisitors : '—' },
+                {
+                  label: 'navegadores que voltaram',
+                  value: hasBrowserData ? a.returningVisitors : '—',
+                },
+              ]
+            : [
+                {
+                  label: 'visitantes-dia',
+                  value: t.visitors,
+                  hint: delta(t.visitors, t.prevVisitors),
+                },
+                {
+                  label: 'visualizações',
+                  value: t.pageviews,
+                  hint: delta(t.pageviews, t.prevPageviews),
+                },
+                {
+                  label: 'páginas por visitante-dia',
+                  value: t.visitors ? (t.pageviews / t.visitors).toFixed(1).replace('.', ',') : '—',
+                },
+                {
+                  label: 'no celular',
+                  value: t.visitors ? `${Math.round((mobile / t.visitors) * 100)}%` : '—',
+                },
+              ]
+        }
       />
+      {a && a.unlinkedViews > 0 && (
+        <p className="text-sm text-muted-foreground">
+          Visualizações sem código de navegador: {a.unlinkedViews}. Elas não entram nas contagens de
+          sessões ou navegadores únicos.
+        </p>
+      )}
 
-      <Panel title="por dia" aside="visitante único por dia">
+      <Panel title="por dia" aside="contagens diárias, não pessoas únicas">
         <DailyChart
           points={r.series.map((d) => ({ day: d.day, value: d.visitors, line: d.pageviews }))}
-          label="visitantes"
+          label="visitantes-dia"
           lineLabel="visualizações"
         />
       </Panel>
@@ -106,7 +143,7 @@ export function WebView({ property, days }: { property: WebProperty; days: Analy
         <Panel title="de onde vêm" aside="só o domínio">
           {r.referrers.length ? (
             <ShareBars
-              unit="visitantes"
+              unit="visitantes-dia"
               total={t.visitors}
               rows={r.referrers.map((x) => ({
                 key: x.referrer,
@@ -145,7 +182,7 @@ export function WebView({ property, days }: { property: WebProperty; days: Analy
         <Panel title="dispositivos" aside="pela largura da tela">
           {r.devices.length ? (
             <ShareBars
-              unit="visitantes"
+              unit="visitantes-dia"
               total={t.visitors}
               rows={r.devices.map((d) => ({
                 key: d.device,

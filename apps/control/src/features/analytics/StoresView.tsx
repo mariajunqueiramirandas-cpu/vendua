@@ -30,6 +30,18 @@ const COLS: Column<Row>[] = [
   },
   { key: 'sessions', header: 'sessões', align: 'end', cell: (r) => r.sessions },
   { key: 'pageviews', header: 'views', align: 'end', cell: (r) => r.pageviews },
+  {
+    key: 'uniqueVisitors',
+    header: 'navegadores',
+    align: 'end',
+    cell: (r) => (r.uniqueVisitors > 0 ? r.uniqueVisitors : '—'),
+  },
+  {
+    key: 'returningVisitors',
+    header: 'voltaram',
+    align: 'end',
+    cell: (r) => (r.uniqueVisitors > 0 ? r.returningVisitors : '—'),
+  },
   { key: 'carts', header: 'carrinho', align: 'end', cell: (r) => r.carts },
   { key: 'checkouts', header: 'checkout', align: 'end', cell: (r) => r.checkouts },
   { key: 'orders', header: 'pedidos', align: 'end', cell: (r) => r.orders },
@@ -46,6 +58,7 @@ export function StoresView({ days }: { days: AnalyticsDays }) {
   if (!q.data) return <LoadingRows />;
   const r = q.data;
   const t = r.totals;
+  const hasBrowserData = t.uniqueVisitors > 0;
   if (!t.sessions && !t.orders)
     return (
       <EmptyState
@@ -58,12 +71,20 @@ export function StoresView({ days }: { days: AnalyticsDays }) {
   return (
     <div className="flex flex-col gap-3">
       <KpiStrip
+        className="[&>div]:grid [&>div]:grid-cols-2 sm:[&>div]:grid-cols-4 [&>div>div]:min-w-0 [&>div>div>div:first-child]:whitespace-normal"
         items={[
+          { label: 'visualizações', value: t.pageviews },
           {
             label: 'sessões',
             value: t.sessions,
             hint: `${t.stores} loja${t.stores === 1 ? '' : 's'}`,
           },
+          { label: 'navegadores únicos', value: hasBrowserData ? t.uniqueVisitors : '—' },
+          { label: 'navegadores que voltaram', value: hasBrowserData ? t.returningVisitors : '—' },
+        ]}
+      />
+      <KpiStrip
+        items={[
           { label: 'pedidos', value: t.orders },
           {
             label: 'conversão',
@@ -78,6 +99,12 @@ export function StoresView({ days }: { days: AnalyticsDays }) {
         ]}
       />
 
+      {t.unlinkedViews > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {t.unlinkedViews} visualizações sem código de navegador ficam fora das contagens de
+          navegadores. Sessões antigas eram contadas por aba.
+        </p>
+      )}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Panel title="por dia" aside="todas as lojas">
           <DailyChart
@@ -89,7 +116,7 @@ export function StoresView({ days }: { days: AnalyticsDays }) {
         <Panel title="funil" aside="sessões que chegaram a cada passo">
           <FunnelBars
             steps={[
-              { label: 'visitaram', value: t.sessions },
+              { label: 'sessões na loja', value: t.sessions },
               { label: 'puseram no carrinho', value: t.carts },
               { label: 'abriram o checkout', value: t.checkouts },
               { label: 'pediram', value: t.ordered },
@@ -113,6 +140,11 @@ export function StoresView({ days }: { days: AnalyticsDays }) {
               <span className="shrink-0 text-right text-xs text-muted-foreground tnum">
                 {s.sessions} sessões · {s.orders} pedidos ·{' '}
                 <b className="font-medium text-foreground">{rate(s.ordered, s.sessions)}</b>
+                {s.uniqueVisitors > 0 && (
+                  <span className="block">
+                    {s.uniqueVisitors} navegadores · {s.returningVisitors} voltaram
+                  </span>
+                )}
               </span>
             </Link>
           )}

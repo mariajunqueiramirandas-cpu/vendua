@@ -2,15 +2,20 @@ import { createHash } from 'node:crypto';
 import type { Context, Hono } from 'hono';
 import type { PendingQuery, Row } from 'postgres';
 import type { Sql } from '../platform/db.ts';
-import { bodyJson, clientIp, HttpError } from '../platform/http.ts';
+import { bodyJson, clientIp, HttpError, UUID_RE } from '../platform/http.ts';
 import type { Tenant } from '../platform/tenancy.ts';
 import { log } from '../platform/log.ts';
 import { controlTx } from './control.ts';
+import {
+  emptyBrowserCounts,
+  storefrontAudience,
+  storefrontSessionCount,
+  type BrowserCounts,
+} from './analytics-audience.ts';
 
 // Privacy-first page views for Venduá's own surfaces (the marketing site, the merchant admin),
 // plus the CRM's cross-store read of the storefront funnel (15-analytics.md). The collector keeps
-// no cookie, IP or user agent: a visitor is a hash under a salt that lives one day, so it counts
-// unique visitors per day and can't follow anyone across days, properties or back to an IP.
+// no cookie, IP or user agent. The site can supply its own random browser and session IDs.
 
 export const WEB_PROPERTIES = ['site', 'admin'] as const;
 export type WebProperty = (typeof WEB_PROPERTIES)[number];
@@ -111,16 +116,22 @@ export async function collectPageview(sql: Sql, input: CollectInput): Promise<bo
   const ref = host(b.ref);
   const u = (b.utm && typeof b.utm === 'object' ? b.utm : {}) as Record<string, unknown>;
   const { day, value } = await daySalt(sql);
-  const visitor = visitorHash(value, property as string, input.ip, input.userAgent);
+  const suppliedId = (id: unknown) => (typeof id === 'string' && UUID_RE.test(id) ? id : null);
+  const visitorId = property === 'site' ? suppliedId(b.visitorId) : null;
+  const sessionId = visitorId ? suppliedId(b.sessionId) : null;
+  const visitor = visitorId
+    ? visitorHash(value, 'site', visitorId.toLowerCase(), '')
+    : visitorHash(value, property as string, input.ip, input.userAgent);
   // a plain insert: ON CONFLICT and RETURNING both need to read the table, which the collector's
   // role can't (RLS) — a replayed beacon is the unique violation instead
   try {
     await sql`
       insert into web_analytics_events
-        (beacon_id, property, day, path, referrer, utm_source, utm_medium, utm_campaign, device, visitor)
+        (beacon_id, property, day, path, referrer, utm_source, utm_medium, utm_campaign, device,
+         visitor, visitor_id, session_id)
       values (${beaconId}, ${property as string}, ${day}::date, ${path},
         ${ref && ref !== self ? ref : null}, ${utm(u.source)}, ${utm(u.medium)}, ${utm(u.campaign)},
-        ${deviceOf(b.w)}, ${visitor})
+        ${deviceOf(b.w)}, ${visitor}, ${visitorId}, ${sessionId})
     `;
     return true;
   } catch (err) {
@@ -152,6 +163,7 @@ export interface WebReport {
   property: WebProperty;
   days: ReportDays;
   totals: { visitors: number; pageviews: number; prevVisitors: number; prevPageviews: number };
+  audience: (BrowserCounts & { sessions: number }) | null;
   series: { day: string; visitors: number; pageviews: number }[];
   pages: { path: string; visitors: number; pageviews: number }[];
   referrers: { referrer: string; visitors: number }[];
@@ -168,7 +180,7 @@ export async function webReport(
   return controlTx(sql, async (tx) => {
     const since = tx`${today}::date - ${days - 1}::int`;
     const ev = tx`web_analytics_events where property = ${property} and day >= ${since}`;
-    const [series, prev, pages, referrers, campaigns, devices] = await Promise.all([
+    const [series, prev, pages, referrers, campaigns, devices, audience] = await Promise.all([
       tx<WebReport['series']>`
         select d::date::text as day,
           coalesce(count(distinct e.visitor), 0)::int as visitors,
@@ -208,6 +220,26 @@ export async function webReport(
           from ${ev} group by day, visitor
         ) v group by device order by visitors desc
       `,
+      property === 'site'
+        ? tx<(BrowserCounts & { sessions: number })[]>`
+          with browsers as (
+            select visitor_id, min(day) as first_day, max(day) as last_day
+            from ${ev} and day <= ${today}::date and visitor_id is not null
+            group by visitor_id
+          ), traffic as (
+            select count(distinct session_id)::int as sessions,
+              count(*) filter (where visitor_id is null)::int as "unlinkedViews"
+            from ${ev} and day <= ${today}::date
+          )
+          select traffic.*, (select count(*)::int from browsers) as "uniqueVisitors",
+            (select count(*)::int from browsers b where first_day <> last_day or exists (
+              select 1 from web_analytics_events h
+              where h.property = ${property} and h.visitor_id = b.visitor_id
+                and h.day < ${since}
+            )) as "returningVisitors"
+          from traffic
+        `
+        : [],
     ]);
     return {
       property,
@@ -224,12 +256,13 @@ export async function webReport(
       referrers,
       campaigns,
       devices,
+      audience: audience[0] ?? null,
     };
   });
 }
 
 interface Funnel {
-  /** browsing sessions (a tab), as the merchant's own reports count visits */
+  /** browsing sessions (legacy beacons supplied a tab ID) */
   sessions: number;
   pageviews: number;
   carts: number;
@@ -242,16 +275,17 @@ interface Funnel {
 }
 export interface StorefrontReport {
   days: ReportDays;
-  totals: Funnel & { stores: number; avgTicketCents: number | null };
+  totals: Funnel & BrowserCounts & { stores: number; avgTicketCents: number | null };
   series: { day: string; sessions: number; orders: number }[];
-  stores: (Funnel & { tenantId: string; slug: string; name: string })[];
+  stores: (Funnel & BrowserCounts & { tenantId: string; slug: string; name: string })[];
 }
 
 /** The storefront funnel across every store (15-analytics "Platform-facing"): counts, no PII. */
 export async function storefrontReport(sql: Sql, days: ReportDays): Promise<StorefrontReport> {
   const today = brDay();
   return controlTx(sql, async (tx) => {
-    const from = tx`(${today}::date - ${days - 1}::int)`;
+    const firstDay = brDay(new Date(Date.parse(`${today}T12:00:00Z`) - (days - 1) * 86_400_000));
+    const from = tx`${firstDay}::date`;
     // client clocks may run up to a day ahead (ingest accepts them): the window ends with today,
     // as the daily series does
     const inWindow = (at: PendingQuery<Row[]>) =>
@@ -259,7 +293,7 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
         and ${at} < (${today}::date + 1)::timestamp at time zone ${TZ}`;
     // `order_placed` is Core's and keyed by cart, so it counts as a step, never as a session
     const funnel = tx`
-      count(distinct e.session_id) filter (where e.name = 'page_view')::int as sessions,
+      ${storefrontSessionCount(tx)} as sessions,
       count(*) filter (where e.name = 'page_view')::int as pageviews,
       count(distinct e.session_id) filter (where e.name = 'add_to_cart')::int as carts,
       count(distinct e.session_id) filter (where e.name = 'checkout_start')::int as checkouts,
@@ -267,7 +301,7 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
     `;
     // money comes from the orders themselves, through an aggregate-only definer function
     const od = tx`store_order_days(${from})`;
-    const [totals, orderTotals, sessionDays, orderDays, stores] = await Promise.all([
+    const [totals, orderTotals, sessionDays, orderDays, stores, audience] = await Promise.all([
       tx<Omit<Funnel, 'orders' | 'revenueCents'>[]>`
         select ${funnel} from analytics_events e where ${inWindow(tx`e.at`)}
       `,
@@ -283,7 +317,7 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
       `,
       tx<{ day: string; sessions: number }[]>`
         select d::date::text as day,
-          count(distinct e.session_id) filter (where e.name = 'page_view')::int as sessions
+          ${storefrontSessionCount(tx)} as sessions
         from generate_series(${from}, ${today}::date, interval '1 day') d
         left join analytics_events e
           on e.at >= d::timestamp at time zone ${TZ}
@@ -317,20 +351,35 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
         join tenants t on t.id = tenant_id
         order by sessions desc, orders desc, t.slug limit 100
       `,
+      storefrontAudience(tx, TZ, firstDay, today),
     ]);
     const ordersOn = new Map(orderDays.map((d) => [d.day, d.orders]));
     const o = orderTotals[0]!;
+    const audienceByStore = new Map(audience.map((row) => [row.tenantId, row]));
+    const audienceTotals = audience.reduce(
+      (sum, row) => ({
+        uniqueVisitors: sum.uniqueVisitors + row.uniqueVisitors,
+        returningVisitors: sum.returningVisitors + row.returningVisitors,
+        unlinkedViews: sum.unlinkedViews + row.unlinkedViews,
+      }),
+      emptyBrowserCounts,
+    );
     return {
       days,
       totals: {
         ...totals[0]!,
+        ...audienceTotals,
         orders: o.orders,
         revenueCents: Number(o.revenueCents),
         avgTicketCents: o.avgTicketCents,
         stores: o.stores,
       },
       series: sessionDays.map((d) => ({ ...d, orders: ordersOn.get(d.day) ?? 0 })),
-      stores: stores.map((r) => ({ ...r, revenueCents: Number(r.revenueCents) })),
+      stores: stores.map((r) => ({
+        ...(audienceByStore.get(r.tenantId) ?? emptyBrowserCounts),
+        ...r,
+        revenueCents: Number(r.revenueCents),
+      })),
     };
   });
 }

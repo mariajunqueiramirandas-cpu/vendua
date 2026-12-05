@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { TemplateSet } from '@vendua/templates';
 import { defineBlock, defineSection, text, BlockArea, useAnalytics } from '../src/index.ts';
 import { storeSchemas } from '../src/composition/registry.ts';
+import { beacon } from '../src/telemetry.ts';
 import { TOKENS, flush, mockCore, mount, reports, type Mounted } from './harness.tsx';
 
 let m: Mounted | null = null;
@@ -15,6 +16,42 @@ afterEach(() => {
 
 const $ = (sel: string) => document.querySelector(sel);
 const $$ = (sel: string) => [...document.querySelectorAll(sel)];
+
+test('the analytics beacon keeps the visitor across sessions and expires both IDs', () => {
+  const key = 'vendua.storefront.analytics';
+  const core = mockCore();
+  const sentIds = () => {
+    beacon.push('page_view', { path: '/' });
+    beacon.flush();
+    return core.calls.filter((c) => c.path === '/storefront/v1/events').at(-1)?.body as {
+      visitorId?: string;
+      sessionId?: string;
+    };
+  };
+  try {
+    beacon.flush();
+    localStorage.removeItem(key);
+    const first = sentIds();
+    const second = sentIds();
+    expect(typeof first.visitorId).toBe('string');
+    expect(typeof first.sessionId).toBe('string');
+    expect(second.visitorId).toBe(first.visitorId);
+    expect(second.sessionId).toBe(first.sessionId);
+
+    const ids = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...ids, lastAt: Date.now() - 30 * 60_000 }));
+    const returning = sentIds();
+    expect(returning.visitorId).toBe(first.visitorId);
+    expect(returning.sessionId).not.toBe(first.sessionId);
+
+    localStorage.setItem(key, JSON.stringify({ ...ids, expiresAt: Date.now() - 1 }));
+    const expired = sentIds();
+    expect(expired.visitorId).not.toBe(first.visitorId);
+    expect(expired.sessionId).not.toBe(returning.sessionId);
+  } finally {
+    localStorage.removeItem(key);
+  }
+});
 
 describe('StorefrontRoutes (Contract 2)', () => {
   test('a store with no templates renders the Kernel defaults', async () => {

@@ -137,8 +137,9 @@ follow.
   other motion is CSS-only, and everything respects `prefers-reduced-motion` (demo waits become
   instant).
 - Page views are counted first-party and cookieless (`src/lib/analytics.ts` → nginx
-  `/analytics/v1/collect` → Core, ADR 0028); `/privacidade/` describes exactly what is kept, so
-  keep the two in step.
+  `/analytics/v1/collect` → Core). A random browser ID lives in local storage; a separate session
+  ID expires after 30 minutes without a page view. `/privacidade/` describes exactly what is kept,
+  so keep the two in step.
 - **Google Analytics, for Google Ads** (owner, 2026-10-04: Google Ads' credit needs it, with the
   sign-up confirmed on this domain). Only in a build with a Google tag id (see Settings), and only
   for a visit the counter would count (no automation, no Do Not Track / GPC, not localhost).
