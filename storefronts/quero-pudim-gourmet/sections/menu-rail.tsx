@@ -78,7 +78,7 @@ export default function MenuRail({ settings: s }: SectionProps<typeof schema>) {
       .slice(0, s.limit);
   }, [categories, s.category, s.source, s.limit, params.slug]);
 
-  if (picks.length < 2) return null;
+  if (picks.length === 0) return null;
 
   const title =
     s.title ??

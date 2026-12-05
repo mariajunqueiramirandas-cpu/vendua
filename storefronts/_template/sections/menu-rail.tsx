@@ -112,7 +112,7 @@ export default function MenuRail({ settings: s }: SectionProps<typeof schema>) {
 
   const ends = useEnds(list, picks.length);
 
-  if (picks.length < 2) return null;
+  if (picks.length === 0) return null;
 
   const page = (dir: 1 | -1) => {
     const el = list.current;
