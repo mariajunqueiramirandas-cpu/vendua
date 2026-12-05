@@ -1117,11 +1117,12 @@ img {
 .showcase .card-grid:not(.card-grid--feature) > .pcard:first-child {
   grid-column: 1 / -1;
   padding: 10px;
+  border: 1px solid rgb(58 30 12 / 0.08);
   border-radius: calc(var(--r-lg) + 8px);
-  background:
-    radial-gradient(circle at 0% 0%, rgb(255 255 255 / 0.78), transparent 42%),
-    linear-gradient(135deg, var(--blush), var(--caramel-100));
-  box-shadow: var(--shadow-sm);
+  background: var(--blush);
+  box-shadow:
+    0 2px 0 rgb(58 30 12 / 0.05),
+    0 24px 38px -26px rgb(58 30 12 / 0.46);
 }
 .showcase .card-grid:not(.card-grid--feature) > .pcard:first-child .pcard-link {
   display: grid;
