@@ -930,6 +930,22 @@ export async function updateLeadTx(
     const { queueIgFollowTx } = await import('../crm/ig-follows.ts');
     await queueIgFollowTx(tx, id, rows[0]!.instagram);
   }
+  const updatedChannels: string[] = [];
+  if (
+    (typeof set.whatsapp === 'string' && set.whatsapp.trim() && set.whatsapp !== cur.whatsapp) ||
+    (typeof set.phone === 'string' && set.phone.trim() && set.phone !== cur.phone)
+  )
+    updatedChannels.push('whatsapp');
+  if (typeof set.instagram === 'string' && set.instagram.trim() && set.instagram !== cur.instagram)
+    updatedChannels.push('instagram');
+  if (typeof set.email === 'string' && set.email.trim() && set.email !== cur.email)
+    updatedChannels.push('email');
+  if (updatedChannels.length) {
+    await tx`
+      insert into lead_activities (lead_id, kind, body, meta, created_by)
+      values (${id}, 'system', ${`Contato atualizado (${updatedChannels.join(', ')})`},
+        ${tx.json({ contactUpdated: updatedChannels })}, ${actor})`;
+  }
   // the agent is back on this lead: what it wrote meanwhile gets its answer
   if (
     (cur.agent_paused_at && 'agent_paused_at' in set && set.agent_paused_at === null) ||

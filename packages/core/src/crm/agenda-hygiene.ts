@@ -41,6 +41,9 @@ const ARCHIVE_CONTACT_FAILED = 'Contato falhou em todos os canais disponíveis s
 const ARCHIVE_SILENT = 'Sem resposta após sequência de tentativas de contato';
 const PERMANENT_ERROR_RE =
   /bounced|bounce|invalid|not registered|not on whatsapp|no whatsapp|não existe|inexistente|blocked|bloqueado|131026|recipient|unsubscribed|does not exist|número inválido/i;
+// Sender-side/config/infrastructure failures never indict the recipient.
+const SENDER_ERROR_SQL =
+  '(no enabled .* integration|integration off|disconnected|paused|rate.?limit|timeout|timed out|5[0-9]{2}|econnrefused|econnreset|etimedout|network|temporar|unavailable|gateway|sidecar|superseded|store already created|empty message)';
 
 interface Pending {
   id: string;
@@ -194,13 +197,25 @@ async function applyRules(sql: Sql, touched: Set<string>, agentEnabled: boolean)
           last_error: string | null;
           email_bounced_at: Date | null;
           phone: string | null;
+          whatsapp: string | null;
           instagram: string | null;
           email: string | null;
+          wa_thread: boolean;
+          ig_thread: boolean;
           failed_channels: string[];
         }[]
       >`
         select l.id, f.failed_count, f.last_failed_at, f.last_error,
-          l.email_bounced_at, l.phone, l.instagram, l.email, f.failed_channels
+          l.email_bounced_at, l.phone, l.whatsapp, l.instagram, l.email,
+          exists (
+            select 1 from lead_threads wt
+            where wt.lead_id = l.id and wt.channel = 'whatsapp' and wt.external_id is not null
+          ) as wa_thread,
+          exists (
+            select 1 from lead_threads it
+            where it.lead_id = l.id and it.channel = 'instagram' and it.external_id is not null
+          ) as ig_thread,
+          f.failed_channels
         from leads l
         join lateral (
           select count(*)::int as failed_count,
@@ -211,11 +226,26 @@ async function applyRules(sql: Sql, touched: Set<string>, agentEnabled: boolean)
           from lead_threads t join lead_messages m on m.thread_id = t.id
           where t.lead_id = l.id and m.direction = 'out' and not m.historical
             and m.status = 'failed'
+            -- ignore sender-side/config/infrastructure failures
+            and (m.error is null or m.error !~* ${SENDER_ERROR_SQL})
+            -- ignore failures superseded by a newer contact edit on that channel
+            and not exists (
+              select 1 from lead_activities ca
+              where ca.lead_id = l.id
+                and ca.meta->'contactUpdated' ? t.channel
+                and ca.created_at > coalesce(m.dispatch_attempted_at, m.created_at)
+            )
         ) f on f.failed_count > 0
         where l.archived_at is null and l.unsubscribed_at is null and l.tenant_id is null
           and l.state in ('lead', 'contacted')
           and l.agent_mode <> 'off' and l.agent_paused_at is null
           and (l.next_action_at is null or coalesce(l.next_action_source, '') not in ('staff', 'requested'))
+          -- respect staff restore: don't re-archive on the same failures
+          and not exists (
+            select 1 from lead_activities aa
+            where aa.lead_id = l.id and aa.meta->>'autoArchived' = 'true'
+              and aa.created_at >= f.last_failed_at
+          )
           -- no in-flight message
           and not exists (
             select 1 from lead_messages m join lead_threads t on t.id = m.thread_id
@@ -241,10 +271,13 @@ async function applyRules(sql: Sql, touched: Set<string>, agentEnabled: boolean)
       for (const fl of failedLeads) {
         if (await leadEverReachedTx(tx, fl.id)) continue;
         const tried = new Set(fl.failed_channels ?? []);
+        const hasWhatsapp = Boolean(fl.whatsapp?.trim() || fl.phone?.trim() || fl.wa_thread);
+        const hasInstagram = Boolean(fl.instagram?.trim() || fl.ig_thread);
+        const hasEmail = Boolean(fl.email?.trim()) && !fl.email_bounced_at;
         const hasUntriedChannel =
-          (Boolean(fl.phone?.trim()) && !tried.has('whatsapp')) ||
-          (Boolean(fl.instagram?.trim()) && !tried.has('instagram')) ||
-          (Boolean(fl.email?.trim()) && !fl.email_bounced_at && !tried.has('email'));
+          (hasWhatsapp && !tried.has('whatsapp')) ||
+          (hasInstagram && !tried.has('instagram')) ||
+          (hasEmail && !tried.has('email'));
         if (hasUntriedChannel) continue;
         const ageMs = Date.now() - new Date(fl.last_failed_at).getTime();
         const permanent =
@@ -277,6 +310,12 @@ async function applyRules(sql: Sql, touched: Set<string>, agentEnabled: boolean)
             and l.agent_mode <> 'off' and l.agent_paused_at is null
             and o.last_out_at <= now() - make_interval(days => ${autoArchiveSilentDays})
             and (l.next_action_at is null or coalesce(l.next_action_source, '') not in ('staff', 'requested'))
+            -- respect staff restore: don't re-archive on the same silent sequence
+            and not exists (
+              select 1 from lead_activities aa
+              where aa.lead_id = l.id and aa.meta->>'autoArchived' = 'true'
+                and aa.created_at >= o.last_out_at
+            )
             and not exists (
               select 1 from lead_messages m join lead_threads t on t.id = m.thread_id
               where t.lead_id = l.id and m.direction = 'out' and m.status in ('draft', 'queued', 'sending')
