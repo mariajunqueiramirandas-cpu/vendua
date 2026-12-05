@@ -14,13 +14,14 @@ import { adaptersFromEnv, routesFromEnv } from './models.ts';
 // send synthetic fixtures only, which is why a test key outside a zero-data-retention arrangement
 // may serve them; never put such a route in production's agent_runtime.routes.
 
-const routesOf = (setting: ReturnType<typeof routesFromEnv>) => {
+const routesOf = (setting: ReturnType<typeof routesFromEnv>, mistralConfigured: boolean) => {
   return {
     routes: async (_t: string, _a: string, tier: 'fast' | 'strong') => {
-      const routes = setting?.default?.[tier] ?? setting?.default?.fast ?? [];
-      return Array.isArray(routes)
-        ? routes.filter((r) => r?.provider && r.model).map(withMistralPricing)
+      const configured = setting?.default?.[tier] ?? setting?.default?.fast ?? [];
+      const routes = Array.isArray(configured)
+        ? configured.filter((r) => r?.provider && r.model)
         : [];
+      return mistralConfigured ? routes.map(withMistralPricing) : routes;
     },
   };
 };
@@ -63,12 +64,15 @@ export function simGateways(env: Record<string, string | undefined> = process.en
     setting = { default: { fast: [route], strong: [route] } };
   }
   if (!adapters.length) return null;
-  const agentRoutes = routesOf(setting);
+  const mistralConfigured = Boolean(env.MISTRAL_API_KEY);
+  const agentRoutes = routesOf(setting, mistralConfigured);
   return {
     agentGateway: createGateway({ adapters, routes: agentRoutes }),
     userGateway: createGateway({
       adapters,
-      routes: env.SIM_USER_ROUTES ? routesOf(routesFromEnv(env.SIM_USER_ROUTES)) : agentRoutes,
+      routes: env.SIM_USER_ROUTES
+        ? routesOf(routesFromEnv(env.SIM_USER_ROUTES), mistralConfigured)
+        : agentRoutes,
     }),
     models: adapters.map((a) => a.id).join(','),
   };

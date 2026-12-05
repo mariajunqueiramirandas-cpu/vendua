@@ -38,6 +38,7 @@ export function routesFrom(
   tenantId: string,
   agentId: string,
   tier: Tier,
+  mistralConfigured = false,
 ): ModelRoute[] {
   const list =
     setting.tenants?.[tenantId]?.[tier] ??
@@ -56,7 +57,7 @@ export function routesFrom(
     )
     .map((r) => {
       const { effort, ...rest } = r;
-      if (r.provider !== 'anthropic') return withMistralPricing(rest);
+      if (r.provider !== 'anthropic') return mistralConfigured ? withMistralPricing(rest) : rest;
       // the adapter runs ANTHROPIC_MODEL whatever the route says: price the estimate by it too
       return {
         ...rest,
@@ -96,7 +97,7 @@ export function settingRoutes(
           value: rows[0]?.value ?? routesFromEnv(env.AGENT_MODEL_ROUTES) ?? {},
         };
       }
-      return routesFrom(cached.value, tenantId, agentId, tier);
+      return routesFrom(cached.value, tenantId, agentId, tier, Boolean(env.MISTRAL_API_KEY));
     },
   };
 }

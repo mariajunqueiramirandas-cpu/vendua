@@ -690,6 +690,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('control customers (db)', () => 
       fast[0],
       { ...fast[1], pricing: MISTRAL_DEEPSEEK_ROUTE.pricing },
     ]);
+    const noMistralKey = settingRoutes(appSql, { AGENT_MODEL_ROUTES: env.AGENT_MODEL_ROUTES });
+    expect(await noMistralKey.routes(T1, 'vendedor', 'fast')).toEqual([...fast]);
     expect(await envRoutes.routes(T1, 'crm', 'strong')).toEqual([]);
     expect(fromEnv.providers).toEqual([
       { id: 'anthropic', configured: true, secretName: 'ANTHROPIC_API_KEY' },

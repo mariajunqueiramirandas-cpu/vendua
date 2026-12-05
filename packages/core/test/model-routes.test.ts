@@ -148,19 +148,20 @@ test('counts the bill for a reasoning-only response and lets the gateway fall ba
 });
 
 describe('routesFrom', () => {
-  test('prices an explicit Mistral DeepSeek route without moving it or overriding custom pricing', () => {
+  test('prices an explicit DeepSeek route only with Mistral configured, preserving order and custom pricing', () => {
     const { model, provider, pricing } = MISTRAL_DEEPSEEK_ROUTE;
     const openrouter = { provider: 'openrouter', model, zdr: true };
     const deepseek = { provider, model, zdr: true, timeoutMs: 30_000 };
     const custom = { ...deepseek, pricing: { inputPerMTok: 1, outputPerMTok: 2 } };
     const large = { provider, model: 'mistral-large-4-0', zdr: true };
     const setting = { default: { fast: [openrouter, deepseek, custom, large] } };
-    expect(routesFrom(setting, 't', 'vendedor', 'fast')).toEqual([
+    expect(routesFrom(setting, 't', 'vendedor', 'fast', true)).toEqual([
       openrouter,
       { ...deepseek, pricing },
       custom,
       large,
     ]);
+    expect(routesFrom(setting, 't', 'vendedor', 'fast')).toEqual(setting.default.fast);
   });
 
   test('a route must say whether it wants zero retention (AGENT_MODEL_ROUTES skips validation)', () => {
