@@ -9,7 +9,8 @@
   }
 
   /* ── page transitions (html[data-vt] = push | pop | tab | fade) ─────────── */
-  /* pinned chrome: header and bag bar stay put while the page under them moves */
+  /* The root snapshots crossfade in place. The header, bag bar and product photo
+     have their own snapshots so they can transition independently. */
   .v-header {
     view-transition-name: v-header;
   }
@@ -44,41 +45,6 @@
     ::view-transition-new(v-bag-bar):only-child {
       animation: v-vt-drop 260ms var(--_v-vt-ease) reverse both;
     }
-    html[data-vt='push']::view-transition-old(root),
-    html[data-vt='push']::view-transition-new(root),
-    html[data-vt='pop']::view-transition-old(root),
-    html[data-vt='pop']::view-transition-new(root) {
-      mix-blend-mode: normal;
-      animation-timing-function: var(--_v-vt-ease);
-      animation-fill-mode: both;
-    }
-    html[data-vt='push']::view-transition-old(root) {
-      animation-name: v-vt-back;
-      animation-duration: 300ms;
-    }
-    html[data-vt='push']::view-transition-new(root) {
-      animation-name: v-vt-in;
-      animation-duration: 300ms;
-      box-shadow: -10px 0 28px rgb(0 0 0 / 0.14);
-    }
-    html[data-vt='pop']::view-transition-old(root) {
-      z-index: 1;
-      animation-name: v-vt-out;
-      animation-duration: 260ms;
-      box-shadow: -10px 0 28px rgb(0 0 0 / 0.14);
-    }
-    html[data-vt='pop']::view-transition-new(root) {
-      animation-name: v-vt-back;
-      animation-direction: reverse;
-      animation-duration: 260ms;
-    }
-    /* a photo with no counterpart on the other page travels with its page */
-    html[data-vt='push']::view-transition-old(vt-morph):only-child {
-      animation: v-vt-back 300ms var(--_v-vt-ease) both;
-    }
-    html[data-vt='pop']::view-transition-old(vt-morph):only-child {
-      animation: v-vt-out 260ms var(--_v-vt-ease) both;
-    }
   }
   @media (prefers-reduced-motion: reduce) {
     ::view-transition-group(*) {
@@ -89,25 +55,9 @@
       animation-duration: 120ms;
     }
   }
-  /* a checkout step is a change inside the page, not a page transition: the new step's form
-     slides in from the side it came from and stays tappable the whole time */
+  /* A checkout step fades in with its fields and sticky actions in place. */
   [data-vendua-page='checkout'] form[data-step][data-dir] {
-    animation: v-step-in 240ms var(--_v-vt-ease) both;
-  }
-  [data-vendua-page='checkout'] form[data-step][data-dir='pop'] {
-    animation-name: v-step-back;
-  }
-  @keyframes v-step-in {
-    from {
-      opacity: 0;
-      transform: translateX(20px);
-    }
-  }
-  @keyframes v-step-back {
-    from {
-      opacity: 0;
-      transform: translateX(-20px);
-    }
+    animation: v-fade-in 160ms ease-out;
   }
   @media (prefers-reduced-motion: reduce) {
     [data-vendua-page='checkout'] form[data-step][data-dir] {
@@ -115,21 +65,6 @@
     }
   }
 
-  @keyframes v-vt-in {
-    from {
-      transform: translateX(100%);
-    }
-  }
-  @keyframes v-vt-out {
-    to {
-      transform: translateX(100%);
-    }
-  }
-  @keyframes v-vt-back {
-    to {
-      transform: translateX(-30%);
-    }
-  }
   @keyframes v-vt-drop {
     to {
       transform: translateY(100%);
@@ -258,7 +193,6 @@
   }
   html:has(.v-sheet[open]) {
     overflow: hidden;
-    scrollbar-gutter: stable;
   }
   @media (min-width: 768px) {
     .v-sheet[open] {
@@ -343,32 +277,11 @@
       right: min(440px, 100%);
     }
   }
-  /* on-screen keyboard (see styles.css): the bag sheet stays, its pinned head scrolls away; with
-     the bag bar hidden and the buy row unpinned, toasts sit on the keyboard */
+  /* Keep toasts near the bottom while the other bottom controls yield to the keyboard. */
   @media (pointer: coarse) {
-    html:has(
-      :is(
-        input:not(
-          [type='checkbox'],
-          [type='radio'],
-          [type='range'],
-          [type='color'],
-          [type='file'],
-          [type='button'],
-          [type='submit'],
-          [type='reset'],
-          [type='hidden']
-        ),
-        textarea,
-        [contenteditable]:not([contenteditable='false'])
-      ):focus
-    ) {
-      & .v-cart[data-presentation='drawer'] .v-cart-head:not(:focus-within) {
-        position: relative;
-      }
-      &:not(:has(.v-sheet[open])) .v-toast-region {
-        bottom: max(16px, env(safe-area-inset-bottom, 0px));
-      }
+    html:has(:is(input, textarea, [contenteditable]):read-write:focus):not(:has(.v-sheet[open]))
+      .v-toast-region {
+      bottom: max(16px, env(safe-area-inset-bottom, 0px));
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -513,7 +426,6 @@
   }
   html:has(.v-chat-dialog[open]) {
     overflow: hidden;
-    scrollbar-gutter: stable;
   }
   .v-chat-panel {
     display: flex;
