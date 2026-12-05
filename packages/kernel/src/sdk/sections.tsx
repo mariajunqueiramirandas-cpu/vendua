@@ -1142,7 +1142,7 @@ type ProductListSource = 'auto' | 'featured' | 'new' | 'promo';
 const inProductListSource = (p: CatalogProduct, source: ProductListSource) => {
   if (source === 'featured') return (p.tags ?? []).some((t) => t.toLowerCase() === 'destaque');
   if (source === 'new') return (p.tags ?? []).some((t) => t.toLowerCase() === 'novidade');
-  if (source === 'promo') return p.compareAtPriceCents != null;
+  if (source === 'promo') return priceDisplay(p).form === 'promo';
   return true;
 };
 

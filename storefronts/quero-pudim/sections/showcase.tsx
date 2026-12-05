@@ -7,6 +7,7 @@ import {
   category,
   defineSection,
   number,
+  priceDisplay,
   select,
   text,
   url,
@@ -50,7 +51,7 @@ type ShowcaseSource = 'auto' | 'featured' | 'new' | 'promo';
 const inShowcaseSource = (p: CatalogProduct, source: ShowcaseSource) => {
   if (source === 'featured') return (p.tags ?? []).some((t) => t.toLowerCase() === 'destaque');
   if (source === 'new') return (p.tags ?? []).some((t) => t.toLowerCase() === 'novidade');
-  if (source === 'promo') return p.compareAtPriceCents != null;
+  if (source === 'promo') return priceDisplay(p).form === 'promo';
   return true;
 };
 
