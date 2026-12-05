@@ -22,6 +22,14 @@ export const MISTRAL_DEEPSEEK_ROUTE = {
   pricing: DEEPSEEK_V4_1_PRICING,
 } satisfies ModelRoute;
 
+export function withMistralPricing(route: ModelRoute): ModelRoute {
+  return route.provider === MISTRAL_DEEPSEEK_ROUTE.provider &&
+    route.model === MISTRAL_DEEPSEEK_ROUTE.model &&
+    route.pricing == null
+    ? { ...route, pricing: MISTRAL_DEEPSEEK_ROUTE.pricing }
+    : route;
+}
+
 const isLarge4 = (model: string) => model === MISTRAL_LARGE_4 || model === 'mistral-large-4-0';
 
 // Both reason before answering, and the reasoning counts against max_tokens (seen on Large 4; the

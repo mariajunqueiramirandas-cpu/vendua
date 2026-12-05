@@ -1,4 +1,5 @@
 import { createGateway, type ModelGateway, type ProviderAdapter } from '@vendua/agent-runtime';
+import { withMistralPricing } from './mistral.ts';
 import { adaptersFromEnv, routesFromEnv } from './models.ts';
 
 // The model side of the live sims (`sims:vendedor`, `sims:crm`): the agent's gateway and the
@@ -17,7 +18,9 @@ const routesOf = (setting: ReturnType<typeof routesFromEnv>) => {
   return {
     routes: async (_t: string, _a: string, tier: 'fast' | 'strong') => {
       const routes = setting?.default?.[tier] ?? setting?.default?.fast ?? [];
-      return Array.isArray(routes) ? routes.filter((r) => r?.provider && r.model) : [];
+      return Array.isArray(routes)
+        ? routes.filter((r) => r?.provider && r.model).map(withMistralPricing)
+        : [];
     },
   };
 };

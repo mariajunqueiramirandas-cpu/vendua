@@ -666,7 +666,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('control customers (db)', () => 
     const fast = [
       route(),
       route({ provider: 'mistral', model: MISTRAL_DEEPSEEK_ROUTE.model, timeoutMs: 30_000 }),
-    ];
+    ] as const;
     const env = {
       ANTHROPIC_API_KEY: 'sk-secret-value',
       MISTRAL_API_KEY: 'mistral-secret-value',
@@ -686,7 +686,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('control customers (db)', () => 
     expect(fromEnv.routes).toEqual({ default: { fast } });
     expect(fromEnv).not.toHaveProperty('primaryRoute');
     const envRoutes = settingRoutes(appSql, env);
-    expect(await envRoutes.routes(T1, 'vendedor', 'fast')).toEqual(fast);
+    expect(await envRoutes.routes(T1, 'vendedor', 'fast')).toEqual([
+      fast[0],
+      { ...fast[1], pricing: MISTRAL_DEEPSEEK_ROUTE.pricing },
+    ]);
     expect(await envRoutes.routes(T1, 'crm', 'strong')).toEqual([]);
     expect(fromEnv.providers).toEqual([
       { id: 'anthropic', configured: true, secretName: 'ANTHROPIC_API_KEY' },

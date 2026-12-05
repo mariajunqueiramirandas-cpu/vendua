@@ -11,7 +11,7 @@ import { controlTx } from '../modules/control.ts';
 import { ANTHROPIC_MODEL, ANTHROPIC_PRICING, isEffort } from '../platform/anthropic.ts';
 import type { Sql } from '../platform/db.ts';
 import { anthropicAdapter } from './anthropic.ts';
-import { mistralAdapter } from './mistral.ts';
+import { mistralAdapter, withMistralPricing } from './mistral.ts';
 
 /**
  * Model routes, set by staff in `control_settings` key `agent_runtime.routes`:
@@ -56,7 +56,7 @@ export function routesFrom(
     )
     .map((r) => {
       const { effort, ...rest } = r;
-      if (r.provider !== 'anthropic') return rest;
+      if (r.provider !== 'anthropic') return withMistralPricing(rest);
       // the adapter runs ANTHROPIC_MODEL whatever the route says: price the estimate by it too
       return {
         ...rest,
