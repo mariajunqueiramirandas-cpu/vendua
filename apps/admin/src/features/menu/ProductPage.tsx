@@ -22,6 +22,7 @@ import {
   SealPercent,
   SlidersHorizontal,
   Stack,
+  Star,
   Storefront,
   Trash,
   TrendUp,
@@ -82,6 +83,7 @@ import { ScheduleEditor } from './ScheduleEditor.tsx';
 import { useHeld } from './held.ts';
 import { useStoreQuery } from '../store/StatusPill.tsx';
 import { mediaUrl } from '../../lib/media.ts';
+import { FEATURED_TAG, hasProductTag, NEW_TAG } from '../../lib/merchandising.ts';
 
 export default function ProductPage() {
   const { id = '' } = useParams();
@@ -210,6 +212,11 @@ function Editor({
     onError: (e) => toast.error(messageOf(e)),
   });
   const [pricing, setPricing] = useState(false);
+  const markProduct = (tag: string, on: boolean) => {
+    void patch({ merchTag: { tag, on } }).then(() =>
+      qc.invalidateQueries({ queryKey: qk.product(p.id) }),
+    );
+  };
   const a = availability(p);
   const tracked = p.stockQuantity !== null;
   // 0159: how it's sold — ready, ready and by encomenda once it runs out, or only by encomenda
@@ -237,6 +244,11 @@ function Editor({
         'opções',
       )}`
     : 'Sem opções (ex.: sabor, tamanho, calda)';
+  const markedNew = hasProductTag(p, NEW_TAG);
+  const markedFeatured = hasProductTag(p, FEATURED_TAG);
+  const merchSummary = [markedNew ? 'novidades' : null, markedFeatured ? 'destaques' : null]
+    .filter(Boolean)
+    .join(' e ');
 
   return (
     <PageBody>
@@ -433,6 +445,32 @@ function Editor({
               <p className="t-caption text-muted">na lista de espera</p>
             </Card>
           </div>
+
+          <Disclosure
+            title="Vitrine"
+            icon={<Star />}
+            defaultOpen
+            summary={
+              merchSummary ? `Pode aparecer em ${merchSummary}` : 'Sem seleção especial na vitrine'
+            }
+          >
+            <p className="t-caption mb-3 text-muted">
+              Escolha onde este produto pode entrar. Em Aparência, uma vitrine pode mostrar só
+              novidades, destaques ou promoções.
+            </p>
+            <Toggle
+              checked={markedNew}
+              onChange={(v) => markProduct(NEW_TAG, v)}
+              label="Entrar em “Novidades”"
+              description="Para lançamentos e produtos recém-chegados."
+            />
+            <Toggle
+              checked={markedFeatured}
+              onChange={(v) => markProduct(FEATURED_TAG, v)}
+              label="Entrar em “Destaques”"
+              description="Para o que você quer vender primeiro. A vitrine automática também dá preferência aos destaques."
+            />
+          </Disclosure>
 
           <Disclosure
             title="Disponibilidade"

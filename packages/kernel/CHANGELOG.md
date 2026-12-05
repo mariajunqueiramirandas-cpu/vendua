@@ -3,6 +3,15 @@
 Semver, per docs/architecture/11-backward-compatibility.md: minors and patches
 never need a storefront edit; a major only ships with a Contract major.
 
+## 1.36.0
+
+Merchandising rails — additive; existing templates keep their automatic rail.
+
+- `sdk:product-list` gains `source`: `auto` (everything, products tagged `destaque` first),
+  `featured` (tag `destaque`), `new` (tag `novidade`) or `promo` (a live strike-through price).
+  The tags match in any casing.
+- A filtered rail without an explicit title reads "Destaques", "Novidades" or "Promoções".
+
 ## 1.35.0
 
 - Online card checkout uses the store's `PaymentNext.maxInstallments` when Core supplies it.

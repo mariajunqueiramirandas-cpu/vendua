@@ -66,6 +66,7 @@ import { emitAdminTx } from './live.ts';
 import { storeTz } from './routes-orders.ts';
 
 const MAX_PRICE = 10_000_000;
+const MERCH_TAGS = ['destaque', 'novidade'] as const;
 /** a menu photo, decoded; the admin shrinks it first (the app's 4 MiB body cap holds its base64) */
 const PHOTO_MAX = 2 * 1024 * 1024;
 const PHOTO_JSON_MAX = 3 * 1024 * 1024;
@@ -693,6 +694,24 @@ export function mountCatalog(d: AdminDeps) {
         set.preorder_lead_days = int(body.preorderLeadDays, 'preorderLeadDays', 0, 60);
         changes.push('antecedência');
       }
+      const merch = isObj(body.merchTag)
+        ? {
+            tag: oneOf(
+              text(body.merchTag.tag, 'merchTag.tag', 30, 1).toLowerCase(),
+              'merchTag.tag',
+              MERCH_TAGS,
+            ),
+            on: bool(body.merchTag.on, 'merchTag.on'),
+          }
+        : null;
+      if (body.merchTag !== undefined && !merch)
+        throw new HttpError(422, 'BAD_REQUEST', 'merchTag must be an object', {
+          field: 'merchTag',
+        });
+      if (merch && body.tags !== undefined)
+        throw new HttpError(422, 'BAD_REQUEST', 'send tags or merchTag, not both', {
+          field: 'merchTag',
+        });
       if (body.tags !== undefined) {
         if (!Array.isArray(body.tags) || body.tags.length > 12)
           throw new HttpError(422, 'BAD_REQUEST', 'tags: at most 12', { field: 'tags' });
@@ -710,6 +729,30 @@ export function mountCatalog(d: AdminDeps) {
       }
       if (Object.keys(set).length)
         await tx`update products set ${tx(set as never)} where tenant_id = ${t.id} and id = ${id}`;
+      if (merch) {
+        const tags = before.tags.map((t) => t.toLowerCase());
+        if (merch.on && !tags.includes(merch.tag) && before.tags.length >= 12)
+          throw new HttpError(422, 'BAD_REQUEST', 'tags: at most 12', { field: 'merchTag' });
+        if (merch.on)
+          await tx`
+            update products set tags =
+              coalesce((
+                select jsonb_agg(value) from jsonb_array_elements(tags) v(value)
+                where lower(value #>> '{}') <> ${merch.tag}
+              ), '[]'::jsonb) || ${tx.json([merch.tag])}
+            where tenant_id = ${t.id} and id = ${id}
+          `;
+        else
+          await tx`
+            update products set tags =
+              coalesce((
+                select jsonb_agg(value) from jsonb_array_elements(tags) v(value)
+                where lower(value #>> '{}') <> ${merch.tag}
+              ), '[]'::jsonb)
+            where tenant_id = ${t.id} and id = ${id}
+          `;
+        changes.push('vitrine');
+      }
 
       // availability goes through setStock so a restock wakes the waitlist
       let status: string | undefined;
@@ -761,6 +804,7 @@ export function mountCatalog(d: AdminDeps) {
           'stockQuantity',
           'categoryId',
           'costCents',
+          'tags',
         ]),
         after: pick(after, [
           'name',
@@ -770,6 +814,7 @@ export function mountCatalog(d: AdminDeps) {
           'stockQuantity',
           'categoryId',
           'costCents',
+          'tags',
         ]),
       });
       await emitAdminTx(tx, t.id, 'catalog', id);

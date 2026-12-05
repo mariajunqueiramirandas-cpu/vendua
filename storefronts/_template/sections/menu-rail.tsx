@@ -4,11 +4,14 @@ import {
   category,
   defineSection,
   number,
+  priceDisplay,
+  select,
   text,
   useCatalog,
   useCopy,
   usePageContext,
   useReducedMotion,
+  type CatalogProduct,
   type SectionProps,
 } from '@vendua/kernel';
 import { DishCard, type DishLabels } from './_shared/Dish.tsx';
@@ -16,9 +19,15 @@ import { DishCard, type DishLabels } from './_shared/Dish.tsx';
 // A swipeable row of dishes: the store's highlights on the home page, "peça também" under a product.
 export const schema = defineSection({
   type: 'store:menu-rail',
+  title: 'Vitrine',
+  addable: true,
   settings: {
-    title: text({ max: 60, default: 'Destaques' }),
+    title: text({ max: 60 }),
     category: category(),
+    source: select(['auto', 'featured', 'new', 'promo'], {
+      default: 'auto',
+      label: 'Quais produtos',
+    }),
     limit: number({ min: 2, max: 12, default: 8 }),
     addLabel: text({ max: 30, default: 'adicionar' }),
     soldOutLabel: text({ max: 30, default: 'esgotado' }),
@@ -30,6 +39,21 @@ export const schema = defineSection({
     nextLabel: text({ max: 30, default: 'Próximos' }),
   },
 });
+
+type RailSource = 'auto' | 'featured' | 'new' | 'promo';
+
+const inRailSource = (p: CatalogProduct, source: RailSource) => {
+  if (source === 'featured') return (p.tags ?? []).some((t) => t.toLowerCase() === 'destaque');
+  if (source === 'new') return (p.tags ?? []).some((t) => t.toLowerCase() === 'novidade');
+  if (source === 'promo') return priceDisplay(p).form === 'promo';
+  return true;
+};
+
+const isFeatured = (p: CatalogProduct) =>
+  (p.tags ?? []).some((t) => t.toLowerCase() === 'destaque');
+
+const featuredFirst = (a: CatalogProduct, b: CatalogProduct) =>
+  Number(!isFeatured(a)) - Number(!isFeatured(b));
 
 // which ends of the strip still have dishes past them
 function useEnds(list: RefObject<HTMLOListElement>, count: number) {
@@ -71,25 +95,42 @@ export default function MenuRail({ settings: s }: SectionProps<typeof schema>) {
       .filter((c) => !s.category || c.slug === s.category)
       .map((c) => ({
         name: c.name,
-        products: c.products.filter((p) => p.status === 'active' && p.slug !== params.slug),
+        products: c.products
+          .filter(
+            (p) => p.status === 'active' && p.slug !== params.slug && inRailSource(p, s.source),
+          )
+          .sort(
+            (a, b) =>
+              (s.source === 'auto' ? featuredFirst(a, b) : 0) ||
+              Number(!a.imageUrl) - Number(!b.imageUrl),
+          ),
       }));
     const rounds: { product: (typeof pool)[number]['products'][number]; category: string }[] = [];
-    for (let i = 0; rounds.length < s.limit && pool.some((c) => c.products[i]); i++)
+    for (let i = 0; pool.some((c) => c.products[i]); i++)
       for (const c of pool)
         if (c.products[i]) rounds.push({ product: c.products[i]!, category: c.name });
-    return rounds
-      .slice(0, s.limit)
-      .sort((a, b) => Number(!a.product.imageUrl) - Number(!b.product.imageUrl));
-  }, [categories, s.category, s.limit, params.slug]);
+    const ordered =
+      s.source === 'auto'
+        ? [
+            ...rounds.filter((x) => isFeatured(x.product)),
+            ...rounds.filter((x) => !isFeatured(x.product)),
+          ]
+        : rounds;
+    return ordered.slice(0, s.limit);
+  }, [categories, s.category, s.source, s.limit, params.slug]);
 
   const ends = useEnds(list, picks.length);
 
-  if (picks.length < 2) return null;
+  if (picks.length === 0) return null;
 
   const page = (dir: 1 | -1) => {
     const el = list.current;
     if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: still ? 'auto' : 'smooth' });
   };
+
+  const title =
+    s.title ??
+    (s.source === 'new' ? 'Novidades' : s.source === 'promo' ? 'Promoções' : 'Destaques');
 
   const labels: DishLabels = {
     add: s.addLabel,
@@ -104,7 +145,7 @@ export default function MenuRail({ settings: s }: SectionProps<typeof schema>) {
     <section className="rail" aria-labelledby={titleId}>
       <div className="rail-head">
         <h2 id={titleId} className="rail-title">
-          {s.title}
+          {title}
         </h2>
         {ends.start && ends.end ? null : (
           <div className="rail-nav">
