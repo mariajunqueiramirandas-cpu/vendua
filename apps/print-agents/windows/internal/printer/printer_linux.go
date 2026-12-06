@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -60,10 +61,50 @@ func sendSerial(ctx context.Context, port string, baud int, writeTimeout time.Du
 	stop := context.AfterFunc(ctx, func() { _ = f.SetWriteDeadline(time.Now()) })
 	defer stop()
 	_ = f.SetWriteDeadline(time.Now().Add(serialBudget(writeTimeout, baud, len(data))))
-	if _, err := f.Write(data); err != nil {
+	if err := writeFull(f, data); err != nil {
+		return &Error{Msg: "Falha ao enviar para a impressora (" + port + ")", Err: err}
+	}
+	// close can drop bytes still queued in the serial driver; drain them first
+	if err := drainSerial(f); err != nil {
 		return &Error{Msg: "Falha ao enviar para a impressora (" + port + ")", Err: err}
 	}
 	return nil
+}
+
+func writeFull(f *os.File, data []byte) error {
+	for len(data) > 0 {
+		n, err := f.Write(data)
+		if n > 0 {
+			data = data[n:]
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return io.ErrUnexpectedEOF
+		}
+	}
+	return nil
+}
+
+// drainSerial is tcdrain(3): ioctl(TCSBRK, 1) waits until the driver has
+// transmitted every byte accepted by Write.
+func drainSerial(f *os.File) error {
+	rc, err := f.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var terr error
+	err = rc.Control(func(fd uintptr) {
+		_, _, errno := unix.Syscall(unix.SYS_IOCTL, fd, unix.TCSBRK, 1)
+		if errno != 0 {
+			terr = errno
+		}
+	})
+	if err != nil {
+		return err
+	}
+	return terr
 }
 
 func setRaw(f *os.File, speed uint32) error {
