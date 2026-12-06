@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -61,28 +60,12 @@ func sendSerial(ctx context.Context, port string, baud int, writeTimeout time.Du
 	stop := context.AfterFunc(ctx, func() { _ = f.SetWriteDeadline(time.Now()) })
 	defer stop()
 	_ = f.SetWriteDeadline(time.Now().Add(serialBudget(writeTimeout, baud, len(data))))
-	if err := writeFull(f, data); err != nil {
+	if _, err := f.Write(data); err != nil {
 		return &Error{Msg: "Falha ao enviar para a impressora (" + port + ")", Err: err}
 	}
 	// close can drop bytes still queued in the serial driver; drain them first
 	if err := drainSerial(f); err != nil {
 		return &Error{Msg: "Falha ao enviar para a impressora (" + port + ")", Err: err}
-	}
-	return nil
-}
-
-func writeFull(f *os.File, data []byte) error {
-	for len(data) > 0 {
-		n, err := f.Write(data)
-		if n > 0 {
-			data = data[n:]
-		}
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return io.ErrUnexpectedEOF
-		}
 	}
 	return nil
 }
