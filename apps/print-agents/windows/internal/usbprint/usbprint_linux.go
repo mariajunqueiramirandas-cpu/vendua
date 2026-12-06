@@ -84,7 +84,58 @@ func Write(ctx context.Context, d Device, timeout time.Duration, data []byte) er
 		}
 		data = data[w:]
 	}
+	// usblp's nonblocking write can report the last chunk as written while its
+	// USB transfer is still pending; closing the device would cancel that tail.
+	if err := waitWritten(ctx, f, timeout); err != nil {
+		return withStatus(f, err)
+	}
 	return nil
+}
+
+func waitWritten(ctx context.Context, f *os.File, timeout time.Duration) error {
+	rc, err := f.SyscallConn()
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return ErrTimeout
+		}
+		var revents int16
+		var perr error
+		err := rc.Control(func(fd uintptr) {
+			step := min(remaining, 100*time.Millisecond)
+			ms := max(int(step/time.Millisecond), 1)
+			fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLOUT}}
+			n, err := unix.Poll(fds, ms)
+			switch {
+			case err != nil:
+				perr = err
+			case n > 0:
+				revents = fds[0].Revents
+			}
+		})
+		if err != nil {
+			return err
+		}
+		if errors.Is(perr, syscall.EINTR) {
+			continue
+		}
+		if perr != nil {
+			return perr
+		}
+		if revents&(unix.POLLERR|unix.POLLHUP|unix.POLLNVAL) != 0 {
+			return ErrNotFound
+		}
+		if revents&unix.POLLOUT != 0 {
+			return nil
+		}
+	}
 }
 
 func withStatus(f *os.File, err error) error {

@@ -27,6 +27,9 @@ const METHOD: Record<string, string> = {
 /** a job printed this long after it was queued says so at the top */
 export const LATE_AFTER_MS = 10 * 60_000;
 
+/** blank lines after the ticket's last line, so the paper clears fingers and cutters */
+const BOTTOM_FEED_LINES = 6;
+
 const brl = (cents: number) =>
   `R$ ${(cents / 100)
     .toFixed(2)
@@ -55,7 +58,7 @@ function copies(o: PrintOptions, draw: (r: Receipt) => void): Uint8Array {
   const r = new Receipt(o.paper, o.codepage);
   for (let i = 0; i < o.copies; i++) {
     draw(r);
-    r.feed(4);
+    r.feed(BOTTOM_FEED_LINES);
     if (o.cut) r.cut();
   }
   return r.done();

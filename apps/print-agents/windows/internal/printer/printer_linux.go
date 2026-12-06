@@ -59,11 +59,60 @@ func sendSerial(ctx context.Context, port string, baud int, writeTimeout time.Du
 	}
 	stop := context.AfterFunc(ctx, func() { _ = f.SetWriteDeadline(time.Now()) })
 	defer stop()
-	_ = f.SetWriteDeadline(time.Now().Add(serialBudget(writeTimeout, baud, len(data))))
+	deadline := time.Now().Add(serialBudget(writeTimeout, baud, len(data)))
+	_ = f.SetWriteDeadline(deadline)
 	if _, err := f.Write(data); err != nil {
 		return &Error{Msg: "Falha ao enviar para a impressora (" + port + ")", Err: err}
 	}
+	// close can drop bytes still queued in the serial driver; drain them first
+	if err := drainSerial(ctx, f, deadline); err != nil {
+		return &Error{Msg: "Falha ao enviar para a impressora (" + port + ")", Err: err}
+	}
 	return nil
+}
+
+// drainSerial waits for the driver's output queue to empty. Unlike tcdrain it
+// stays inside the job's deadline: a stalled port fails instead of blocking its queue.
+func drainSerial(ctx context.Context, f *os.File, deadline time.Time) error {
+	for {
+		queued, err := serialOutQueue(f)
+		if err != nil {
+			return err
+		}
+		if queued == 0 {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return os.ErrDeadlineExceeded
+		}
+		t := time.NewTimer(min(remaining, 50*time.Millisecond))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+}
+
+func serialOutQueue(f *os.File) (int, error) {
+	rc, err := f.SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+	var queued int
+	var ioerr error
+	err = rc.Control(func(fd uintptr) {
+		queued, ioerr = unix.IoctlGetInt(int(fd), unix.TIOCOUTQ)
+	})
+	if err != nil {
+		return 0, err
+	}
+	return queued, ioerr
 }
 
 func setRaw(f *os.File, speed uint32) error {

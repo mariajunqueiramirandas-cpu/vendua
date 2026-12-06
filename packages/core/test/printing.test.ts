@@ -114,6 +114,7 @@ describe('ESC/POS', () => {
       now,
     );
     expect(count(uncut, CUT)).toBe(0);
+    expect([...uncut.slice(-3)]).toEqual([0x1b, 0x64, 6]);
     expect(has(uncut, bytes('*** IMPRESSAO ATRASADA ***'))).toBe(true);
 
     // a partial refund leaves the rest captured: the door must not charge again
