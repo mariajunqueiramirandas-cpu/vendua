@@ -93,6 +93,10 @@ func Write(ctx context.Context, d Device, timeout time.Duration, data []byte) er
 }
 
 func waitWritten(ctx context.Context, f *os.File, timeout time.Duration) error {
+	rc, err := f.SyscallConn()
+	if err != nil {
+		return err
+	}
 	deadline := time.Now().Add(timeout)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -102,15 +106,28 @@ func waitWritten(ctx context.Context, f *os.File, timeout time.Duration) error {
 		if remaining <= 0 {
 			return ErrTimeout
 		}
-		revents, err := pollWritable(f, min(remaining, 100*time.Millisecond))
-		if errors.Is(err, syscall.EINTR) {
-			continue
-		}
+		var revents int16
+		var perr error
+		err := rc.Control(func(fd uintptr) {
+			step := min(remaining, 100*time.Millisecond)
+			ms := max(int(step/time.Millisecond), 1)
+			fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLOUT}}
+			n, err := unix.Poll(fds, ms)
+			switch {
+			case err != nil:
+				perr = err
+			case n > 0:
+				revents = fds[0].Revents
+			}
+		})
 		if err != nil {
 			return err
 		}
-		if revents == 0 {
+		if errors.Is(perr, syscall.EINTR) {
 			continue
+		}
+		if perr != nil {
+			return perr
 		}
 		if revents&(unix.POLLERR|unix.POLLHUP|unix.POLLNVAL) != 0 {
 			return ErrNotFound
@@ -119,36 +136,6 @@ func waitWritten(ctx context.Context, f *os.File, timeout time.Duration) error {
 			return nil
 		}
 	}
-}
-
-func pollWritable(f *os.File, timeout time.Duration) (int16, error) {
-	rc, err := f.SyscallConn()
-	if err != nil {
-		return 0, err
-	}
-	revents := int16(-1)
-	var perr error
-	err = rc.Control(func(fd uintptr) {
-		fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLOUT}}
-		ms := int(timeout / time.Millisecond)
-		if ms < 1 {
-			ms = 1
-		}
-		n, err := unix.Poll(fds, ms)
-		if err != nil {
-			perr = err
-			return
-		}
-		if n == 0 {
-			revents = 0
-			return
-		}
-		revents = fds[0].Revents
-	})
-	if err != nil {
-		return 0, err
-	}
-	return revents, perr
 }
 
 func withStatus(f *os.File, err error) error {
