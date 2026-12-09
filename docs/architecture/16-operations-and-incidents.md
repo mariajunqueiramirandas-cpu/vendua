@@ -19,16 +19,16 @@ what replaces it is blast-radius engineering.
 
 ## Blast-radius analysis
 
-| Component             | Failure blast radius                   | Mitigation                                                                  |
-| --------------------- | -------------------------------------- | --------------------------------------------------------------------------- |
-| Edge                  | All storefronts                        | ≥2 nodes; static artifacts cached; `v.js` kill switch still works from CDN  |
-| Core                  | All live data (status, cart, checkout) | Multi-instance; static shells keep serving; loader overlays inform shoppers |
-| Postgres              | Everything above                       | Managed HA or rehearsed failover; PITR backups; restore drill quarterly     |
-| Artifact store        | New deploys only                       | Edge keeps serving last-known-good from cache                               |
-| MP API                | Payments only                          | Degrade to WhatsApp ordering ([13](13-payments.md))                         |
-| Control Plane         | Operations pause                       | Nothing customer-facing depends on it                                       |
-| A Kernel train        | Bounded by rings by design             | Gates halt promotion; per-ring rollback                                     |
-| A storefront artifact | One tenant                             | Re-promote previous release                                                 |
+| Component             | Failure blast radius                   | Mitigation                                                                                                   |
+| --------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Edge                  | All storefronts                        | ≥2 nodes; static artifacts cached; `v.js` kill switch still works from CDN                                   |
+| Core                  | All live data (status, cart, checkout) | Multi-instance; static shells keep serving; loader overlays inform shoppers                                  |
+| Postgres              | Everything above                       | Automated logical backups to R2 ([backups](../deploy/backups.md)); restore drill quarterly; HA/PITR at scale |
+| Artifact store        | New deploys only                       | Edge keeps serving last-known-good from cache                                                                |
+| MP API                | Payments only                          | Degrade to WhatsApp ordering ([13](13-payments.md))                                                          |
+| Control Plane         | Operations pause                       | Nothing customer-facing depends on it                                                                        |
+| A Kernel train        | Bounded by rings by design             | Gates halt promotion; per-ring rollback                                                                      |
+| A storefront artifact | One tenant                             | Re-promote previous release                                                                                  |
 
 ## The kill switch
 

@@ -49,7 +49,7 @@ Storefronts are **artifacts, not services** — nothing per-tenant ever runs.
   only if static-first measurably fails SEO/personalization. Artifact format
   already emits a server entry.
 - **Infra**: Dokploy VPS for Core/CP/edge/Postgres; S3-compatible (R2/MinIO)
-  for artifacts/media; edge wants ≥2 nodes at scale.
+  for artifacts/media and automated Postgres backups; edge wants ≥2 nodes at scale.
 
 ## Control Plane (`08`)
 

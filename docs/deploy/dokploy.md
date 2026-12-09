@@ -15,62 +15,65 @@ Dokploy → **Compose** → point at this repo → compose file path
 
 Copy `.env.example` into the service's environment and fill it in:
 
-| Variable                                   | Purpose                                                           |
-| ------------------------------------------ | ----------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`                        | Postgres superuser (migrations run as it)                         |
-| `VENDUA_APP_DB_PASSWORD`                   | `vendua_app` app role — rotated on migrate                        |
-| `SESSION_SECRET`                           | signs `vst.*` session tokens — required, stable across restarts   |
-| `CONTROL_SECRET`                           | staff login key for the CRM at `/control/` — keep distinct        |
-| `SEED_DEMO`                                | `1` creates the quero-pudim store if missing; `0` (default) = off |
-| `SEED_OWNER_NAME` / `_PHONE` / `_EMAIL`    | that store's admin owner when the seed creates it (fake if unset) |
-| `VENDUA_ALLOW_RESET`                       | `1` = the CRM can wipe the instance (test instances only, below)  |
-| `SEED_DOMAINS`                             | `slug:public-domain` per storefront — registers real domains      |
-| `VENDUA_PROXY_HOPS`                        | XFF trusted suffix length — `1` for the Traefik→edge/nginx chain  |
-| `VENDUA_EDGE_SECRET`                       | the edge's key for Core's `/edge/v1/resolve` — required           |
-| `VENDUA_SYNC_SECRET`                       | domains-sync's key for Core's `/sync/v1` (own domains)            |
-| `DOMAINS_SYNC_DENY`                        | admin, CRM and site hosts domains-sync must never route           |
-| `VENDUA_SITE_ROUTINE_URL` / `_TOKEN`       | the site builder's Claude Code routine ([setup](site-builder.md)) |
-| `VENDUA_GITHUB_REPO` / `_TOKEN`            | the site builder merges PRs and reads the merged design           |
-| `VENDUA_GITHUB_WEBHOOK_SECRET`             | verifies GitHub's webhook at `/control/v1/github/webhook`         |
-| `VENDUA_EDGE_IPV4` / `VENDUA_EDGE_IPV6`    | the VPS's public addresses, written into hosted zones             |
-| `CLOUDFLARE_API_TOKEN` / `_ACCOUNT_ID`     | Cloudflare hosts delegated and included domains (Zone+DNS Edit)   |
-| `OPENPROVIDER_USERNAME` / `_PASSWORD`      | the Openprovider API user that registers Pangolim's `.com.br`     |
-| `OPENPROVIDER_CONTACT_HANDLE`              | Venduá's Openprovider contact: admin/tech/billing of each domain  |
-| `OPENPROVIDER_PROVIDER_NAME`               | the provider name owners pick at registro.br (conflict steps)     |
-| `VENDUA_ARTIFACTS`                         | release store: unset = the `artifacts` volume; `s3://bucket/pfx`  |
-| `VENDUA_PUBLISH_SECRET`                    | CI's storefront publish key ([zero-downtime](zero-downtime.md))   |
-| `S3_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY`  | with an `s3://` store: R2/MinIO credentials                       |
-| `S3_ENDPOINT` / `S3_REGION`                | with an `s3://` store: the endpoint (R2: account URL), region     |
-| `VENDUA_PROBES`                            | `1` (default) = synthetic probes verify deployments and alert     |
-| `VENDUA_PROBE_ORIGIN`                      | unset = probe `https://<host>`; `http://edge:8080` = edge only    |
-| `GIT_COMMIT`                               | optional: the commit releases record (else `unknown`)             |
-| `VENDUA_ADMIN_HOST`                        | the merchant admin's own domain, e.g. `painel.example.com`        |
-| `VENDUA_STORE_DOMAIN`                      | stores live at `<slug>.<domain>` — the admin's store links        |
-| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`   | web push (`npx web-push generate-vapid-keys`); boot logs if bad   |
-| `APNS_KEY_P8` / `_KEY_ID` / `_TEAM_ID`     | the app's iOS alerts (APNs auth key); `APNS_TOPIC` = bundle id    |
-| `FCM_SERVICE_ACCOUNT_JSON`                 | the app's Android alerts (Firebase service account JSON)          |
-| `VENDUA_ADMIN_MIN_NATIVE`                  | oldest app shell served; older ones get the store-update screen   |
-| `VENDUA_IOS_APP_IDS`                       | Universal Links: `<TEAMID>.br.com.vendua.painel`                  |
-| `VENDUA_ANDROID_CERT_SHA256`               | App Links: the Play app signing key's SHA-256                     |
-| `VENDUA_REVIEW_LOGIN`                      | App Review's sign-in, `<phone>:<code>` (demo stores only)         |
-| `VENDUA_SUPPORT_WHATSAPP`                  | Ajuda's "chamar no WhatsApp" number (digits; optional)            |
-| `RESEND_API_KEY`                           | email driver — sending + fetching received bodies                 |
-| `RESEND_WEBHOOK_SECRET`                    | svix signing secret of the inbound webhook (see below)            |
-| `MONID_API_KEY`                            | monid.ai enrichment tools (unset → hidden from the agent)         |
-| `GOOGLE_CALENDAR_SERVICE_ACCOUNT_JSON_B64` | service-account key, base64'd — meeting → gcal sync (optional)    |
-| `GOOGLE_CALENDAR_ID`                       | target calendar id for the gcal sync                              |
-| `DAILY_API_KEY`                            | daily.co per-meeting video rooms (unset → static roomUrl)         |
-| `IG_SIDECAR_SECRET`                        | Instagram DMs — Core↔ig-sidecar shared secret (see below)         |
-| `IG_PROXY`                                 | static residential proxy for the ig-sidecar (recommended)         |
-| `TELEGRAM_BOT_TOKEN`                       | the team's Telegram bot — see [telegram.md](telegram.md)          |
-| `MP_CLIENT_ID` / `MP_CLIENT_SECRET`        | Venduá's Mercado Pago application — stores connect by OAuth       |
-| `MP_WEBHOOK_SECRET`                        | the application's webhook signing secret (x-signature)            |
-| `MP_PLATFORM_ACCESS_TOKEN`                 | Venduá's own MP account — plan billing (assinatura + Pix)         |
-| `MP_PUBLIC_KEY`                            | optional: card-form fallback key; MercadoPago.js in the admin     |
-| `VENDUA_SIGNUP_ACCESS_CODE`                | signup without MP; staff mark the plan invoices paid (≥ 12 chars) |
-| `VENDUA_SECRETS_KEY`                       | seals stores' MP tokens at rest (falls back to SESSION_SECRET)    |
-| `WA_MAX_SESSIONS`                          | stores' WhatsApp sockets one `wa-gateway` holds (default 300)     |
-| `WA_MIN_SEND_GAP_MS` / `WA_MAX_PER_HOUR`   | per-store pacing of shopper messages (1500 ms, 200/h)             |
+| Variable                                         | Purpose                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`                              | Postgres superuser (migrations run as it)                                 |
+| `VENDUA_APP_DB_PASSWORD`                         | `vendua_app` app role — rotated on migrate                                |
+| `SESSION_SECRET`                                 | signs `vst.*` session tokens — required, stable across restarts           |
+| `CONTROL_SECRET`                                 | staff login key for the CRM at `/control/` — keep distinct                |
+| `SEED_DEMO`                                      | `1` creates the quero-pudim store if missing; `0` (default) = off         |
+| `SEED_OWNER_NAME` / `_PHONE` / `_EMAIL`          | that store's admin owner when the seed creates it (fake if unset)         |
+| `VENDUA_ALLOW_RESET`                             | `1` = the CRM can wipe the instance (test instances only, below)          |
+| `SEED_DOMAINS`                                   | `slug:public-domain` per storefront — registers real domains              |
+| `VENDUA_PROXY_HOPS`                              | XFF trusted suffix length — `1` for the Traefik→edge/nginx chain          |
+| `VENDUA_EDGE_SECRET`                             | the edge's key for Core's `/edge/v1/resolve` — required                   |
+| `VENDUA_SYNC_SECRET`                             | domains-sync's key for Core's `/sync/v1` (own domains)                    |
+| `DOMAINS_SYNC_DENY`                              | admin, CRM and site hosts domains-sync must never route                   |
+| `VENDUA_SITE_ROUTINE_URL` / `_TOKEN`             | the site builder's Claude Code routine ([setup](site-builder.md))         |
+| `VENDUA_GITHUB_REPO` / `_TOKEN`                  | the site builder merges PRs and reads the merged design                   |
+| `VENDUA_GITHUB_WEBHOOK_SECRET`                   | verifies GitHub's webhook at `/control/v1/github/webhook`                 |
+| `VENDUA_EDGE_IPV4` / `VENDUA_EDGE_IPV6`          | the VPS's public addresses, written into hosted zones                     |
+| `CLOUDFLARE_API_TOKEN` / `_ACCOUNT_ID`           | Cloudflare hosts delegated and included domains (Zone+DNS Edit)           |
+| `OPENPROVIDER_USERNAME` / `_PASSWORD`            | the Openprovider API user that registers Pangolim's `.com.br`             |
+| `OPENPROVIDER_CONTACT_HANDLE`                    | Venduá's Openprovider contact: admin/tech/billing of each domain          |
+| `OPENPROVIDER_PROVIDER_NAME`                     | the provider name owners pick at registro.br (conflict steps)             |
+| `VENDUA_ARTIFACTS`                               | release store: unset = the `artifacts` volume; `s3://bucket/pfx`          |
+| `VENDUA_PUBLISH_SECRET`                          | CI's storefront publish key ([zero-downtime](zero-downtime.md))           |
+| `S3_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY`        | with an `s3://` store: R2/MinIO credentials                               |
+| `S3_ENDPOINT` / `S3_REGION`                      | with an `s3://` store: the endpoint (R2: account URL), region             |
+| `VENDUA_BACKUP_S3_URI`                           | Postgres backups: `s3://<backup-bucket>/postgres` ([backups](backups.md)) |
+| `BACKUP_S3_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` | backup bucket credentials (separate token recommended)                    |
+| `BACKUP_S3_ENDPOINT` / `BACKUP_S3_REGION`        | backup bucket endpoint (R2: account URL), region (`auto`)                 |
+| `VENDUA_PROBES`                                  | `1` (default) = synthetic probes verify deployments and alert             |
+| `VENDUA_PROBE_ORIGIN`                            | unset = probe `https://<host>`; `http://edge:8080` = edge only            |
+| `GIT_COMMIT`                                     | optional: the commit releases record (else `unknown`)                     |
+| `VENDUA_ADMIN_HOST`                              | the merchant admin's own domain, e.g. `painel.example.com`                |
+| `VENDUA_STORE_DOMAIN`                            | stores live at `<slug>.<domain>` — the admin's store links                |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`         | web push (`npx web-push generate-vapid-keys`); boot logs if bad           |
+| `APNS_KEY_P8` / `_KEY_ID` / `_TEAM_ID`           | the app's iOS alerts (APNs auth key); `APNS_TOPIC` = bundle id            |
+| `FCM_SERVICE_ACCOUNT_JSON`                       | the app's Android alerts (Firebase service account JSON)                  |
+| `VENDUA_ADMIN_MIN_NATIVE`                        | oldest app shell served; older ones get the store-update screen           |
+| `VENDUA_IOS_APP_IDS`                             | Universal Links: `<TEAMID>.br.com.vendua.painel`                          |
+| `VENDUA_ANDROID_CERT_SHA256`                     | App Links: the Play app signing key's SHA-256                             |
+| `VENDUA_REVIEW_LOGIN`                            | App Review's sign-in, `<phone>:<code>` (demo stores only)                 |
+| `VENDUA_SUPPORT_WHATSAPP`                        | Ajuda's "chamar no WhatsApp" number (digits; optional)                    |
+| `RESEND_API_KEY`                                 | email driver — sending + fetching received bodies                         |
+| `RESEND_WEBHOOK_SECRET`                          | svix signing secret of the inbound webhook (see below)                    |
+| `MONID_API_KEY`                                  | monid.ai enrichment tools (unset → hidden from the agent)                 |
+| `GOOGLE_CALENDAR_SERVICE_ACCOUNT_JSON_B64`       | service-account key, base64'd — meeting → gcal sync (optional)            |
+| `GOOGLE_CALENDAR_ID`                             | target calendar id for the gcal sync                                      |
+| `DAILY_API_KEY`                                  | daily.co per-meeting video rooms (unset → static roomUrl)                 |
+| `IG_SIDECAR_SECRET`                              | Instagram DMs — Core↔ig-sidecar shared secret (see below)                 |
+| `IG_PROXY`                                       | static residential proxy for the ig-sidecar (recommended)                 |
+| `TELEGRAM_BOT_TOKEN`                             | the team's Telegram bot — see [telegram.md](telegram.md)                  |
+| `MP_CLIENT_ID` / `MP_CLIENT_SECRET`              | Venduá's Mercado Pago application — stores connect by OAuth               |
+| `MP_WEBHOOK_SECRET`                              | the application's webhook signing secret (x-signature)                    |
+| `MP_PLATFORM_ACCESS_TOKEN`                       | Venduá's own MP account — plan billing (assinatura + Pix)                 |
+| `MP_PUBLIC_KEY`                                  | optional: card-form fallback key; MercadoPago.js in the admin             |
+| `VENDUA_SIGNUP_ACCESS_CODE`                      | signup without MP; staff mark the plan invoices paid (≥ 12 chars)         |
+| `VENDUA_SECRETS_KEY`                             | seals stores' MP tokens at rest (falls back to SESSION_SECRET)            |
+| `WA_MAX_SESSIONS`                                | stores' WhatsApp sockets one `wa-gateway` holds (default 300)             |
+| `WA_MIN_SEND_GAP_MS` / `WA_MAX_PER_HOUR`         | per-store pacing of shopper messages (1500 ms, 200/h)                     |
 
 Generate secrets with `openssl rand -hex 32`.
 

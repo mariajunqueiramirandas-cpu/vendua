@@ -30,6 +30,36 @@ services:
       driver: json-file
       options: { max-size: '10m', max-file: '3' }
 
+  # Compressed logical Postgres backups to R2 (docs/deploy/backups.md). With
+  # VENDUA_BACKUP_S3_URI unset it idles, so existing stacks deploy unchanged.
+  db-backup:
+    image: ${VENDUA_IMAGES:-ghcr.io/mariajunqueiramirandas-cpu}/vendua-db-backup:${VENDUA_IMAGE_TAG:-main}
+    environment:
+      PGHOST: db
+      PGUSER: vendua
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: vendua
+      VENDUA_BACKUP_S3_URI: ${VENDUA_BACKUP_S3_URI:-}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+      # falls back to these when the BACKUP_S3_* credentials are unset
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      BACKUP_CRON: '${BACKUP_CRON:-17 */6 * * *}'
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_ON_START: ${BACKUP_ON_START:-1}
+    # never two schedulers dumping at once
+    deploy:
+      update_config: { order: stop-first, failure_action: rollback, monitor: 30s }
+      rollback_config: { order: stop-first }
+      restart_policy: { condition: any, delay: 5s }
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+
   core:
     image: ${VENDUA_IMAGES:-ghcr.io/mariajunqueiramirandas-cpu}/vendua-core:${VENDUA_IMAGE_TAG:-main}
     environment:
