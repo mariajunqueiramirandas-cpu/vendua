@@ -68,8 +68,10 @@ if ! flock -n 9; then
 fi
 tmp=$(mktemp /tmp/vendua-backup.XXXXXX)
 meta=$(mktemp /tmp/vendua-backup-meta.XXXXXX)
+keys_file=$(mktemp /tmp/vendua-backup-keys.XXXXXX)
+listing=$(mktemp /tmp/vendua-backup-listing.XXXXXX)
 cleanup() {
-  rm -f "$tmp" "$meta"
+  rm -f "$tmp" "$meta" "$keys_file" "$listing"
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
@@ -113,15 +115,14 @@ awscli s3 cp "$meta" "s3://$bucket/${prefix:+$prefix/}latest.json" \
 cutoff_epoch=$(( $(date -u +%s) - retention_days * 86400 ))
 cutoff=$(date -u -d "@$cutoff_epoch" +%Y%m%dT%H%M%SZ | tr -d 'TZ')
 list_prefix=${prefix:+$prefix/}
-objects=$(awscli s3api list-objects-v2 \
+awscli s3api list-objects-v2 \
   --bucket "$bucket" \
   --prefix "$list_prefix" \
-  --query 'Contents[].Key' \
-  --output text) || fail 'listing old backups failed'
-[ "$objects" = None ] && objects=
+  --output json >"$listing" || fail 'listing old backups failed'
+jq -r '.Contents[]?.Key' <"$listing" >"$keys_file" || fail 'reading old backups failed'
 
 deleted=0
-for old_key in $objects; do
+while IFS= read -r old_key; do
   relative_key=${old_key#"$list_prefix"}
   case $relative_key in
     */*) continue ;;
@@ -139,6 +140,6 @@ for old_key in $objects; do
     awscli s3api delete-object --bucket "$bucket" --key "$old_key" || fail "failed to delete $old_key"
     deleted=$((deleted + 1))
   fi
-done
+done <"$keys_file"
 
 log "backup complete: s3://$bucket/$key sha256=$sha256 bytes=$bytes pruned=$deleted"
