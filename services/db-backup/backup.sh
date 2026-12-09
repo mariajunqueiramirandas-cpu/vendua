@@ -122,7 +122,11 @@ objects=$(awscli s3api list-objects-v2 \
 
 deleted=0
 for old_key in $objects; do
-  base=${old_key##*/}
+  relative_key=${old_key#"$list_prefix"}
+  case $relative_key in
+    */*) continue ;;
+  esac
+  base=${relative_key##*/}
   case $base in
     vendua-*.dump) ;;
     *) continue ;;
