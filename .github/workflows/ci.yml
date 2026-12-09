@@ -123,6 +123,33 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python -m unittest discover -s tests -t . -v
 
+  # services/db-backup is shell + a Docker image — the Bun jobs never see it
+  db-backup:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'push' ||
+      !contains(fromJSON('["labeled","unlabeled"]'), github.event.action)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: sh -n services/db-backup/backup.sh services/db-backup/entrypoint.sh
+      - run: docker build -t vendua-db-backup-ci services/db-backup
+      - name: Validate both deploy manifests
+        env:
+          POSTGRES_PASSWORD: x
+          VENDUA_APP_DB_PASSWORD: x
+          SESSION_SECRET: x
+          CONTROL_SECRET: x
+          VENDUA_EDGE_SECRET: x
+          WA_PLATFORM_TRANSPORT: gateway
+          VENDUA_ARTIFACTS: s3://artifacts
+          VENDUA_PGDATA_VOLUME: pgdata
+          VENDUA_ADMIN_HOST: admin.example.com
+          VENDUA_CRM_HOST: crm.example.com
+          VENDUA_SITE_HOST: site.example.com
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-stack.yml config --quiet
+
   # validates the merge ref (PR) / pushed commit (main) — the code that lands. Three runners at once:
   # the typecheck, the unit tests and the builds (+ Core's typecheck, the one long tsc, on its own
   # CPUs); `check` below reports them under the old name.

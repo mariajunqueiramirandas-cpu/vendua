@@ -8,7 +8,7 @@ works and stays the fallback.
 
 ```
 merge to main → ci (green) → deploy workflow (.github/workflows/deploy.yml)
-  images       8 images built on GitHub, pushed to ghcr.io/<owner>/vendua-<service>:{<sha>,main}
+  images       9 images built on GitHub, pushed to ghcr.io/<owner>/vendua-<service>:{<sha>,main}
   platform     Dokploy API → docker stack deploy docker-stack.yml
                  a service whose image changed: new task → healthy → old task out of the VIP → stopped
                  an unchanged service: untouched
@@ -79,7 +79,7 @@ needs a short maintenance window.
 1. **Image variables** on GitHub: `PUBLIC_ADMIN_URL`, `PUBLIC_GA_ID`, `PUBLIC_GOOGLE_ADS_ID` (the
    values Dokploy has now), `STT_MODEL` if not the default, and `STT_REDUCE_RANGE`: `0` when
    `grep -m1 -o -E 'avx512_vnni|avx_vnni' /proc/cpuinfo` prints something on the VPS, else `1`.
-   Then `DEPLOY_IMAGES=on` and run the workflow: eight `vendua-*` packages appear in GHCR.
+   Then `DEPLOY_IMAGES=on` and run the workflow: nine `vendua-*` packages appear in GHCR.
 2. **GHCR pull access:** Dokploy → Settings → Registry → add `ghcr.io` with a GitHub user and a
    classic token with `read:packages`. Check `docker pull ghcr.io/<owner>/vendua-core:main` works
    on the VPS.

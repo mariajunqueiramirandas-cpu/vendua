@@ -56,6 +56,7 @@ jobs:
         include:
           # wa-gateway runs the core image with its own entrypoint
           - { name: core, context: ., file: packages/core/Dockerfile }
+          - { name: db-backup, context: services/db-backup, file: services/db-backup/Dockerfile }
           - { name: edge, context: ., file: packages/edge/Dockerfile }
           - { name: domains-sync, context: ., file: packages/domains-sync/Dockerfile }
           - { name: crm, context: apps/control, file: apps/control/Dockerfile }
