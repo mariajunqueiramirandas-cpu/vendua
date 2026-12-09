@@ -60,7 +60,9 @@ esac
 [ -n "$bucket" ] || fail 'VENDUA_BACKUP_S3_URI has no bucket'
 
 lock=/tmp/vendua-db-backup.lock
-if ! mkdir "$lock" 2>/dev/null; then
+# flock dies with the process; a stale lock file must never skip backups.
+exec 9>"$lock"
+if ! flock -n 9; then
   log 'backup already running; skipping this trigger'
   exit 0
 fi
@@ -68,7 +70,6 @@ tmp=$(mktemp /tmp/vendua-backup.XXXXXX)
 meta=$(mktemp /tmp/vendua-backup-meta.XXXXXX)
 cleanup() {
   rm -f "$tmp" "$meta"
-  rmdir "$lock" 2>/dev/null || true
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
