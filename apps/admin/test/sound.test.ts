@@ -9,6 +9,7 @@ import {
   DEFAULT_ORDER_SOUND_BEEPS,
   DEFAULT_SOUND_VOLUME,
   ORDER_SOUND_STYLES,
+  renewAudio,
   setVolume,
   unlockAudio,
   type OrderSoundStyle,
@@ -88,6 +89,12 @@ class FakeAudioContext {
   resumes = 0;
   constructor() {
     FakeAudioContext.last = this;
+  }
+  closed = 0;
+  close() {
+    this.closed++;
+    this.state = 'closed';
+    return Promise.resolve();
   }
   resume() {
     this.resumes++;
@@ -228,5 +235,33 @@ describe('loud notification sounds', () => {
     unlockAudio();
     expect(ac.resumes).toBe(1);
     expect<AudioContextState>(ac.state).toBe('running');
+  });
+
+  test('renews the context only when the replacement really runs', async () => {
+    let blocked = false;
+    const made: FakeAudioContext[] = [];
+    (window as unknown as { AudioContext: unknown }).AudioContext = class extends FakeAudioContext {
+      constructor() {
+        super();
+        if (blocked) this.state = 'suspended';
+        made.push(this);
+      }
+      override resume() {
+        return blocked ? Promise.resolve() : super.resume();
+      }
+    };
+    unlockAudio();
+
+    blocked = true;
+    await renewAudio();
+    expect(made[1]!.closed).toBe(1);
+    chimeTicket();
+    expect(made[0]!.oscillators.length).toBeGreaterThan(0);
+
+    blocked = false;
+    await renewAudio();
+    chimeTicket();
+    expect(made).toHaveLength(3);
+    expect(made[2]!.oscillators.length).toBeGreaterThan(0);
   });
 });

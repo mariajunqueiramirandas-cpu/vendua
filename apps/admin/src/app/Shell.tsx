@@ -35,6 +35,7 @@ import {
   DEFAULT_ORDER_SOUND_BEEPS,
   DEFAULT_ORDER_SOUND_PLAYS,
   DEFAULT_SOUND_VOLUME,
+  keepAudioFresh,
   setVolume,
   unlockAudio,
 } from '../lib/sound.ts';
@@ -184,6 +185,7 @@ export function Shell({ children }: { children: ReactNode }) {
       orderSoundPlays ?? DEFAULT_ORDER_SOUND_PLAYS,
     );
   }, [volume, orderSoundStyle, orderSoundBeeps, orderSoundPlays]);
+  useEffect(() => keepAudioFresh(), []);
   useEffect(() => {
     setAnnouncer((t) => {
       if (liveRegion.current) liveRegion.current.textContent = t;
