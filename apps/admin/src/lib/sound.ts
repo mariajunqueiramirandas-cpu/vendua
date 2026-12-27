@@ -24,11 +24,16 @@ export function setVolume(v: number) {
   volume = Math.max(0, Math.min(1, v));
 }
 
-function audio(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  const C =
+function contextClass(): typeof AudioContext | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (
     window.AudioContext ??
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  );
+}
+
+function audio(): AudioContext | null {
+  const C = contextClass();
   if (!C) return null;
   if (ctx && (ctx.state === 'closed' || !(ctx instanceof C))) ctx = null;
   ctx ??= new C();
@@ -347,6 +352,51 @@ export function chimeCall() {
     2.2,
     { partials: BELL_PARTIALS, wave: 'triangle', hold: 0.55, scale: 0.25 },
   );
+}
+
+const RENEW_EVERY_MS = 60_000;
+const RENEW_SETTLE_MS = 1_000;
+// longer than any alert, so one still playing on the old context finishes
+const RETIRE_MS = 10_000;
+
+const close = (ac: AudioContext) => void ac.close?.().catch(() => undefined);
+
+let renewing = false;
+
+/**
+ * A context opened while the computer was still starting up can report "running" and play
+ * nothing until a reload, so swap in a new one, only once it proves it runs.
+ */
+export async function renewAudio() {
+  const C = contextClass();
+  const old = ctx;
+  if (!C || !old || renewing) return;
+  renewing = true;
+  try {
+    const fresh = new C();
+    // never settles while autoplay is blocked, so the state is checked after a wait instead
+    void fresh.resume().catch(() => undefined);
+    await new Promise((done) => setTimeout(done, RENEW_SETTLE_MS));
+    if (ctx !== old || fresh.state !== 'running') return close(fresh);
+    ctx = fresh;
+    setTimeout(() => close(old), RETIRE_MS);
+  } catch {
+    // no new context to be had: the current one stays
+  } finally {
+    renewing = false;
+  }
+}
+
+/** Renews the audio while the panel is open, and when speakers come or go. */
+export function keepAudioFresh() {
+  const renew = () => void renewAudio();
+  const timer = setInterval(renew, RENEW_EVERY_MS);
+  const devices = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
+  devices?.addEventListener?.('devicechange', renew);
+  return () => {
+    clearInterval(timer);
+    devices?.removeEventListener?.('devicechange', renew);
+  };
 }
 
 /** Browsers only allow audio after a gesture — call from any tap to arm it. */
