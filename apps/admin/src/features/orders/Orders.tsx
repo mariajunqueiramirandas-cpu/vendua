@@ -1,4 +1,4 @@
-import { CookingPot, ShareNetwork, SunDim, X } from '@phosphor-icons/react';
+import { ArrowsLeftRight, CheckCircle, CookingPot, ShareNetwork, SunDim, X } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -6,7 +6,7 @@ import { api, type Board, type Order, type OrderState } from '../../lib/api.ts';
 import { usePollWhenOffline, useVisibleOrderAlerts } from '../../lib/live.ts';
 import { useWakeLock, wakeLockSupported } from '../../lib/wakeLock.ts';
 import { qk } from '../../lib/query.ts';
-import { can, useSession } from '../../lib/session.ts';
+import { can, useFeature, useSession } from '../../lib/session.ts';
 import { Button, IconButton } from '../../ui/Button.tsx';
 import { cn } from '../../ui/cn.ts';
 import { EmptyState, ErrorState, Hint } from '../../ui/feedback.tsx';
@@ -18,7 +18,8 @@ import { HelpButton } from '../../ui/Page.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
 import { nextStep } from '../../ui/StateChip.tsx';
 import { useStoreQuery } from '../store/StatusPill.tsx';
-import { orderWhatsappUrl, usePrintOrder } from './actions.ts';
+import { orderWhatsappUrl, useMarkPaid, usePrintOrder } from './actions.ts';
+import { ChangePaymentSheet } from './ChangePaymentSheet.tsx';
 import {
   CancelSheet,
   canDelay,
@@ -27,6 +28,7 @@ import {
   PrintChoice,
   SoldOutList,
 } from './OrderDetail.tsx';
+import { paymentCapabilities } from './PaymentSection.tsx';
 import { useDeliveryAdvance } from './DeliveryAdvance.tsx';
 import { useHeldStates, withHeld } from './transition.ts';
 import { OrdersTabs } from './OrdersTabs.tsx';
@@ -77,6 +79,8 @@ export default function Orders() {
   const store = useStoreQuery().data;
   const s = useSession();
   const printing = usePrintOrder(s.store.name);
+  const paid = useMarkPaid();
+  const pdvOpen = useFeature('pdv');
   const nav = useNavigate();
   const now = useNow();
   const preload = usePreload();
@@ -86,6 +90,7 @@ export default function Orders() {
   const [selected, setSelected] = useState<string | null>(null);
   const [moreId, setMoreId] = useState<string | null>(null);
   const [cancel, setCancel] = useState<Order | null>(null);
+  const [changePayment, setChangePayment] = useState<Order | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const deliveryAdvance = useDeliveryAdvance();
   const known = useRef<Set<string> | null>(null);
@@ -157,6 +162,7 @@ export default function Orders() {
 
   const more = moreId ? (orders.find((o) => o.id === moreId) ?? null) : null;
   const setMore = (o: Order | null) => setMoreId(o?.id ?? null);
+  const moreCap = more ? paymentCapabilities(more, undefined, pdvOpen) : null;
 
   const counts = Object.fromEntries(LANES.map((l) => [l.id, byLane[l.id].length])) as Record<
     LaneId,
@@ -371,6 +377,45 @@ export default function Orders() {
               lead="ou só em:"
               className="items-center justify-center"
             />
+            {moreCap?.canMarkPaid ? (
+              <Button
+                variant="secondary"
+                size="lg"
+                block
+                icon={<CheckCircle />}
+                loading={paid.isPending}
+                onClick={() => {
+                  paid.mutate({
+                    id: more.id,
+                    status: 'paid',
+                    ...(more.payment.sinal
+                      ? { charge: more.payment.sinal.depositPaidAt ? 'all' : 'deposit' }
+                      : {}),
+                  });
+                  setMore(null);
+                }}
+              >
+                {more.payment.sinal
+                  ? more.payment.sinal.depositPaidAt
+                    ? 'restante recebido'
+                    : 'sinal recebido'
+                  : 'marcar como pago'}
+              </Button>
+            ) : null}
+            {moreCap?.canChangeMethod ? (
+              <Button
+                variant="secondary"
+                size="lg"
+                block
+                icon={<ArrowsLeftRight />}
+                onClick={() => {
+                  setChangePayment(more);
+                  setMore(null);
+                }}
+              >
+                trocar forma de pagamento
+              </Button>
+            ) : null}
             {canDelay(more) ? (
               <div className="mt-2 rounded-lg bg-sunken p-3">
                 <DelayChips order={more} />
@@ -401,6 +446,22 @@ export default function Orders() {
       </Sheet>
       {cancel ? (
         <CancelSheet order={cancel} open onOpenChange={(v) => !v && setCancel(null)} />
+      ) : null}
+      {changePayment ? (
+        <ChangePaymentSheet
+          order={changePayment}
+          open
+          onOpenChange={(v) => !v && setChangePayment(null)}
+          pdvOnly={
+            changePayment.payment.provider === 'pdv' ||
+            ['credit', 'debit', 'voucher'].includes(changePayment.payment.method)
+          }
+          canMarkPaid={
+            changePayment.payment.status !== 'paid' &&
+            !changePayment.payment.sinal &&
+            !['cancelled', 'refunded'].includes(changePayment.state)
+          }
+        />
       ) : null}
       {deliveryAdvance.sheet}
     </div>
@@ -449,6 +510,8 @@ function Panel({
             order={data.order}
             customer={data.customer}
             payments={data.payments}
+            pdvPaymentHeld={data.pdvPaymentHeld}
+            pdvPaymentLocked={data.pdvPaymentLocked}
             prepDefault={prepDefault}
             inPanel
           />

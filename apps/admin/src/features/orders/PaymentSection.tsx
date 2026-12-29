@@ -1,5 +1,6 @@
 import {
   ArrowCounterClockwise,
+  ArrowsLeftRight,
   CashRegister,
   CheckCircle,
   CreditCard,
@@ -25,11 +26,75 @@ import {
 import { Bone } from '../../ui/skeletons.tsx';
 import { paymentTotals, refundable } from './payment-totals.ts';
 import { useMarkPaid } from './actions.ts';
+import { ChangePaymentSheet } from './ChangePaymentSheet.tsx';
 
 // the PDV's payment flow, only fetched when someone receives an order at the counter
 const ReceiveSheet = lazy(() => import('../pdv/ReceiveSheet.tsx'));
 
 const SETTLED = ['approved', 'partially_refunded', 'refunded', 'charged_back', 'in_mediation'];
+const UNPAID_STATUS = ['pending', 'failed', 'expired'];
+
+export function paymentCapabilities(
+  order: Order,
+  payments: OrderPayment[] | undefined,
+  pdvOpen: boolean,
+  opts?: { pdvPaymentHeld?: boolean | undefined; pdvPaymentLocked?: boolean | undefined },
+) {
+  const p = order.payment;
+  const online = !!p.online;
+  const pdv = p.provider === 'pdv';
+  const open = !['cancelled', 'refunded'].includes(order.state);
+  const quoted = p.status !== 'awaiting_delivery_quote';
+  const onTab = p.method === 'tab' || !!order.delivery.tabId;
+  const hasSettledOnline = (payments ?? []).some(
+    (x) => SETTLED.includes(x.status) && x.review !== 'amount_mismatch',
+  );
+  const heldInCaixa = opts?.pdvPaymentHeld ?? (pdv && p.status === 'paid');
+  const lockedInCaixa = opts?.pdvPaymentLocked === true;
+  const sinal = p.sinal;
+  const restOpen = !!sinal?.depositPaidAt && !sinal.balancePaidAt;
+  const unpaid = UNPAID_STATUS.includes(p.status);
+  const canMarkPaid =
+    open &&
+    quoted &&
+    !onTab &&
+    !heldInCaixa &&
+    p.status !== 'paid' &&
+    (restOpen || (unpaid && (!online || !hasSettledOnline)));
+  const canUnmarkPaid =
+    open &&
+    quoted &&
+    !onTab &&
+    !heldInCaixa &&
+    ((p.status === 'paid' && !online && !pdv) ||
+      (!!sinal &&
+        ((sinal.balanceVia === 'manual' && !!sinal.balancePaidAt) ||
+          (!online && sinal.depositVia === 'manual' && !!sinal.depositPaidAt))));
+  const pdvLater = pdv && p.status === 'pending' && !onTab;
+  const canReceive =
+    pdvOpen && open && quoted && !onTab && (!online || restOpen) && (!pdv || pdvLater) && p.status !== 'paid';
+  const canChangeMethod =
+    open &&
+    quoted &&
+    !onTab &&
+    !lockedInCaixa &&
+    (heldInCaixa ||
+      (!online && (p.status === 'paid' || unpaid)) ||
+      (online && !hasSettledOnline && unpaid && sinal?.depositVia !== 'online'));
+  return {
+    open,
+    quoted,
+    onTab,
+    hasSettledOnline,
+    heldInCaixa,
+    lockedInCaixa,
+    restOpen,
+    canMarkPaid,
+    canUnmarkPaid,
+    canReceive,
+    canChangeMethod,
+  };
+}
 
 /** The attempt that carries the money (the paid one with some left to give back — a sinal's
  *  when its rest went back already), else the latest. */
@@ -47,10 +112,12 @@ function methodLabel(o: Order) {
   const split = o.payment.pdv;
   if (o.payment.method === 'mixed' && split?.length)
     return split.map((x) => `${PDV_METHOD_LABEL[x.method]} ${money(x.cents)}`).join(' + ');
-  if (o.payment.provider === 'pdv' && o.payment.method !== 'tab')
+  if (o.payment.provider === 'pdv' && o.payment.method !== 'tab') {
+    const later = o.delivery.mode === 'pickup' ? 'na retirada' : 'na entrega';
     return `${PAY_LABEL[o.payment.method] ?? o.payment.method} ${
-      o.payment.status === 'pending' ? 'na entrega' : 'no caixa'
+      o.payment.status === 'pending' ? later : 'no caixa'
     }`;
+  }
   if (o.payment.method === 'pix')
     return o.payment.online ? 'Pix pelo Mercado Pago' : 'Pix na chave da loja';
   return payLabel(o.payment);
@@ -83,11 +150,12 @@ function explain(o: Order): string {
         : `${p.provider === 'pdv' ? 'Pago no caixa' : 'Pago'}${p.confirmedBy ? `, recebido por ${p.confirmedBy}` : ''}`;
     case 'pending':
       if (p.method === 'tab') return 'Paga junto com a comanda, quando ela fechar.';
-      // a phone order charged at the door: the money comes back to the caixa
-      if (p.provider === 'pdv')
-        return `Cobrar na entrega${
+      if (p.provider === 'pdv') {
+        const where = o.delivery.mode === 'pickup' ? 'na retirada' : 'na entrega';
+        return `Cobrar ${where}${
           p.changeForCents ? `, com troco para ${money(p.changeForCents)}` : ''
-        }. Quando o dinheiro voltar, receba no caixa.`;
+        }. Quando receber, marque como pago ou receba no caixa.`;
+      }
       if (online && p.method === 'pix')
         return p.pix?.expiresAt
           ? `O Mercado Pago confirma sozinho quando o cliente pagar. O Pix vale até ${clock(p.pix.expiresAt)}.`
@@ -155,11 +223,15 @@ const REFUND_STATE = { pending: 'processando', approved: 'devolvido', rejected: 
 export function PaymentSection({
   order,
   payments,
+  pdvPaymentHeld,
+  pdvPaymentLocked,
   canRefund,
   onRefund,
 }: {
   order: Order;
   payments: OrderPayment[] | undefined;
+  pdvPaymentHeld?: boolean | undefined;
+  pdvPaymentLocked?: boolean | undefined;
   canRefund: boolean;
   onRefund: () => void;
 }) {
@@ -175,19 +247,13 @@ export function PaymentSection({
   const reviews = (payments ?? []).filter((x) => x.review && REVIEW[x.review]);
   const pdvOpen = useFeature('pdv');
   const [receiving, setReceiving] = useState(false);
-  const open = !['cancelled', 'refunded'].includes(order.state);
-  // a PDV order's money is the caixa's: Core refuses "marcar pago" on it
+  const [changing, setChanging] = useState(false);
   const pdv = p.provider === 'pdv';
-  const canMarkPaid = !online && !pdv && p.status !== 'paid' && open;
-  // a sinal order (0128): its parts are marked one at a time; the caixa takes the rest even of
-  // a sinal Mercado Pago confirmed
   const sinal = p.sinal;
-  const restOpen = !!sinal?.depositPaidAt && !sinal.balancePaidAt;
-  // a PDV order is received at the caixa only when it went out unpaid ("cobrar na entrega");
-  // a comanda's round is paid through its comanda
-  const pdvLater = pdv && p.status === 'pending' && p.method !== 'tab' && !order.delivery.tabId;
-  const canReceive =
-    pdvOpen && (!online || restOpen) && (!pdv || pdvLater) && p.status !== 'paid' && open;
+  const cap = paymentCapabilities(order, payments, pdvOpen, {
+    pdvPaymentHeld,
+    pdvPaymentLocked,
+  });
 
   return (
     <Card as="section" aria-label="pagamento" className="divide-y divide-line">
@@ -294,37 +360,71 @@ export function PaymentSection({
         </div>
       ) : null}
 
-      {canRefund || canMarkPaid || canReceive ? (
-        <div className="flex flex-wrap gap-2 p-4">
-          {canReceive ? (
-            <Button icon={<CashRegister />} onClick={() => setReceiving(true)}>
-              {restOpen ? 'receber o restante no caixa' : 'receber no caixa'}
-            </Button>
+      {canRefund ||
+      cap.canMarkPaid ||
+      cap.canUnmarkPaid ||
+      cap.canReceive ||
+      cap.canChangeMethod ||
+      (cap.lockedInCaixa && cap.open) ? (
+        <div className="space-y-2 p-4">
+          {canRefund ||
+          cap.canMarkPaid ||
+          cap.canUnmarkPaid ||
+          cap.canReceive ||
+          cap.canChangeMethod ? (
+            <div className="flex flex-wrap gap-2">
+              {cap.canReceive ? (
+                <Button icon={<CashRegister />} onClick={() => setReceiving(true)}>
+                  {cap.restOpen ? 'receber o restante no caixa' : 'receber no caixa'}
+                </Button>
+              ) : null}
+              {cap.canMarkPaid ? (
+                <Button
+                  variant={cap.canReceive ? 'secondary' : 'primary'}
+                  loading={paid.isPending}
+                  onClick={() =>
+                    paid.mutate({
+                      id: order.id,
+                      status: 'paid',
+                      ...(sinal ? { charge: sinal.depositPaidAt ? 'all' : 'deposit' } : {}),
+                    })
+                  }
+                  icon={<CheckCircle />}
+                >
+                  {sinal
+                    ? sinal.depositPaidAt
+                      ? 'restante recebido'
+                      : 'sinal recebido'
+                    : 'marcar pago'}
+                </Button>
+              ) : null}
+              {cap.canChangeMethod ? (
+                <Button
+                  variant="secondary"
+                  icon={<ArrowsLeftRight />}
+                  onClick={() => setChanging(true)}
+                >
+                  trocar forma
+                </Button>
+              ) : null}
+              {cap.canUnmarkPaid ? (
+                <Button
+                  variant="ghost"
+                  loading={paid.isPending}
+                  onClick={() => paid.mutate({ id: order.id, status: 'pending' })}
+                >
+                  desmarcar pago
+                </Button>
+              ) : null}
+              {canRefund ? (
+                <Button variant="secondary" icon={<ArrowCounterClockwise />} onClick={onRefund}>
+                  devolver dinheiro
+                </Button>
+              ) : null}
+            </div>
           ) : null}
-          {canRefund ? (
-            <Button variant="secondary" icon={<ArrowCounterClockwise />} onClick={onRefund}>
-              devolver dinheiro
-            </Button>
-          ) : null}
-          {canMarkPaid ? (
-            <Button
-              variant="secondary"
-              loading={paid.isPending}
-              onClick={() =>
-                paid.mutate({
-                  id: order.id,
-                  status: 'paid',
-                  ...(sinal ? { charge: sinal.depositPaidAt ? 'all' : 'deposit' } : {}),
-                })
-              }
-              icon={<CheckCircle />}
-            >
-              {sinal
-                ? sinal.depositPaidAt
-                  ? 'restante recebido'
-                  : 'sinal recebido'
-                : 'marcar pago'}
-            </Button>
+          {cap.lockedInCaixa && cap.open ? (
+            <p className="t-caption text-muted">O caixa desse pagamento já fechou.</p>
           ) : null}
         </div>
       ) : null}
@@ -332,6 +432,15 @@ export function PaymentSection({
         <Suspense fallback={null}>
           <ReceiveSheet order={order} onClose={() => setReceiving(false)} />
         </Suspense>
+      ) : null}
+      {changing ? (
+        <ChangePaymentSheet
+          order={order}
+          open={changing}
+          onOpenChange={setChanging}
+          pdvOnly={cap.heldInCaixa || pdv || ['credit', 'debit', 'voucher'].includes(p.method)}
+          canMarkPaid={!cap.heldInCaixa && p.status !== 'paid' && !sinal}
+        />
       ) : null}
     </Card>
   );

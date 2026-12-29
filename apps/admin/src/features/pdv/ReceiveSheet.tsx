@@ -74,7 +74,8 @@ export default function ReceiveSheet({ order, onClose }: { order: Order; onClose
       before={
         order.payment.provider === 'pdv' && order.payment.changeForCents ? (
           <p className="t-body text-muted">
-            Na entrega, o cliente ia pagar com {money(order.payment.changeForCents)}.
+            {order.delivery.mode === 'pickup' ? 'Na retirada' : 'Na entrega'}, o cliente ia pagar
+            com {money(order.payment.changeForCents)}.
           </p>
         ) : null
       }

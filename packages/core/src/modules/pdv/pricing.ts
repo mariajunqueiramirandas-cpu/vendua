@@ -36,6 +36,7 @@ export interface PricedPdvLine {
   lineTotalCents: number;
   price: LinePrice;
   note: string | null;
+  preorderWhenSoldOut: boolean;
 }
 
 export interface PdvQuote {
@@ -238,6 +239,7 @@ export async function priceLines(
       lineTotalCents: price.unitPriceCents * l.qty,
       price,
       note: l.note || null,
+      preorderWhenSoldOut: p.preorderWhenSoldOut === true,
     };
   });
 }

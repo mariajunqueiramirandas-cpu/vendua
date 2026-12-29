@@ -13,6 +13,7 @@ import {
 } from '../src/lib/parse.ts';
 import { platform } from '../src/platform/index.ts';
 import { messageOf, ValidationError } from '../src/ui/feedback.tsx';
+import { payError } from '../src/ui/PaymentChip.tsx';
 
 describe('merchant input and display', () => {
   test('parses Brazilian money, phone numbers, documents and times', () => {
@@ -90,8 +91,19 @@ test('shows known Core errors and form validation in Portuguese', () => {
     NOT_AVAILABLE: 'disponível',
     INVOICE_NOT_OPEN: 'fatura',
     ORDER_BUSY: 'em andamento',
+    PAYMENT_CAIXA_CLOSED: 'caixa desse pagamento já fechou',
+    INVALID_PAYMENT_METHOD: 'forma de pagamento válida',
+    ORDER_CLOSED: 'cancelado ou estornado',
+    INVALID_SCHEDULE: 'data válida',
   })) {
     expect(messageOf(new ApiError(403, code, 'Internal API text'))).toContain(words);
+  }
+  for (const [code, words] of Object.entries({
+    PAYMENT_CAIXA_CLOSED: 'caixa desse pagamento já fechou',
+    INVALID_PAYMENT_METHOD: 'forma de pagamento válida',
+    ORDER_CLOSED: 'cancelado ou estornado',
+  })) {
+    expect(payError(new ApiError(409, code, 'Internal API text'))).toContain(words);
   }
   expect(messageOf(new ValidationError('Digite uma quantidade.'))).toBe('Digite uma quantidade.');
   const original = platform.canPay;

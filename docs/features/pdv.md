@@ -81,25 +81,32 @@ A discount needs a manager (403 otherwise).
   mode: 'takeaway' | 'here';             // para levar (pickup) | consumo no local (dine_in, no table)
   customer?: { name?: string; phone?: string }; // optional; the phone earns loyalty stamps
   notes?: string;                        // ≤ 500
-  payments: PdvPaymentIn[];              // must add up to exactly the total
+  payments: PdvPaymentIn[];              // must add up to exactly the total (or [] with payLater)
   quotedTotalCents: number;              // the total the screen showed
-  serveNow?: boolean;                    // "entregar agora": straight to delivered
+  serveNow?: boolean;                    // "entregar agora": straight to delivered (ignored when scheduled)
+  scheduledFor?: string;                 // YYYY-MM-DD (today..+365d in store tz); takeaway or delivery only
 }
 ```
 
-- 409 `CAIXA_CLOSED` when no caixa is open.
+- 409 `CAIXA_CLOSED` when no caixa is open (not required for `payLater`).
 - 409 `PRICES_CHANGED` `{ quote }` when the total differs from `quotedTotalCents`.
+- 422 `INVALID_SCHEDULE` when `scheduledFor` is malformed, outside today..+365 days in the store
+  timezone, or used with `mode: 'here'`.
 - 422 `PAYMENT_MISMATCH` `{ totalCents, paidCents }` when payments don't add up to the total.
 - 422 `INVALID_PAYMENT` `{ field }` for a bad method, amount or tendered value (only cash takes
   `tenderedCents`).
+- When `scheduledFor` is set on `takeaway` or `delivery`, `payLater: { method: PdvMethod; changeForCents?: number }`
+  is allowed with `payments: []`; `promisedFrom`/`promisedTo` stay `null`, `serveNow` is ignored,
+  and products with `preorderWhenSoldOut` can be sold out of stock without drawing stock.
 
 `POST /pdv/pix` `{ amountCents }` → `{ copyPaste: string | null }`. Read-only. The static Pix
 from the store's key for that amount (null when the store has no Pix key).
 
 `POST /pdv/orders/:id/payments` `{ payments: PdvPaymentIn[] }` → `{ order: Order, changeCents }`.
-Receives an order from the storefront at the counter. The order must not be paid online and
-not paid yet (409 `ALREADY_PAID`, 409 `PAYMENT_ONLINE`), and the payments must add up to its
-total (422 `PAYMENT_MISMATCH`). Needs an open caixa.
+Receives an order at the counter, including unpaid online orders whose Mercado Pago attempts have
+not settled (open attempts are cancelled before taking the caixa payment). Settled online orders
+and already paid orders answer 409 `PAYMENT_ONLINE` / 409 `ALREADY_PAID`, and the payments must add
+up to the total (422 `PAYMENT_MISMATCH`). Needs an open caixa.
 
 ### Delivery from the counter (phone orders)
 
@@ -347,8 +354,13 @@ table: 'Mesa 5', feeCents: 0, … }`; with `tab` its payment is
   (the table's label, or null at the counter) and `delivery.tabId`.
 - These orders have `source = 'pdv'` in the database; the admin tells them apart by
   `payment.provider === 'pdv'`.
-- `POST /orders/:id/payment` (mark paid/unpaid by hand) answers 409 `PAYMENT_PDV` for these: the
-  caixa holds the payment.
+- `POST /orders/:id/payment` (mark paid/unpaid by hand) answers 409 `PAYMENT_PDV` when active
+  `pdv_payments` rows hold the payment in a caixa. Unpaid PDV `payLater` orders and unpaid online
+  orders (with no settled Mercado Pago payment) can be marked paid offline; open online attempts are
+  cancelled first and `provider` switches to `'sandbox'`.
+- `PATCH /orders/:id/payment` `{ method, changeForCents?, status?: 'paid' }` changes an order's
+  payment method after placement (unpaid offline/online, paid offline, or paid in the currently open
+  PDV caixa — returns 409 `PAYMENT_CAIXA_CLOSED` once that caixa has closed).
 - `payment.provider` is `'pdv'`. `payment.method` is a `PdvMethod`, `'mixed'` (several
   methods; `payment.pdv` lists them as `{ method, cents }`) or `'tab'` (paid with its comanda).
 

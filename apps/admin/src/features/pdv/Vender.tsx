@@ -1,4 +1,5 @@
 import {
+  CalendarBlank,
   CaretUp,
   ChefHat,
   CheckCircle,
@@ -17,7 +18,7 @@ import {
   type PdvPaymentIn,
   type PdvSale,
 } from '../../lib/api.ts';
-import { isoDate, money } from '../../lib/format.ts';
+import { dateShort, isoDate, money } from '../../lib/format.ts';
 import { haptic } from '../../lib/haptics.ts';
 import { parsePhone } from '../../lib/parse.ts';
 import { qk, useMutation } from '../../lib/query.ts';
@@ -26,7 +27,7 @@ import { Button, ButtonLink } from '../../ui/Button.tsx';
 import { Card } from '../../ui/Card.tsx';
 import { cn } from '../../ui/cn.ts';
 import { EmptyState } from '../../ui/feedback.tsx';
-import { Field, PhoneInput, Segmented, TextArea, TextInput } from '../../ui/fields.tsx';
+import { Chips, Field, PhoneInput, Segmented, TextArea, TextInput } from '../../ui/fields.tsx';
 import { ArtTicket } from '../../ui/illustrations.tsx';
 import { PDV_METHOD_LABEL } from '../../ui/PaymentChip.tsx';
 import { PDV_METHOD_ICON } from '../../ui/pdv/methods.ts';
@@ -71,7 +72,11 @@ type PayLater = { method: PdvMethod; changeForCents?: number };
 /** what the success sheet says about the sale beyond Core's answer */
 interface Done {
   sale: PdvSale;
-  delivery: { name: string; address: string; later: PayLater | null } | null;
+  mode: Mode;
+  scheduledFor: string | null;
+  customerName: string | null;
+  later: PayLater | null;
+  delivery: { name: string; address: string } | null;
 }
 interface Customer {
   name: string;
@@ -80,6 +85,11 @@ interface Customer {
   notes: string;
 }
 const NO_CUSTOMER: Customer = { name: '', phone: '', digits: null, notes: '' };
+
+function shiftIso(ymd: string, days: number) {
+  const [y, m, d] = ymd.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d + days, 12)).toISOString().slice(0, 10);
+}
 
 export default function Vender() {
   return useFeature('pdv') ? <Counter /> : <LockedPage title="PDV" feature="pdv" />;
@@ -97,9 +107,12 @@ function Counter() {
   const [discount, setDiscount] = useState<PdvDiscountIn | null>(null);
   const [serveNow, setServeNow] = useState(false);
   const [saleDate, setSaleDate] = useState<string | null>(null);
+  const [scheduledFor, setScheduledFor] = useState<string | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const saleDateId = useId();
   const tz = useStoreQuery().data?.hours.timezone ?? 'America/Sao_Paulo';
   const today = isoDate(new Date(), tz);
+  const maxScheduleDate = useMemo(() => shiftIso(today, 365), [today]);
   const [address, setAddress] = useState<Address>(NO_ADDRESS);
   const [feeCents, setFeeCents] = useState<number | null>(null);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
@@ -149,17 +162,21 @@ function Counter() {
         payments,
         quotedTotalCents: quote.quote!.totalCents,
         ...(saleDate ? { saleDate } : {}),
-        ...(serveNow && !delivering ? { serveNow: true } : {}),
+        ...(scheduledFor && mode !== 'here' ? { scheduledFor } : {}),
+        ...(serveNow && !delivering && !scheduledFor ? { serveNow: true } : {}),
       });
     },
     onSuccess: (r, v) => {
       const done: Done = {
         sale: r.sale,
+        mode,
+        scheduledFor: mode === 'here' ? null : scheduledFor,
+        customerName: customer.name.trim() || null,
+        later: v.later ?? null,
         delivery: delivering
           ? {
               name: customer.name.trim(),
               address: addressLine(address),
-              later: v.later ?? null,
             }
           : null,
       };
@@ -177,6 +194,7 @@ function Counter() {
       setDiscount(null);
       setServeNow(false);
       setSaleDate(null);
+      setScheduledFor(null);
       setPayOpen(false);
       setTicketOpen(false);
       // the pay sheet lets go of its history entry first, or its back() would close this one
@@ -196,6 +214,12 @@ function Counter() {
         setFieldErrors({ [f]: fieldError(f) ?? pdvError(e) });
         setPayOpen(false);
         setTimeout(() => setDeliveryOpen(true), 320);
+        return;
+      }
+      if (isCode(e, 'INVALID_SCHEDULE')) {
+        setPayOpen(false);
+        setTimeout(() => setScheduleOpen(true), 320);
+        toast.error(pdvError(e));
         return;
       }
       if (isCode(e, 'OUT_OF_ZONE')) {
@@ -227,7 +251,8 @@ function Counter() {
   };
   const chargeRef = useRef(charge);
   chargeRef.current = charge;
-  const sheets = payOpen || ticketOpen || discountOpen || customerOpen || deliveryOpen || !!done;
+  const sheets =
+    payOpen || ticketOpen || discountOpen || customerOpen || deliveryOpen || scheduleOpen || !!done;
   const sheetsRef = useRef(sheets);
   sheetsRef.current = sheets;
 
@@ -260,14 +285,17 @@ function Counter() {
     const before: PickedLine[] = ticket.lines;
     const beforeDiscount = discount;
     const beforeDate = saleDate;
+    const beforeSchedule = scheduledFor;
     ticket.clear();
     setDiscount(null);
     setSaleDate(null);
+    setScheduledFor(null);
     toast('Conta limpa.', {
       undo: () => {
         ticket.restore(before);
         setDiscount(beforeDiscount);
         setSaleDate(beforeDate);
+        setScheduledFor(beforeSchedule);
       },
     });
   };
@@ -286,11 +314,14 @@ function Counter() {
       mode={mode}
       setMode={(m) => {
         setMode(m);
+        if (m === 'here') setScheduledFor(null);
         if (m === 'delivery' && !deliveryReady) fromPanel(inSheet, () => setDeliveryOpen(true));
       }}
       customer={customer}
       discount={manager ? discount : null}
       manager={manager}
+      scheduledFor={mode === 'here' ? null : scheduledFor}
+      onSchedule={() => fromPanel(inSheet, () => setScheduleOpen(true))}
       delivery={
         delivering ? (
           <DeliveryCard
@@ -362,7 +393,7 @@ function Counter() {
             {items ? <CaretUp weight="bold" className="size-5 shrink-0 text-muted" /> : null}
           </button>
           <Button size="lg" disabled={!items} onClick={charge} className="shrink-0">
-            cobrar
+            {scheduledFor ? 'agendar' : 'cobrar'}
           </Button>
         </div>
       </div>
@@ -374,28 +405,52 @@ function Counter() {
       <PaySheet
         open={payOpen}
         onOpenChange={setPayOpen}
-        title="Cobrar"
+        title={scheduledFor ? 'Agendar pedido' : 'Cobrar'}
+        submitLabel={scheduledFor ? 'agendar e cobrar' : 'confirmar'}
         totalCents={quote.quote?.totalCents ?? 0}
         caixaOpen={caixaOpen}
         busy={sale.isPending}
         paused={sale.isPaused}
         details={
-          <Field label="Data da venda" htmlFor={saleDateId}>
-            <TextInput
-              id={saleDateId}
-              type="date"
-              value={saleDate ?? today}
-              max={today}
-              onChange={(e) => setSaleDate(e.target.value)}
-              onBlur={() => {
-                if (saleDate === '') setSaleDate(null);
-              }}
-              disabled={sale.isPending}
-            />
-          </Field>
+          <div className="space-y-4">
+            {scheduledFor ? (
+              <div className="flex items-center gap-2 rounded-md bg-info-soft px-3.5 py-2.5 text-info">
+                <CalendarBlank weight="bold" className="size-5 shrink-0" aria-hidden />
+                <span className="t-body font-semibold">
+                  Agendado para {dateShort(scheduledFor)}
+                </span>
+              </div>
+            ) : null}
+            <Field label="Data da venda" htmlFor={saleDateId}>
+              <TextInput
+                id={saleDateId}
+                type="date"
+                value={saleDate ?? today}
+                max={today}
+                onChange={(e) => setSaleDate(e.target.value)}
+                onBlur={() => {
+                  if (saleDate === '') setSaleDate(null);
+                }}
+                disabled={sale.isPending}
+              />
+            </Field>
+          </div>
         }
-        {...(delivering
-          ? { later: { onSubmit: (later: PayLater) => sale.mutate({ payments: [], later }) } }
+        {...(delivering || scheduledFor
+          ? {
+              later: {
+                onSubmit: (later: PayLater) => sale.mutate({ payments: [], later }),
+                label: delivering ? 'Cobrar na entrega' : 'Cobrar na retirada',
+                question: delivering
+                  ? 'Como vai pagar na entrega?'
+                  : 'Como vai pagar na retirada?',
+                hint: scheduledFor
+                  ? 'O pedido fica agendado sem pagamento. Quando receber, marque como pago ou receba no caixa pelo pedido.'
+                  : 'O pedido vai para a cozinha sem pagamento. Quando o dinheiro voltar, receba pelo pedido, no caixa.',
+                submitLabel: scheduledFor ? 'agendar o pedido' : 'enviar o pedido',
+                scheduled: !!scheduledFor,
+              },
+            }
           : { serveNow: { value: serveNow, onChange: setServeNow } })}
         onSubmit={(payments) => sale.mutate({ payments })}
       />
@@ -422,6 +477,18 @@ function Counter() {
         }}
       />
 
+      <ScheduleSheet
+        open={scheduleOpen}
+        onOpenChange={setScheduleOpen}
+        today={today}
+        maxDate={maxScheduleDate}
+        value={scheduledFor}
+        onSave={(date) => {
+          setScheduledFor(date);
+          setScheduleOpen(false);
+        }}
+      />
+
       <DeliverySheet
         open={deliveryOpen}
         onOpenChange={setDeliveryOpen}
@@ -436,7 +503,7 @@ function Counter() {
         }}
       />
 
-      <DoneSheet done={done} onClose={() => setDone(null)} />
+      <DoneSheet done={done} today={today} onClose={() => setDone(null)} />
     </div>
   );
 }
@@ -449,6 +516,8 @@ function TicketPanel({
   customer,
   discount,
   manager,
+  scheduledFor,
+  onSchedule,
   delivery,
   onCustomer,
   onDiscount,
@@ -467,6 +536,8 @@ function TicketPanel({
   customer: Customer;
   discount: PdvDiscountIn | null;
   manager: boolean;
+  scheduledFor: string | null;
+  onSchedule: () => void;
   /** a phone order's who and where (and Core's zone, time and fee) */
   delivery: React.ReactNode;
   onCustomer: () => void;
@@ -531,6 +602,11 @@ function TicketPanel({
             {customer.name || (customer.digits ? customer.phone : 'cliente')}
           </ExtraChip>
         ) : null}
+        {mode !== 'here' ? (
+          <ExtraChip Icon={CalendarBlank} on={!!scheduledFor} onClick={onSchedule}>
+            {scheduledFor ? `para ${dateShort(scheduledFor)}` : 'agendar'}
+          </ExtraChip>
+        ) : null}
         {manager ? (
           <ExtraChip Icon={Percent} on={!!discount} onClick={onDiscount} disabled={empty}>
             {discount ? `desconto ${discountLabel(discount)}` : 'desconto'}
@@ -548,7 +624,13 @@ function TicketPanel({
       </div>
       {!empty ? <Totals quote={quote.quote} fresh={quote.fresh} pending={quote.pending} /> : null}
       <Button size="lg" block disabled={empty || !!quote.error} loading={busy} onClick={onCharge}>
-        {quote.quote && !empty && ready ? `cobrar ${money(quote.quote.totalCents)}` : 'cobrar'}
+        {scheduledFor
+          ? quote.quote && !empty && ready
+            ? `agendar · ${money(quote.quote.totalCents)}`
+            : 'agendar'
+          : quote.quote && !empty && ready
+            ? `cobrar ${money(quote.quote.totalCents)}`
+            : 'cobrar'}
         {!inSheet ? (
           <kbd className="t-caption ml-1 hidden rounded bg-[rgb(255_255_255/0.16)] px-1.5 font-sans lg:inline">
             Enter
@@ -595,6 +677,74 @@ function ExtraChip({
       <Icon weight={on ? 'fill' : 'regular'} className="size-4.5 shrink-0" aria-hidden />
       <span className="truncate">{children}</span>
     </button>
+  );
+}
+
+function ScheduleSheet({
+  open,
+  onOpenChange,
+  today,
+  maxDate,
+  value,
+  onSave,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  today: string;
+  maxDate: string;
+  value: string | null;
+  onSave: (date: string | null) => void;
+}) {
+  const tomorrow = useMemo(() => shiftIso(today, 1), [today]);
+  const plusTwo = useMemo(() => shiftIso(today, 2), [today]);
+  const [draft, setDraft] = useState(value ?? tomorrow);
+  const dateId = useId();
+  useEffect(() => {
+    if (open) setDraft(value ?? tomorrow);
+  }, [open, value, tomorrow]);
+  const invalid = !draft || draft < today || draft > maxDate;
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Agendar pedido"
+      description="Escolha o dia de retirada ou entrega. Pedidos para os próximos dias aparecem em Pedidos › Encomendas."
+      footer={
+        <div className="flex gap-2">
+          {value ? (
+            <Button variant="ghost" onClick={() => onSave(null)}>
+              tirar agendamento
+            </Button>
+          ) : null}
+          <Button size="lg" className="flex-1" disabled={invalid} onClick={() => onSave(draft)}>
+            pronto
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-5 pb-2">
+        <Chips
+          label="atalhos de data"
+          value={draft}
+          onChange={setDraft}
+          options={[
+            { value: today, label: 'Hoje' },
+            { value: tomorrow, label: 'Amanhã' },
+            { value: plusTwo, label: '+2 dias' },
+          ]}
+        />
+        <Field label="Data do pedido" htmlFor={dateId}>
+          <TextInput
+            id={dateId}
+            type="date"
+            min={today}
+            max={maxDate}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </Field>
+      </div>
+    </Sheet>
   );
 }
 
@@ -674,9 +824,17 @@ function CustomerSheet({
 
 /**
  * The sale went through: the order's number and the change, big, then the next customer. A phone
- * order says it went to the kitchen and whether it's paid or charged at the door.
+ * order says it went to the kitchen and whether it's paid or charged later.
  */
-function DoneSheet({ done, onClose }: { done: Done | null; onClose: () => void }) {
+function DoneSheet({
+  done,
+  today,
+  onClose,
+}: {
+  done: Done | null;
+  today: string;
+  onClose: () => void;
+}) {
   const [shown, setShown] = useState(done);
   useEffect(() => {
     if (done) setShown(done);
@@ -684,11 +842,13 @@ function DoneSheet({ done, onClose }: { done: Done | null; onClose: () => void }
   const d = done ?? shown;
   const s = d?.sale;
   const dv = d?.delivery ?? null;
+  const scheduled = d?.scheduledFor ?? null;
+  const isDelivery = d?.mode === 'delivery';
   return (
     <Sheet
       open={!!done}
       onOpenChange={(o) => !o && onClose()}
-      title={dv ? 'Pedido enviado' : 'Venda feita'}
+      title={scheduled ? 'Pedido agendado' : dv ? 'Pedido enviado' : 'Venda feita'}
     >
       {s ? (
         <div className="space-y-5 pb-2">
@@ -700,7 +860,27 @@ function DoneSheet({ done, onClose }: { done: Done | null; onClose: () => void }
             </div>
             <p className="tnum t-title-2 ml-auto">{money(s.totalCents)}</p>
           </div>
-          {dv ? (
+          {scheduled ? (
+            <div className="flex items-start gap-3 rounded-md bg-sunken px-4 py-3" role="status">
+              <CalendarBlank
+                weight="duotone"
+                className="mt-0.5 size-6 shrink-0 text-info"
+                aria-hidden
+              />
+              <div className="min-w-0">
+                <p className="font-semibold">Agendado para {dateShort(scheduled)}</p>
+                <p className="t-caption break-words text-muted">
+                  {isDelivery
+                    ? `Entrega${dv ? ` para ${dv.name}${dv.address ? ` · ${dv.address}` : ''}` : ''}`
+                    : `Retirada${d?.customerName ? ` · ${d.customerName}` : ''}`}
+                  {' · '}
+                  {scheduled > today
+                    ? 'Aparece em Pedidos › Encomendas.'
+                    : 'Já está em Pedidos e na cozinha.'}
+                </p>
+              </div>
+            </div>
+          ) : dv ? (
             <div className="flex items-start gap-3 rounded-md bg-sunken px-4 py-3" role="status">
               <ChefHat weight="duotone" className="mt-0.5 size-6 shrink-0" aria-hidden />
               <div className="min-w-0">
@@ -712,7 +892,7 @@ function DoneSheet({ done, onClose }: { done: Done | null; onClose: () => void }
               </div>
             </div>
           ) : null}
-          {dv?.later ? (
+          {d?.later ? (
             <div className="flex items-start gap-3 rounded-lg bg-warning-soft px-4 py-3">
               <HandCoins
                 weight="duotone"
@@ -721,13 +901,14 @@ function DoneSheet({ done, onClose }: { done: Done | null; onClose: () => void }
               />
               <div className="min-w-0">
                 <p className="font-semibold">
-                  Não pago: cobrar na entrega, em {PDV_METHOD_LABEL[dv.later.method]}
+                  Não pago: cobrar na {isDelivery ? 'entrega' : 'retirada'}, em{' '}
+                  {PDV_METHOD_LABEL[d.later.method]}
                 </p>
                 <p className="t-caption text-ink">
-                  {dv.later.changeForCents
-                    ? `Levar troco para ${money(dv.later.changeForCents)}. `
+                  {d.later.changeForCents
+                    ? `Levar troco para ${money(d.later.changeForCents)}. `
                     : ''}
-                  Quando o dinheiro voltar, receba pelo pedido no caixa.
+                  Quando receber, marque como pago ou receba no caixa pelo pedido.
                 </p>
               </div>
             </div>
@@ -742,7 +923,7 @@ function DoneSheet({ done, onClose }: { done: Done | null; onClose: () => void }
           ) : null}
           {s.payments.length ? (
             <div>
-              {dv ? (
+              {dv || scheduled ? (
                 <p className="t-label mb-2 flex items-center gap-1.5 text-success">
                   <CheckCircle weight="fill" className="size-4.5" aria-hidden />
                   Pago
@@ -771,7 +952,7 @@ function DoneSheet({ done, onClose }: { done: Done | null; onClose: () => void }
           ) : null}
           <div className="flex flex-col gap-2 sm:flex-row-reverse">
             <Button size="lg" autoFocus className="sm:flex-1" onClick={onClose}>
-              {dv ? 'novo pedido' : 'nova venda'}
+              {scheduled || dv ? 'novo pedido' : 'nova venda'}
             </Button>
             <ButtonLink
               to={`/pedidos/${s.orderId}`}

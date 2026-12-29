@@ -181,13 +181,16 @@ export function useMarkPaid() {
       };
     },
     onSuccess: ({ order }, v) => {
-      qc.setQueryData(qk.order(order.id), (old: { customer: unknown } | undefined) => ({
-        customer: old?.customer ?? null,
+      qc.setQueryData<Record<string, unknown>>(qk.order(order.id), (old) => ({
+        ...(old ?? { customer: null }),
         order,
       }));
       void qc.invalidateQueries({ queryKey: ['orders'] });
+      void qc.invalidateQueries({ queryKey: ['pdv'] });
+      void qc.invalidateQueries({ queryKey: ['reports'] });
       void qc.invalidateQueries({ queryKey: qk.payments });
       void qc.invalidateQueries({ queryKey: qk.home });
+      void qc.invalidateQueries({ queryKey: qk.kitchen });
       const said =
         v.status !== 'paid'
           ? 'Pagamento desmarcado'
@@ -203,8 +206,11 @@ export function useMarkPaid() {
                   .then(() =>
                     Promise.all([
                       qc.invalidateQueries({ queryKey: ['orders'] }),
+                      qc.invalidateQueries({ queryKey: ['pdv'] }),
+                      qc.invalidateQueries({ queryKey: ['reports'] }),
                       qc.invalidateQueries({ queryKey: qk.payments }),
                       qc.invalidateQueries({ queryKey: qk.home }),
+                      qc.invalidateQueries({ queryKey: qk.kitchen }),
                     ]),
                   )
                   .catch((e) => {
@@ -216,6 +222,42 @@ export function useMarkPaid() {
     },
     onError: (e, _v, ctx) => {
       ctx?.restore();
+      toast.error(payError(e));
+    },
+  });
+}
+
+export function useChangePayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: {
+      id: string;
+      method: string;
+      changeForCents?: number | null;
+      status?: 'paid';
+    }) => {
+      const { id, ...body } = v;
+      return api.changePayment(id, body);
+    },
+    onSuccess: ({ order }, v) => {
+      qc.setQueryData<Record<string, unknown>>(qk.order(order.id), (old) => ({
+        ...(old ?? { customer: null }),
+        order,
+      }));
+      void qc.invalidateQueries({ queryKey: ['orders'] });
+      void qc.invalidateQueries({ queryKey: ['pdv'] });
+      void qc.invalidateQueries({ queryKey: ['reports'] });
+      void qc.invalidateQueries({ queryKey: qk.payments });
+      void qc.invalidateQueries({ queryKey: qk.home });
+      void qc.invalidateQueries({ queryKey: qk.kitchen });
+      toast(
+        v.status === 'paid'
+          ? `#${order.number} atualizado e marcado como pago`
+          : `Forma de pagamento do #${order.number} atualizada`,
+      );
+    },
+    onError: (e) => {
+      haptic.error();
       toast.error(payError(e));
     },
   });

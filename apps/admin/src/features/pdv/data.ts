@@ -271,6 +271,9 @@ const PDV_ERRORS: Record<string, string> = {
   INVALID_QTY: 'A quantidade vai de 1 a 99.',
   INVALID_PHONE: 'Digite o celular com DDD, como (22) 99999-0000.',
   INVALID_SALE_DATE: 'Escolha uma data válida até hoje.',
+  INVALID_SCHEDULE: 'Escolha uma data de hoje em diante (até 1 ano).',
+  PAYMENT_CAIXA_CLOSED:
+    'O caixa desse pagamento já fechou. Só dá para trocar a forma enquanto o caixa está aberto.',
   SALE_NOT_FOUND: 'Venda do PDV não encontrada.',
   FORBIDDEN: 'Só gerentes e donos podem fazer isso.',
   OUT_OF_ZONE: 'Nenhuma zona de entrega da loja atende esse endereço.',

@@ -53,6 +53,7 @@ import {
 import { MAX_CHANGE_CENTS } from '../modules/place-order.ts';
 import { enqueueOrderMessageTx } from '../store-whatsapp/messages.ts';
 import { dueCharge, sinalOf, type OrderSinal } from '../modules/sinal.ts';
+import { cancelOpenAttempts } from '../modules/payments/store-payments.ts';
 import { audit } from './audit.ts';
 import {
   bool,
@@ -107,6 +108,22 @@ async function settingsOf(tx: Sql, tenantId: string) {
 }
 
 const sumOf = (ps: PdvPaymentIn[]) => ps.reduce((n, p) => n + p.amountCents, 0);
+
+const invalidSchedule = () =>
+  new HttpError(422, 'INVALID_SCHEDULE', 'choose a valid date from today up to a year ahead', {
+    field: 'scheduledFor',
+  });
+
+async function parseScheduledFor(tx: Sql, tz: string, raw: unknown): Promise<string | null> {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (!isDate(raw)) throw invalidSchedule();
+  const [row] = await tx<{ past: boolean; too_far: boolean }[]>`
+    select ${raw}::date < (now() at time zone ${tz})::date as past,
+           ${raw}::date > (now() at time zone ${tz})::date + 365 as too_far
+  `;
+  if (row!.past || row!.too_far) throw invalidSchedule();
+  return raw;
+}
 
 async function saleAtForDate(tx: Sql, tz: string, date: unknown, placedAt: Date | null = null) {
   const invalid = () =>
@@ -370,13 +387,25 @@ export function mountPdv(d: AdminDeps) {
             field: !customer.name || customer.name.length < 2 ? 'customer.name' : 'customer.phone',
           },
         );
-      // a delivery may go out unpaid, charged at the door (and received later at the caixa)
+      // a delivery or scheduled order may go out unpaid, charged later (and received via Pedidos or caixa)
+      const hasSchedule =
+        body.scheduledFor !== undefined && body.scheduledFor !== null && body.scheduledFor !== '';
+      if (hasSchedule && mode === 'here')
+        throw new HttpError(422, 'INVALID_SCHEDULE', 'dine-in sales cannot be scheduled', {
+          field: 'scheduledFor',
+        });
+      if (hasSchedule && !isDate(body.scheduledFor)) throw invalidSchedule();
       const later =
         body.payLater === undefined || body.payLater === null ? null : parsePayLater(body.payLater);
-      if (later && !delivery)
-        throw new HttpError(422, 'INVALID_PAYMENT', 'only a delivery is paid later', {
-          field: 'payLater',
-        });
+      if (later && !delivery && !hasSchedule)
+        throw new HttpError(
+          422,
+          'INVALID_PAYMENT',
+          'only a delivery or scheduled order is paid later',
+          {
+            field: 'payLater',
+          },
+        );
       // paid later means nothing is paid now: part paid would leave money in the caixa on an
       // order marked unpaid, with no way to receive the rest
       if (later && Array.isArray(body.payments) && body.payments.length > 0)
@@ -387,12 +416,15 @@ export function mountPdv(d: AdminDeps) {
       const payments: PdvPaymentIn[] = later ? [] : parsePayments(body.payments, 0);
       const quoted = int(body.quotedTotalCents, 'quotedTotalCents', 0, MAX_CENTS);
       const serveNow =
-        body.serveNow === undefined || delivery ? false : bool(body.serveNow, 'serveNow');
+        body.serveNow === undefined || delivery || hasSchedule
+          ? false
+          : bool(body.serveNow, 'serveNow');
       await gate(tx, t.id);
       // the caixa first (held for share), then checkout's lock, then the products
       const caixa = payments.length ? await requireOpenCaixa(tx, t.id) : null;
       await lockOrderNumbers(tx, t.id);
       const [tz, s] = await Promise.all([storeTz(tx, t.id), settingsOf(tx, t.id)]);
+      const scheduledFor = hasSchedule ? await parseScheduledFor(tx, tz, body.scheduledFor) : null;
       const saleAt =
         body.saleDate === undefined ? null : await saleAtForDate(tx, tz, body.saleDate);
       const priced = await priceLines(tx, t.id, lines, { forUpdate: true, tz });
@@ -420,7 +452,7 @@ export function mountPdv(d: AdminDeps) {
         discountCents: quote.discountCents,
         totalCents: quote.totalCents,
         mode: delivery ? 'delivery' : mode === 'takeaway' ? 'pickup' : 'dine_in',
-        ...(delivery && fee ? { delivery: deliveryJson(delivery, fee, prep) } : {}),
+        ...(delivery && fee ? { delivery: deliveryJson(delivery, fee, prep, undefined, !!scheduledFor) } : {}),
         table: null,
         tabId: null,
         customer: { name: customer.name ?? 'Balcão', phone: customer.phone },
@@ -438,6 +470,7 @@ export function mountPdv(d: AdminDeps) {
         serveNow,
         prepMinutes: prep,
         saleAt,
+        scheduledFor,
       });
       const views = caixa
         ? await insertPayments(tx, t.id, caixa.id, { orderId: order.id }, payments, m.name)
@@ -448,13 +481,14 @@ export function mountPdv(d: AdminDeps) {
           action: 'pdv.sale',
           entity: 'order',
           entityId: order.id,
-          summary: `${delivery ? 'lançou para entrega' : 'vendeu no balcão'} o pedido #${order.number} (${brl(quote.totalCents)})${later ? ', a cobrar na entrega' : ''}${discount ? ` com desconto de ${brl(quote.discountCents)}: ${discount.reason}` : ''}`,
+          summary: `${delivery ? 'lançou para entrega' : 'vendeu no balcão'} o pedido #${order.number} (${brl(quote.totalCents)})${scheduledFor ? ` agendado para ${scheduledFor.slice(8, 10)}/${scheduledFor.slice(5, 7)}` : ''}${later ? `, a cobrar na ${delivery ? 'entrega' : 'retirada'}` : ''}${discount ? ` com desconto de ${brl(quote.discountCents)}: ${discount.reason}` : ''}`,
           after: {
             totalCents: quote.totalCents,
             payments,
             payLater: later,
             discount,
             ...(saleAt ? { saleAt } : {}),
+            ...(scheduledFor ? { scheduledFor } : {}),
           },
         }),
         emitAdminTx(tx, t.id, 'pdv', caixa?.id ?? order.id),
@@ -558,13 +592,62 @@ export function mountPdv(d: AdminDeps) {
     return c.json({ point });
   });
 
-  // an order from the storefront, paid at the counter
-  admin.post(
-    '/pdv/orders/:id/payments',
-    write('attendant', async (tx, t, m, c) => {
-      const id = uuidParam(c, 'id');
-      const body = await bodyOf(c, 8 * 1024);
-      const payments = parsePayments(body.payments);
+  // an order from the storefront (including an unpaid online one), paid at the counter
+  const SETTLED_ONLINE = [
+    'approved',
+    'partially_refunded',
+    'refunded',
+    'charged_back',
+    'in_mediation',
+  ];
+  const UNPAID_ONLINE = ['pending', 'failed', 'expired'];
+  admin.post('/pdv/orders/:id/payments', async (c) => {
+    need(c as AdminCtx, 'attendant');
+    const t0 = (c as AdminCtx).get('tenant');
+    const id = uuidParam(c, 'id');
+    const key = c.req.header('idempotency-key');
+    if (!key)
+      throw new HttpError(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key header is required');
+    if (key.length > 200) throw new HttpError(400, 'BAD_REQUEST', 'Idempotency-Key too long');
+    const body = await bodyOf(c, 8 * 1024);
+    const payments = parsePayments(body.payments);
+    const pre = await withTenant(d.sql, t0.id, async (tx) => {
+      await gate(tx, t0.id);
+      const [row] = await tx<
+        {
+          state: string;
+          tab_id: string | null;
+          payment: Record<string, unknown>;
+          deposit_cents: number | null;
+          settled: number;
+        }[]
+      >`
+        select state, tab_id, payment, deposit_cents,
+          (select count(*)::int from payments p
+           where p.tenant_id = orders.tenant_id and p.order_id = orders.id
+             and p.status = any(${SETTLED_ONLINE})
+             and p.review is distinct from 'amount_mismatch') as settled
+        from orders where tenant_id = ${t0.id} and id = ${id}
+      `;
+      return row ?? null;
+    });
+    if (
+      pre &&
+      pre.payment.online &&
+      pre.state !== 'cancelled' &&
+      pre.state !== 'refunded' &&
+      !pre.tab_id &&
+      pre.payment.status !== 'awaiting_delivery_quote' &&
+      UNPAID_ONLINE.includes(String(pre.payment.status)) &&
+      pre.settled === 0 &&
+      !(pre.deposit_cents && sinalOf(pre.payment)?.depositPaidAt)
+    )
+      await cancelOpenAttempts(
+        { sql: d.sql, provider: d.provider, sessionSecret: d.sessionSecret },
+        t0.id,
+        id,
+      );
+    return write('attendant', async (tx, t, m) => {
       await gate(tx, t.id);
       const caixa = await requireOpenCaixa(tx, t.id);
       const [cur] = await tx<
@@ -575,20 +658,31 @@ export function mountPdv(d: AdminDeps) {
           tab_id: string | null;
           payment: Record<string, unknown>;
           deposit_cents: number | null;
+          settled: number;
         }[]
       >`
-        select number, state, total_cents, tab_id, payment, deposit_cents from orders
-        where tenant_id = ${t.id} and id = ${id} for update
+        select number, state, total_cents, tab_id, payment, deposit_cents,
+          (select count(*)::int from payments p
+           where p.tenant_id = orders.tenant_id and p.order_id = orders.id
+             and p.status = any(${SETTLED_ONLINE})
+             and p.review is distinct from 'amount_mismatch') as settled
+        from orders where tenant_id = ${t.id} and id = ${id} for update
       `;
       if (!cur) throw new HttpError(404, 'ORDER_NOT_FOUND', 'order not found');
       // Festa calculada F2 (0128): once the sinal is in, the caixa takes the rest, even of an
-      // order whose sinal Mercado Pago confirmed; before it, the whole order (own-key Pix only)
+      // order whose sinal Mercado Pago confirmed; an unpaid online order can also be received here.
       const sinal = cur.deposit_cents ? sinalOf(cur.payment) : null;
       const due = sinal ? dueCharge(sinal) : null;
       const rest = due?.charge === 'balance';
       if (cur.payment.status === 'awaiting_delivery_quote')
         throw new HttpError(409, 'DELIVERY_QUOTE_PENDING', 'the delivery fee has not been quoted');
-      if (cur.payment.online && !rest)
+      if (
+        cur.payment.online &&
+        !rest &&
+        (cur.settled > 0 ||
+          !UNPAID_ONLINE.includes(String(cur.payment.status)) ||
+          (!!sinal && !!sinal.depositPaidAt))
+      )
         throw new HttpError(409, 'PAYMENT_ONLINE', 'Mercado Pago confirms this payment');
       if (cur.tab_id)
         throw new HttpError(409, 'ORDER_ON_TAB', 'this order is paid with its comanda');
@@ -623,7 +717,7 @@ export function mountPdv(d: AdminDeps) {
       const counter = paidPayment(payments, m.name);
       // the sinal Mercado Pago took stays its payment (refunds go back through it)
       const patch =
-        settled && cur.payment.online
+        settled && cur.payment.online && sinal?.depositVia === 'online'
           ? {
               status: 'paid',
               paidAt: counter.paidAt,
@@ -635,7 +729,9 @@ export function mountPdv(d: AdminDeps) {
           : {
               ...counter,
               requestedMethod: cur.payment.method ?? null,
-              ...(settled ? { sinal: settled, pix: null } : {}),
+              pix: null,
+              redirectUrl: null,
+              ...(settled ? { sinal: settled } : {}),
             };
       await tx`
         update orders set payment = payment || ${tx.json(patch as never)}, rev = rev + 1, updated_at = now()
@@ -665,8 +761,8 @@ export function mountPdv(d: AdminDeps) {
           changeCents: views.reduce((n, p) => n + p.changeCents, 0),
         },
       };
-    }),
-  );
+    })(c);
+  });
 
   // ── comandas ───────────────────────────────────────────────────────────────
 

@@ -63,6 +63,8 @@ export function OrderDetail({
   order: shown,
   customer,
   payments,
+  pdvPaymentHeld,
+  pdvPaymentLocked,
   prepDefault,
   inPanel,
 }: {
@@ -70,6 +72,8 @@ export function OrderDetail({
   customer: { phone: string; orders: number; spentCents: number } | null;
   /** Mercado Pago attempts; undefined while the detail is still the board's copy */
   payments?: OrderPayment[] | undefined;
+  pdvPaymentHeld?: boolean | undefined;
+  pdvPaymentLocked?: boolean | undefined;
   prepDefault: number;
   inPanel?: boolean;
 }) {
@@ -384,6 +388,8 @@ export function OrderDetail({
         <PaymentSection
           order={order}
           payments={payments}
+          pdvPaymentHeld={pdvPaymentHeld}
+          pdvPaymentLocked={pdvPaymentLocked}
           canRefund={canRefund}
           onRefund={() => setRefundOpen(true)}
         />

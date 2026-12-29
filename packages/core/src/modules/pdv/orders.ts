@@ -35,6 +35,7 @@ export interface PdvOrderIn {
   serveNow: boolean;
   prepMinutes: number;
   saleAt?: Date | null;
+  scheduledFor?: string | null;
 }
 
 const WALK: OrderState[] = ['preparing', 'ready', 'delivered'];
@@ -57,7 +58,13 @@ export async function insertPdvOrderTx(
   const stockDrawn = await drawStock(
     tx,
     tenantId,
-    stockDemand(o.lines.map((l) => ({ productId: l.productId, qty: l.qty, combo: l.price.picks }))),
+    stockDemand(
+      o.lines.map((l) => ({
+        productId: l.productId,
+        qty: o.scheduledFor && l.preorderWhenSoldOut ? 0 : l.qty,
+        combo: l.price.picks,
+      })),
+    ),
     id,
   );
   const addonsDrawn = await drawAddonStock(
@@ -92,7 +99,8 @@ export async function insertPdvOrderTx(
       select coalesce(max(number), 0) + 1 as n from orders where tenant_id = ${tenantId}
     `
   )[0]!.n;
-  const promised = o.serveNow ? null : new Date(Date.now() + o.prepMinutes * 60_000).toISOString();
+  const promised =
+    o.serveNow || o.scheduledFor ? null : new Date(Date.now() + o.prepMinutes * 60_000).toISOString();
   const delivery = o.delivery ?? {
     mode: o.mode,
     neighborhood: null,
@@ -112,7 +120,7 @@ export async function insertPdvOrderTx(
     values (${id}, ${tenantId}, null, ${number},
             ${tx.json({ name: o.customer.name, phone: o.customer.phone ?? '' })}, ${o.customer.phone},
             ${tx.json(delivery as never)}, ${tx.json(o.payment as never)}, 'placed',
-            ${o.subtotalCents}, ${o.delivery?.feeCents ?? 0}, ${o.discountCents}, 0, ${o.totalCents}, null, ${o.notes}, null,
+            ${o.subtotalCents}, ${o.delivery?.feeCents ?? 0}, ${o.discountCents}, 0, ${o.totalCents}, null, ${o.notes}, ${o.scheduledFor ?? null},
             'pdv', ${o.tabId}, ${tx.json(stockDrawn)},
             ${Object.keys(addonsDrawn).length ? tx.json(addonsDrawn) : null},
             ${Object.keys(insumos.drawn).length ? tx.json(insumos.drawn) : null}, ${insumos.costCents}, ${o.saleAt ?? null})
@@ -163,7 +171,7 @@ export async function insertPdvOrderTx(
       method: String(o.payment.method ?? ''),
       fulfillment: o.mode,
       items: o.lines.reduce((n, l) => n + l.qty, 0),
-      scheduledFor: null,
+      scheduledFor: o.scheduledFor ?? null,
     },
     { tenantId },
   );

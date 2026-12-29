@@ -3116,6 +3116,8 @@ export const api = {
       customer: { phone: string; orders: number; firstAt: string; spentCents: number } | null;
       /** absent in placeholder data seeded from the board */
       payments?: OrderPayment[];
+      pdvPaymentHeld?: boolean;
+      pdvPaymentLocked?: boolean;
     }>(`/orders/${id}`),
   transition: (
     id: string,
@@ -3137,6 +3139,10 @@ export const api = {
       status,
       ...(charge ? { charge } : {}),
     }),
+  changePayment: (
+    id: string,
+    p: { method: string; changeForCents?: number | null; status?: 'paid' },
+  ) => send<{ order: Order }>('PATCH', `/orders/${id}/payment`, p),
   quoteDelivery: (id: string, feeCents: number) =>
     send<{ order: Order }>('POST', `/orders/${id}/delivery-quote`, { feeCents }),
   /** "atrasou": the promise moves later; the shopper hears the new time on WhatsApp */
@@ -3831,6 +3837,7 @@ export const api = {
       quotedTotalCents: number;
       serveNow?: boolean;
       saleDate?: string;
+      scheduledFor?: string;
     }) => send<{ order: Order; sale: PdvSale }>('POST', '/pdv/sales', p),
     updateSaleDate: (id: string, saleDate: string) =>
       send<{ order: Order }>('PATCH', `/pdv/sales/${id}/date`, { saleDate }),
