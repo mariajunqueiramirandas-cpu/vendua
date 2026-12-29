@@ -452,7 +452,9 @@ export function mountPdv(d: AdminDeps) {
         discountCents: quote.discountCents,
         totalCents: quote.totalCents,
         mode: delivery ? 'delivery' : mode === 'takeaway' ? 'pickup' : 'dine_in',
-        ...(delivery && fee ? { delivery: deliveryJson(delivery, fee, prep, undefined, !!scheduledFor) } : {}),
+        ...(delivery && fee
+          ? { delivery: deliveryJson(delivery, fee, prep, undefined, !!scheduledFor) }
+          : {}),
         table: null,
         tabId: null,
         customer: { name: customer.name ?? 'Balcão', phone: customer.phone },

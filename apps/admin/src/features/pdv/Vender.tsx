@@ -441,9 +441,7 @@ function Counter() {
               later: {
                 onSubmit: (later: PayLater) => sale.mutate({ payments: [], later }),
                 label: delivering ? 'Cobrar na entrega' : 'Cobrar na retirada',
-                question: delivering
-                  ? 'Como vai pagar na entrega?'
-                  : 'Como vai pagar na retirada?',
+                question: delivering ? 'Como vai pagar na entrega?' : 'Como vai pagar na retirada?',
                 hint: scheduledFor
                   ? 'O pedido fica agendado sem pagamento. Quando receber, marque como pago ou receba no caixa pelo pedido.'
                   : 'O pedido vai para a cozinha sem pagamento. Quando o dinheiro voltar, receba pelo pedido, no caixa.',

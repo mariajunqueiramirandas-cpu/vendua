@@ -70,10 +70,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('order payment edits (db)', () =
     h?: Record<string, string>,
   ) => ReturnType<typeof call>;
 
-  const place = async (
-    method: string,
-    extra: Record<string, unknown> = {},
-  ) => {
+  const place = async (method: string, extra: Record<string, unknown> = {}) => {
     const s = await call('POST', '/checkout/v1/session', undefined, { host });
     expect(s.status).toBe(201);
     const auth = { host, authorization: `Bearer ${s.body.sessionToken}` };
@@ -251,13 +248,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('order payment edits (db)', () =
     const cb = await owner('GET', `${u.pathname.replace('/admin/v1', '')}${u.search}`);
     expect(cb.status).toBe(302);
     expect(
-      (await owner('PATCH', '/payments', { methods: ['pix', 'card_online', 'cash', 'card_on_delivery'] }))
-        .status,
+      (
+        await owner('PATCH', '/payments', {
+          methods: ['pix', 'card_online', 'cash', 'card_on_delivery'],
+        })
+      ).status,
     ).toBe(200);
 
     // 1. card_online unpaid -> POST /orders/:id/payment converts to card_on_delivery paid offline
     const cardOrder = await place('card_online');
-    const cardPay = await call('POST', `/checkout/v1/orders/${cardOrder.id}/pay`, undefined, cardOrder.auth);
+    const cardPay = await call(
+      'POST',
+      `/checkout/v1/orders/${cardOrder.id}/pay`,
+      undefined,
+      cardOrder.auth,
+    );
     expect(cardPay.status).toBe(200);
     const cardManual = await owner('POST', `/orders/${cardOrder.id}/payment`, { status: 'paid' });
     expect(cardManual.status).toBe(200);
@@ -270,7 +275,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('order payment edits (db)', () =
 
     // 2. pending online Pix -> PATCH switches offline and cancels attempt; late webhook flags paid_twice
     const pixOrder = await place('pix');
-    const pixPay = await call('POST', `/checkout/v1/orders/${pixOrder.id}/pay`, undefined, pixOrder.auth);
+    const pixPay = await call(
+      'POST',
+      `/checkout/v1/orders/${pixOrder.id}/pay`,
+      undefined,
+      pixOrder.auth,
+    );
     expect(pixPay.status).toBe(200);
     const [lateRow] = await sql<{ provider_payment_id: string }[]>`
       select provider_payment_id from payments where order_id = ${pixOrder.id} limit 1`;

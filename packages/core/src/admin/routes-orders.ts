@@ -1330,7 +1330,8 @@ export function mountOrders(d: AdminDeps) {
       throw new HttpError(422, 'INVALID_CHANGE', 'change is only for cash payments', {
         field: 'changeForCents',
       });
-    const markPaid = body.status === undefined ? null : oneOf(body.status, 'status', ['paid'] as const);
+    const markPaid =
+      body.status === undefined ? null : oneOf(body.status, 'status', ['paid'] as const);
     requestKey(c);
 
     const pre = await withTenant(
@@ -1435,7 +1436,10 @@ export function mountOrders(d: AdminDeps) {
         String(cur.payment.method ?? '');
 
       if (pdvRows.length > 0) {
-        if (!openCaixa || pdvRows.some((r) => r.closed_at !== null || r.session_id !== openCaixa.id))
+        if (
+          !openCaixa ||
+          pdvRows.some((r) => r.closed_at !== null || r.session_id !== openCaixa.id)
+        )
           throw new HttpError(
             409,
             'PAYMENT_CAIXA_CLOSED',

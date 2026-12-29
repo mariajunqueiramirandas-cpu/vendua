@@ -72,7 +72,13 @@ export function paymentCapabilities(
           (!online && sinal.depositVia === 'manual' && !!sinal.depositPaidAt))));
   const pdvLater = pdv && p.status === 'pending' && !onTab;
   const canReceive =
-    pdvOpen && open && quoted && !onTab && (!online || restOpen) && (!pdv || pdvLater) && p.status !== 'paid';
+    pdvOpen &&
+    open &&
+    quoted &&
+    !onTab &&
+    (!online || restOpen) &&
+    (!pdv || pdvLater) &&
+    p.status !== 'paid';
   const canChangeMethod =
     open &&
     quoted &&

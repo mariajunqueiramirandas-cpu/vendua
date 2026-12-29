@@ -7,7 +7,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { PaymentSection } from '../src/features/orders/PaymentSection.tsx';
 import { PaySheet } from '../src/features/pdv/PaySheet.tsx';
 import { useTicket, type PickedLine, type Ticket } from '../src/features/pdv/data.ts';
-import { api, type Order, type PdvMethod, type PdvPaymentIn, type Session } from '../src/lib/api.ts';
+import {
+  api,
+  type Order,
+  type PdvMethod,
+  type PdvPaymentIn,
+  type Session,
+} from '../src/lib/api.ts';
 import { qk } from '../src/lib/query.ts';
 import {
   resetLive,

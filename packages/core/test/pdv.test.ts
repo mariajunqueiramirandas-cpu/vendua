@@ -1259,7 +1259,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('admin: pdv (db)', () => {
       status: 'paid',
       pdv: [{ method: 'pix', cents: 1000 }],
     });
-    const singleRows = await sql<{ method: string; tendered_cents: number | null; change_cents: number }[]>`
+    const singleRows = await sql<
+      { method: string; tendered_cents: number | null; change_cents: number }[]
+    >`
       select method, tendered_cents, change_cents from pdv_payments
       where order_id = ${singleId} and voided_at is null`;
     expect([...singleRows]).toEqual([{ method: 'pix', tendered_cents: null, change_cents: 0 }]);
@@ -1273,12 +1275,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('admin: pdv (db)', () => {
       status: 'paid',
       pdv: [{ method: 'credit', cents: 2000 }],
     });
-    const mixedAll = await sql<{
-      method: string;
-      amount_cents: number;
-      voided_at: Date | null;
-      void_reason: string | null;
-    }[]>`
+    const mixedAll = await sql<
+      {
+        method: string;
+        amount_cents: number;
+        voided_at: Date | null;
+        void_reason: string | null;
+      }[]
+    >`
       select method, amount_cents, voided_at, void_reason from pdv_payments
       where order_id = ${mixedId} order by voided_at nulls last, method`;
     expect(mixedAll.filter((r) => r.voided_at === null)).toMatchObject([

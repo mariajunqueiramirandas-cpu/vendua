@@ -100,7 +100,9 @@ export async function insertPdvOrderTx(
     `
   )[0]!.n;
   const promised =
-    o.serveNow || o.scheduledFor ? null : new Date(Date.now() + o.prepMinutes * 60_000).toISOString();
+    o.serveNow || o.scheduledFor
+      ? null
+      : new Date(Date.now() + o.prepMinutes * 60_000).toISOString();
   const delivery = o.delivery ?? {
     mode: o.mode,
     neighborhood: null,

@@ -66,9 +66,7 @@ export function ChangePaymentSheet({
   const invalidChange =
     showChange &&
     trimmedChange !== '' &&
-    (parsedChange === null ||
-      parsedChange < order.totalCents ||
-      parsedChange > MAX_CHANGE_CENTS);
+    (parsedChange === null || parsedChange < order.totalCents || parsedChange > MAX_CHANGE_CENTS);
   const unchanged =
     !order.payment.online &&
     method === order.payment.method &&
@@ -130,17 +128,14 @@ export function ChangePaymentSheet({
 
         {pdvOnly ? (
           <MethodPicker
-            value={method && PDV_LIST.includes(method) ? [method as (typeof PDV_METHODS)[number]] : []}
+            value={
+              method && PDV_LIST.includes(method) ? [method as (typeof PDV_METHODS)[number]] : []
+            }
             onPick={(m) => setMethod(m)}
             label="forma de pagamento"
           />
         ) : (
-          <Chips
-            label="forma de pagamento"
-            value={method}
-            onChange={setMethod}
-            options={options}
-          />
+          <Chips label="forma de pagamento" value={method} onChange={setMethod} options={options} />
         )}
 
         {order.paymentAdjustmentCents ? (

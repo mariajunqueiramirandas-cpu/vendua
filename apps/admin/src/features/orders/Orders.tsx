@@ -1,4 +1,11 @@
-import { ArrowsLeftRight, CheckCircle, CookingPot, ShareNetwork, SunDim, X } from '@phosphor-icons/react';
+import {
+  ArrowsLeftRight,
+  CheckCircle,
+  CookingPot,
+  ShareNetwork,
+  SunDim,
+  X,
+} from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
