@@ -3,9 +3,11 @@ import { deliveryWindow, freioConfig, queueTx, readyInMinutes } from '../modules
 import { loadSettings } from './routes-store.ts';
 import { enqueueOrderMessageTx, enqueueSinalPaidTx } from '../store-whatsapp/messages.ts';
 import { sinalOf, sinalPaid, type OrderSinal } from '../modules/sinal.ts';
-import { isCustomMethodId } from '../modules/payment-adjustments.ts';
+import { customMethod, isCustomMethodId } from '../modules/payment-adjustments.ts';
 import { quoteOrderDeliveryTx } from '../modules/delivery-quotes.ts';
-import { MAX_ORDER_CENTS } from '../modules/place-order.ts';
+import { MAX_CHANGE_CENTS, MAX_ORDER_CENTS } from '../modules/place-order.ts';
+import { openCaixaRow } from '../modules/pdv/ledger.ts';
+import { PDV_METHODS, type PdvMethod } from '../modules/pdv/pricing.ts';
 import type { Context } from 'hono';
 import { withTenant, type Sql } from '../platform/db.ts';
 import { HttpError, UUID_RE, bodyJson, uuidParam } from '../platform/http.ts';
@@ -29,6 +31,7 @@ import {
   forward,
   markConnectionLater,
   markReview,
+  offlinePayment,
   offlineSinalPayment,
   orderPayments,
   processStorePayment,
@@ -59,9 +62,47 @@ const ACTIVE = ['placed', 'confirmed', 'preparing', 'ready', 'out_for_delivery']
 const DONE = ['delivered', 'cancelled', 'refunded'];
 /** accepted and still on its way: the steps whose promise "atrasou" can move */
 const DELAYABLE: readonly OrderState[] = ['confirmed', 'preparing', 'ready', 'out_for_delivery'];
-const METHODS = ['pix', 'card_online', 'card_on_delivery', 'cash', 'meal_voucher'] as const;
+const METHODS = [
+  'pix',
+  'card_online',
+  'card_on_delivery',
+  'cash',
+  'meal_voucher',
+  'credit',
+  'debit',
+  'voucher',
+  'mixed',
+] as const;
 const MODES = ['delivery', 'pickup', 'scheduled'] as const;
 const UNPAID = ['pending', 'failed', 'expired'];
+const SETTLED_ONLINE = [
+  'approved',
+  'partially_refunded',
+  'refunded',
+  'charged_back',
+  'in_mediation',
+];
+const CHANGEABLE_METHODS = [
+  'pix',
+  'card_on_delivery',
+  'cash',
+  'meal_voucher',
+  'credit',
+  'debit',
+  'voucher',
+] as const;
+const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  pix: 'Pix',
+  card_online: 'Cartão online',
+  card_on_delivery: 'Cartão na entrega',
+  cash: 'Dinheiro',
+  meal_voucher: 'Vale-refeição',
+  credit: 'Crédito',
+  debit: 'Débito',
+  voucher: 'Vale-refeição',
+  mixed: 'Misto',
+  tab: 'Comanda',
+};
 
 export const STATE_LABEL: Record<OrderState, string> = {
   placed: 'novo',
@@ -486,6 +527,7 @@ async function markSinal(
   sinal: OrderSinal,
   status: 'paid' | 'pending',
   charge: 'deposit' | 'all',
+  offline = false,
 ) {
   const now = new Date().toISOString();
   const next: OrderSinal = { ...sinal };
@@ -499,6 +541,7 @@ async function markSinal(
   const full = sinalPaid(next);
   const off = offlineSinalPayment(settings, number, next);
   const patch = {
+    ...(offline ? { online: false, provider: 'sandbox', redirectUrl: null } : {}),
     sinal: next,
     status: full ? 'paid' : 'pending',
     paidAt: full ? next.balancePaidAt : null,
@@ -753,8 +796,8 @@ export function mountOrders(d: AdminDeps) {
     '/orders/:id',
     named('order').read('attendant', async (tx, t, _m, c) => {
       const id = uuidParam(c, 'id');
-      // one batch: the view, the customer's totals (keyed by this order's phone) and the payments
-      const [order, [customer], payments] = await Promise.all([
+      // one batch: the view, the customer's totals (keyed by this order's phone), payments and PDV caixa hold
+      const [order, [customer], payments, [pdvPay]] = await Promise.all([
         loadOrderView(tx, t.id, id),
         tx<{ phone: string | null; orders: number; firstAt: string; spentCents: number }[]>`
           select (select customer_phone from orders where tenant_id = ${t.id} and id = ${id}) as phone,
@@ -765,6 +808,13 @@ export function mountOrders(d: AdminDeps) {
             and customer_phone = (select customer_phone from orders where tenant_id = ${t.id} and id = ${id})
         `,
         orderPayments(tx, t.id, id),
+        tx<{ held: boolean; locked: boolean }[]>`
+          select count(*) > 0 as held,
+                 coalesce(bool_or(s.closed_at is not null), false) as locked
+          from pdv_payments p
+          join cash_sessions s on s.tenant_id = p.tenant_id and s.id = p.session_id
+          where p.tenant_id = ${t.id} and p.order_id = ${id} and p.voided_at is null
+        `,
       ]);
       return {
         order,
@@ -777,6 +827,8 @@ export function mountOrders(d: AdminDeps) {
             }
           : null,
         payments,
+        pdvPaymentHeld: pdvPay?.held ?? false,
+        pdvPaymentLocked: pdvPay?.locked ?? false,
       };
     }),
   );
@@ -1038,36 +1090,156 @@ export function mountOrders(d: AdminDeps) {
     }),
   );
 
-  // Pix without a PSP: the merchant confirms the money arrived. Mercado Pago (A3)
-  // replaces this with a webhook; the button stays for cash and card on delivery.
-  admin.post(
-    '/orders/:id/payment',
-    write('attendant', async (tx, t, m, c) => {
-      const id = uuidParam(c, 'id');
-      const body = await bodyJson(c);
-      const status = oneOf(body.status, 'status', ['paid', 'pending'] as const);
-      // an order with a sinal (0128): 'deposit' = the sinal came in, 'all' = everything did
-      const charge =
-        body.charge === undefined
-          ? null
-          : oneOf(body.charge, 'charge', ['deposit', 'all'] as const);
+  // Confirm offline payment (including unpaid PDV pay-later and unpaid online orders switched off
+  // Mercado Pago), or undo a manually confirmed offline payment.
+  admin.post('/orders/:id/payment', async (c) => {
+    need(c, 'attendant');
+    const t0 = c.get('tenant');
+    const id = uuidParam(c, 'id');
+    const body = await bodyJson(c);
+    const status = oneOf(body.status, 'status', ['paid', 'pending'] as const);
+    // an order with a sinal (0128): 'deposit' = the sinal came in, 'all' = everything did
+    const charge =
+      body.charge === undefined ? null : oneOf(body.charge, 'charge', ['deposit', 'all'] as const);
+    requestKey(c);
+    if (status === 'paid') {
+      const pre = await withTenant(
+        d.sql,
+        t0.id,
+        async (tx) =>
+          (
+            await tx<
+              {
+                state: OrderState;
+                tab_id: string | null;
+                payment: Record<string, unknown>;
+                deposit_cents: number | null;
+                settled: number;
+              }[]
+            >`
+              select state, tab_id, payment, deposit_cents,
+                (select count(*)::int from payments p
+                 where p.tenant_id = orders.tenant_id and p.order_id = orders.id
+                   and p.status = any(${SETTLED_ONLINE})
+                   and p.review is distinct from 'amount_mismatch') as settled
+              from orders where tenant_id = ${t0.id} and id = ${id}
+            `
+          )[0] ?? null,
+      );
+      const preSinal = pre?.deposit_cents ? sinalOf(pre.payment) : null;
+      if (
+        pre &&
+        pre.state !== 'cancelled' &&
+        pre.state !== 'refunded' &&
+        !pre.tab_id &&
+        pre.payment.method !== 'tab' &&
+        pre.payment.status !== 'awaiting_delivery_quote' &&
+        pre.payment.online === true &&
+        ((!preSinal && pre.settled === 0 && UNPAID.includes(String(pre.payment.status))) ||
+          (!!preSinal &&
+            ((!preSinal.depositPaidAt && pre.settled === 0) ||
+              (!!preSinal.depositPaidAt &&
+                !preSinal.balancePaidAt &&
+                (charge === 'all' || charge === null)))))
+      )
+        await cancelOpenAttempts(pay, t0.id, id);
+    }
+    return write('attendant', async (tx, t, m) => {
       const cur = (
         await tx<
-          { number: number; payment: Record<string, unknown>; deposit_cents: number | null }[]
+          {
+            number: number;
+            state: OrderState;
+            tab_id: string | null;
+            payment: Record<string, unknown>;
+            deposit_cents: number | null;
+            held: number;
+            settled: number;
+          }[]
         >`
-          select number, payment, deposit_cents from orders
-          where tenant_id = ${t.id} and id = ${id} for update
+          select number, state, tab_id, payment, deposit_cents,
+            (select count(*)::int from pdv_payments p
+             where p.tenant_id = orders.tenant_id and p.order_id = orders.id
+               and p.voided_at is null) as held,
+            (select count(*)::int from payments p
+             where p.tenant_id = orders.tenant_id and p.order_id = orders.id
+               and p.status = any(${SETTLED_ONLINE})
+               and p.review is distinct from 'amount_mismatch') as settled
+          from orders where tenant_id = ${t.id} and id = ${id} for update
         `
       )[0];
       if (!cur) throw new HttpError(404, 'ORDER_NOT_FOUND', 'order not found');
+      if (cur.state === 'cancelled' || cur.state === 'refunded')
+        throw new HttpError(409, 'ORDER_CLOSED', 'this order is already closed');
       if (cur.payment.status === 'awaiting_delivery_quote')
         throw new HttpError(409, 'DELIVERY_QUOTE_PENDING', 'the delivery fee has not been quoted');
-      if (cur.payment.online)
-        throw new HttpError(409, 'PAYMENT_ONLINE', 'Mercado Pago confirms this payment');
+      if (cur.tab_id || cur.payment.method === 'tab')
+        throw new HttpError(409, 'ORDER_ON_TAB', 'this order is paid with its comanda');
       // the caixa holds it (ADR 0035): it changes there, by cancelling or voiding
-      if (cur.payment.provider === 'pdv')
+      if (cur.held > 0)
         throw new HttpError(409, 'PAYMENT_PDV', 'this payment was taken at the PDV');
       const sinal = cur.deposit_cents ? sinalOf(cur.payment) : null;
+      if (sinal && cur.payment.online) {
+        if (
+          sinal.depositPaidAt &&
+          !sinal.balancePaidAt &&
+          status === 'paid' &&
+          (charge === 'all' || charge === null)
+        ) {
+          const now = new Date().toISOString();
+          const next: OrderSinal = { ...sinal, balancePaidAt: now, balanceVia: 'manual' };
+          const patch = {
+            sinal: next,
+            status: 'paid',
+            paidAt: now,
+            confirmedBy: m.name,
+            pix: null,
+          };
+          await tx`
+            update orders set payment = payment || ${tx.json(patch as never)}, rev = rev + 1, updated_at = now()
+            where tenant_id = ${t.id} and id = ${id}
+          `;
+          await tx`select pg_notify(${ORDER_CHANNEL}, ${id})`;
+          await recordOrderStep(tx, t.id, { id, number: cur.number }, 'paid', 'merchant');
+          await enqueueOrderMessageTx(tx, t.id, id, 'paid');
+          await audit(tx, t.id, m, {
+            action: 'order.payment.paid',
+            entity: 'order',
+            entityId: id,
+            summary: `pedido #${cur.number}: sinal recebido → pago`,
+            before: { payment: sinal },
+            after: { payment: next },
+          });
+          await emitAdminTx(tx, t.id, 'order.changed', id);
+          return { status: 200, body: { order: await loadOrderView(tx, t.id, id) } };
+        }
+        if (sinal.balanceVia === 'manual' && status === 'pending') {
+          const next: OrderSinal = { ...sinal, balancePaidAt: null, balanceVia: null };
+          const patch = {
+            sinal: next,
+            status: 'pending',
+            paidAt: null,
+          };
+          await tx`
+            update orders set payment = payment || ${tx.json(patch as never)}, rev = rev + 1, updated_at = now()
+            where tenant_id = ${t.id} and id = ${id}
+          `;
+          await tx`select pg_notify(${ORDER_CHANNEL}, ${id})`;
+          await audit(tx, t.id, m, {
+            action: 'order.payment.pending',
+            entity: 'order',
+            entityId: id,
+            summary: `pedido #${cur.number}: pago → sinal recebido`,
+            before: { payment: sinal },
+            after: { payment: next },
+          });
+          await emitAdminTx(tx, t.id, 'order.changed', id);
+          return { status: 200, body: { order: await loadOrderView(tx, t.id, id) } };
+        }
+        if (!sinal.depositPaidAt && cur.settled === 0 && status === 'paid')
+          return markSinal(tx, t.id, m, id, cur.number, sinal, status, charge ?? 'deposit', true);
+        throw new HttpError(409, 'PAYMENT_ONLINE', 'Mercado Pago confirms this payment');
+      }
       // without a part named (an admin from before the sinal), the part due now
       if (sinal)
         return markSinal(
@@ -1080,16 +1252,40 @@ export function mountOrders(d: AdminDeps) {
           status,
           charge ?? (sinal.depositPaidAt ? 'all' : 'deposit'),
         );
-      const patch =
-        status === 'paid'
-          ? { status, paidAt: new Date().toISOString(), confirmedBy: m.name }
-          : { status, paidAt: null, confirmedBy: null };
+      let patch: Record<string, unknown>;
+      if (cur.payment.online) {
+        if (cur.settled > 0 || !UNPAID.includes(String(cur.payment.status)) || status !== 'paid')
+          throw new HttpError(409, 'PAYMENT_ONLINE', 'Mercado Pago confirms this payment');
+        patch = {
+          provider: 'sandbox',
+          online: false,
+          method: cur.payment.method === 'card_online' ? 'card_on_delivery' : cur.payment.method,
+          status: 'paid',
+          paidAt: new Date().toISOString(),
+          confirmedBy: m.name,
+          pix: null,
+          redirectUrl: null,
+        };
+      } else {
+        patch =
+          status === 'paid'
+            ? {
+                ...(cur.payment.provider === 'pdv' ? { provider: 'sandbox' } : {}),
+                online: false,
+                status,
+                paidAt: new Date().toISOString(),
+                confirmedBy: m.name,
+                pix: null,
+                redirectUrl: null,
+              }
+            : { status, paidAt: null, confirmedBy: null };
+      }
       await tx`
         update orders set payment = payment || ${tx.json(patch as never)}, rev = rev + 1, updated_at = now()
         where tenant_id = ${t.id} and id = ${id}
       `;
       await tx`select pg_notify(${ORDER_CHANNEL}, ${id})`;
-      if (status === 'paid') {
+      if (status === 'paid' && cur.payment.status !== 'paid') {
         await recordOrderStep(tx, t.id, { id, number: cur.number }, 'paid', 'merchant');
         // the Pix the store confirmed by hand tells the shopper too (once per order: unique)
         await enqueueOrderMessageTx(tx, t.id, id, 'paid');
@@ -1107,8 +1303,307 @@ export function mountOrders(d: AdminDeps) {
       });
       await emitAdminTx(tx, t.id, 'order.changed', id);
       return { status: 200, body: { order: await loadOrderView(tx, t.id, id) } };
-    }),
-  );
+    })(c);
+  });
+
+  // Change an order's payment method after placement (unpaid offline/online, paid offline, or paid
+  // inside the currently open PDV caixa).
+  admin.patch('/orders/:id/payment', async (c) => {
+    need(c, 'attendant');
+    const t0 = c.get('tenant');
+    const id = uuidParam(c, 'id');
+    const body = await bodyJson(c, 4 * 1024);
+    const rawMethod = body.method;
+    if (
+      typeof rawMethod !== 'string' ||
+      (!(CHANGEABLE_METHODS as readonly string[]).includes(rawMethod) &&
+        !isCustomMethodId(rawMethod))
+    )
+      throw new HttpError(422, 'INVALID_PAYMENT_METHOD', 'choose a valid payment method', {
+        field: 'method',
+      });
+    const changeForCents =
+      body.changeForCents === undefined || body.changeForCents === null
+        ? null
+        : int(body.changeForCents, 'changeForCents', 1, MAX_CHANGE_CENTS);
+    if (changeForCents !== null && rawMethod !== 'cash')
+      throw new HttpError(422, 'INVALID_CHANGE', 'change is only for cash payments', {
+        field: 'changeForCents',
+      });
+    const markPaid =
+      body.status === undefined ? null : oneOf(body.status, 'status', ['paid'] as const);
+    requestKey(c);
+
+    const pre = await withTenant(
+      d.sql,
+      t0.id,
+      async (tx) =>
+        (
+          await tx<
+            {
+              state: OrderState;
+              tab_id: string | null;
+              payment: Record<string, unknown>;
+              deposit_cents: number | null;
+              settled: number;
+            }[]
+          >`
+            select state, tab_id, payment, deposit_cents,
+              (select count(*)::int from payments p
+               where p.tenant_id = orders.tenant_id and p.order_id = orders.id
+                 and p.status = any(${SETTLED_ONLINE})
+                 and p.review is distinct from 'amount_mismatch') as settled
+            from orders where tenant_id = ${t0.id} and id = ${id}
+          `
+        )[0] ?? null,
+    );
+    if (
+      pre &&
+      pre.state !== 'cancelled' &&
+      pre.state !== 'refunded' &&
+      !pre.tab_id &&
+      pre.payment.method !== 'tab' &&
+      pre.payment.status !== 'awaiting_delivery_quote' &&
+      pre.payment.online === true &&
+      pre.settled === 0 &&
+      !sinalOf(pre.payment)?.depositPaidAt
+    )
+      await cancelOpenAttempts(pay, t0.id, id);
+
+    return write('attendant', async (tx, t, m) => {
+      // Lock order matches routes-pdv.ts: open caixa (for share) before locking orders row.
+      const openCaixa = await openCaixaRow(tx, t.id, 'share');
+      const cur = (
+        await tx<
+          {
+            number: number;
+            state: OrderState;
+            mode: DeliveryMode;
+            total_cents: number;
+            payment: Record<string, unknown>;
+            deposit_cents: number | null;
+            tab_id: string | null;
+            source: string;
+            settled: number;
+          }[]
+        >`
+          select number, state, delivery ->> 'mode' as mode, total_cents, payment, deposit_cents,
+                 tab_id, source,
+            (select count(*)::int from payments p
+             where p.tenant_id = orders.tenant_id and p.order_id = orders.id
+               and p.status = any(${SETTLED_ONLINE})
+               and p.review is distinct from 'amount_mismatch') as settled
+          from orders where tenant_id = ${t.id} and id = ${id} for update
+        `
+      )[0];
+      if (!cur) throw new HttpError(404, 'ORDER_NOT_FOUND', 'order not found');
+      if (cur.state === 'cancelled' || cur.state === 'refunded')
+        throw new HttpError(409, 'ORDER_CLOSED', 'this order is already closed');
+      if (cur.payment.status === 'awaiting_delivery_quote')
+        throw new HttpError(409, 'DELIVERY_QUOTE_PENDING', 'the delivery fee has not been quoted');
+      if (cur.tab_id || cur.payment.method === 'tab')
+        throw new HttpError(409, 'ORDER_ON_TAB', 'this order is paid with its comanda');
+      const sinal = cur.deposit_cents ? sinalOf(cur.payment) : null;
+      if (
+        sinal?.depositVia === 'online' ||
+        (cur.payment.online && (cur.settled > 0 || !UNPAID.includes(String(cur.payment.status))))
+      )
+        throw new HttpError(409, 'PAYMENT_ONLINE', 'Mercado Pago confirms this payment');
+      if (changeForCents !== null && changeForCents < cur.total_cents)
+        throw new HttpError(422, 'INVALID_CHANGE', 'change must be for at least the total', {
+          field: 'changeForCents',
+          minCents: cur.total_cents,
+        });
+
+      const pdvRows = await tx<
+        {
+          id: string;
+          session_id: string;
+          method: PdvMethod;
+          amount_cents: number;
+          closed_at: Date | null;
+        }[]
+      >`
+        select p.id, p.session_id, p.method, p.amount_cents, s.closed_at
+        from pdv_payments p
+        join cash_sessions s on s.tenant_id = p.tenant_id and s.id = p.session_id
+        where p.tenant_id = ${t.id} and p.order_id = ${id} and p.voided_at is null
+        order by p.at, p.id
+      `;
+      const beforeLabel =
+        (typeof cur.payment.label === 'string' && cur.payment.label) ||
+        PAYMENT_METHOD_LABEL[String(cur.payment.method ?? '')] ||
+        String(cur.payment.method ?? '');
+
+      if (pdvRows.length > 0) {
+        if (
+          !openCaixa ||
+          pdvRows.some((r) => r.closed_at !== null || r.session_id !== openCaixa.id)
+        )
+          throw new HttpError(
+            409,
+            'PAYMENT_CAIXA_CLOSED',
+            'the caixa for this payment is already closed',
+          );
+        if (!(PDV_METHODS as readonly string[]).includes(rawMethod))
+          throw new HttpError(
+            422,
+            'INVALID_PAYMENT_METHOD',
+            'a caixa payment must use cash, pix, credit, debit or voucher',
+            { field: 'method' },
+          );
+        const method = rawMethod as PdvMethod;
+        const totalPaid = pdvRows.reduce((n, r) => n + r.amount_cents, 0);
+        if (pdvRows.length === 1 && pdvRows[0]!.method === method && cur.payment.method === method)
+          return { status: 200, body: { order: await loadOrderView(tx, t.id, id) } };
+        if (pdvRows.length === 1) {
+          await tx`
+            update pdv_payments set method = ${method}, tendered_cents = null, change_cents = 0
+            where tenant_id = ${t.id} and id = ${pdvRows[0]!.id}
+          `;
+        } else {
+          await tx`
+            update pdv_payments
+            set voided_at = now(), voided_by = ${m.name}, void_reason = 'forma de pagamento alterada'
+            where tenant_id = ${t.id} and order_id = ${id} and session_id = ${openCaixa.id}
+              and voided_at is null
+          `;
+          await tx`
+            insert into pdv_payments (tenant_id, session_id, order_id, tab_id, method, amount_cents,
+                                      tendered_cents, change_cents, by_name)
+            values (${t.id}, ${openCaixa.id}, ${id}, null, ${method}, ${totalPaid}, null, 0, ${m.name})
+          `;
+        }
+        await tx`
+          update orders
+          set payment = (payment - 'label') || ${tx.json({ provider: 'pdv', method, online: false, pdv: [{ method, cents: totalPaid }], changeForCents: null } as never)},
+              rev = rev + 1, updated_at = now()
+          where tenant_id = ${t.id} and id = ${id}
+        `;
+        await tx`select pg_notify(${ORDER_CHANNEL}, ${id})`;
+        const afterLabel = PAYMENT_METHOD_LABEL[method] ?? method;
+        await Promise.all([
+          audit(tx, t.id, m, {
+            action: 'order.payment.method',
+            entity: 'order',
+            entityId: id,
+            summary: `pedido #${cur.number}: pagamento ${beforeLabel} → ${afterLabel}`,
+            before: { method: cur.payment.method, pdv: cur.payment.pdv ?? null },
+            after: { method, pdv: [{ method, cents: totalPaid }] },
+          }),
+          emitAdminTx(tx, t.id, 'order.changed', id),
+          emitAdminTx(tx, t.id, 'pdv', openCaixa.id),
+        ]);
+        return { status: 200, body: { order: await loadOrderView(tx, t.id, id) } };
+      }
+
+      const settings = await loadSettings(tx, t.id);
+      const own = isCustomMethodId(rawMethod) ? customMethod(settings, rawMethod) : null;
+      if (isCustomMethodId(rawMethod) && !own)
+        throw new HttpError(422, 'INVALID_PAYMENT_METHOD', 'custom payment method not found', {
+          field: 'method',
+        });
+      const wasPaid = cur.payment.status === 'paid';
+      const nowPaid = wasPaid || markPaid === 'paid';
+      const now = new Date().toISOString();
+      const keepPdvProvider = cur.payment.provider === 'pdv' && !nowPaid;
+      let patch: Record<string, unknown>;
+      if (sinal) {
+        const nextSinal: OrderSinal = nowPaid
+          ? {
+              ...sinal,
+              depositPaidAt: sinal.depositPaidAt ?? now,
+              depositVia: sinal.depositVia ?? 'manual',
+              balancePaidAt: sinal.balancePaidAt ?? now,
+              balanceVia: sinal.balanceVia ?? 'manual',
+            }
+          : sinal;
+        const off =
+          !nowPaid && rawMethod === 'pix'
+            ? offlineSinalPayment(settings, cur.number, nextSinal)
+            : !nowPaid
+              ? offlinePayment(settings, rawMethod, cur.total_cents, cur.number)
+              : null;
+        patch = {
+          provider: 'sandbox',
+          online: false,
+          method: rawMethod,
+          ...(own ? { label: own.label } : {}),
+          status: nowPaid ? 'paid' : 'pending',
+          paidAt: nowPaid ? (wasPaid ? (cur.payment.paidAt ?? now) : now) : null,
+          confirmedBy: nowPaid
+            ? wasPaid
+              ? (cur.payment.confirmedBy ?? m.name)
+              : m.name
+            : nextSinal.depositPaidAt
+              ? (cur.payment.confirmedBy ?? m.name)
+              : null,
+          pix: nowPaid ? null : (off?.pix ?? null),
+          instructions: nowPaid ? null : (off?.instructions ?? null),
+          redirectUrl: null,
+          changeForCents: !nowPaid && rawMethod === 'cash' ? changeForCents : null,
+          sinal: nextSinal,
+        };
+      } else {
+        const off = !nowPaid
+          ? offlinePayment(settings, rawMethod, cur.total_cents, cur.number)
+          : null;
+        if (
+          !cur.payment.online &&
+          cur.payment.method === rawMethod &&
+          (cur.payment.label ?? null) === (own?.label ?? null) &&
+          (cur.payment.changeForCents ?? null) === (nowPaid ? null : changeForCents) &&
+          wasPaid === nowPaid
+        )
+          return { status: 200, body: { order: await loadOrderView(tx, t.id, id) } };
+        patch = {
+          provider: keepPdvProvider ? 'pdv' : 'sandbox',
+          online: false,
+          method: rawMethod,
+          ...(own ? { label: own.label } : {}),
+          status: nowPaid ? 'paid' : 'pending',
+          paidAt: nowPaid ? (wasPaid ? (cur.payment.paidAt ?? now) : now) : null,
+          confirmedBy: nowPaid ? (wasPaid ? (cur.payment.confirmedBy ?? m.name) : m.name) : null,
+          pix: off?.pix ?? null,
+          instructions: off?.instructions ?? null,
+          redirectUrl: null,
+          changeForCents: !nowPaid && rawMethod === 'cash' ? changeForCents : null,
+        };
+      }
+      await tx`
+        update orders
+        set payment = (payment - 'label' - 'pdv') || ${tx.json(patch as never)},
+            rev = rev + 1, updated_at = now()
+        where tenant_id = ${t.id} and id = ${id}
+      `;
+      await tx`select pg_notify(${ORDER_CHANNEL}, ${id})`;
+      if (!wasPaid && nowPaid) {
+        await recordOrderStep(tx, t.id, { id, number: cur.number }, 'paid', 'merchant');
+        await enqueueOrderMessageTx(tx, t.id, id, 'paid');
+      }
+      const afterLabel = own?.label ?? PAYMENT_METHOD_LABEL[rawMethod] ?? rawMethod;
+      await audit(tx, t.id, m, {
+        action: 'order.payment.method',
+        entity: 'order',
+        entityId: id,
+        summary: `pedido #${cur.number}: pagamento ${beforeLabel} → ${afterLabel}${!wasPaid && nowPaid ? ' (marcado como pago)' : ''}`,
+        before: {
+          method: cur.payment.method,
+          label: cur.payment.label ?? null,
+          status: cur.payment.status,
+          changeForCents: cur.payment.changeForCents ?? null,
+        },
+        after: {
+          method: rawMethod,
+          label: own?.label ?? null,
+          status: nowPaid ? 'paid' : 'pending',
+          changeForCents: !nowPaid && rawMethod === 'cash' ? changeForCents : null,
+        },
+      });
+      await emitAdminTx(tx, t.id, 'order.changed', id);
+      return { status: 200, body: { order: await loadOrderView(tx, t.id, id) } };
+    })(c);
+  });
 
   // "Atrasou": an accepted order's promise moves later by a few minutes, the shopper's order page
   // follows it (rev + notify) and the store's WhatsApp tells them the new time.

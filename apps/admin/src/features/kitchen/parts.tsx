@@ -358,6 +358,9 @@ const AT_COUNTER: Partial<Record<OrderPayMethod, string>> = {
   card_on_delivery: 'cartão',
   meal_voucher: 'vale-refeição',
   pix: 'Pix',
+  credit: 'crédito',
+  debit: 'débito',
+  voucher: 'vale-refeição',
 };
 
 /** The pass: what's ready, waiting for the courier or the customer. */

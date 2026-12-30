@@ -1,4 +1,12 @@
-import { ArrowsSplit, Copy, LockSimple, Moped, Trash, WifiSlash } from '@phosphor-icons/react';
+import {
+  ArrowsSplit,
+  CalendarBlank,
+  Copy,
+  LockSimple,
+  Moped,
+  Trash,
+  WifiSlash,
+} from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type PdvMethod, type PdvPaymentIn } from '../../lib/api.ts';
@@ -65,8 +73,15 @@ export function PaySheet({
   details?: ReactNode;
   before?: ReactNode;
   submitLabel?: string;
-  /** a delivery may go out unpaid: "cobrar na entrega", with the method and the change */
-  later?: { onSubmit: (p: { method: PdvMethod; changeForCents?: number }) => void };
+  /** a delivery or scheduled order may go out unpaid, with the method and optional change */
+  later?: {
+    onSubmit: (p: { method: PdvMethod; changeForCents?: number }) => void;
+    label?: string;
+    question?: string;
+    hint?: string;
+    submitLabel?: string;
+    scheduled?: boolean;
+  };
 }) {
   const seq = useRef(0);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -79,6 +94,12 @@ export function PaySheet({
   const [laterMethod, setLaterMethod] = useState<PdvMethod | null>(null);
   const [changeFor, setChangeFor] = useState(0);
   const atDoor = !!later && when === 'later' && totalCents > 0;
+  const laterLabel = later?.label ?? 'Cobrar na entrega';
+  const laterQuestion = later?.question ?? 'Como vai pagar na entrega?';
+  const laterHint =
+    later?.hint ??
+    'O pedido vai para a cozinha sem pagamento. Quando o dinheiro voltar, receba pelo pedido, no caixa.';
+  const laterSubmit = later?.submitLabel ?? 'enviar o pedido';
 
   useEffect(() => {
     if (!open) return;
@@ -202,13 +223,23 @@ export function PaySheet({
             loading={busy && !paused}
             disabled={(atDoor ? !laterValid : !valid || (!caixaOpen && !courtesy)) || busy}
             onClick={submit}
-            icon={paused ? <WifiSlash /> : atDoor && laterMethod ? <Moped /> : undefined}
+            icon={
+              paused ? (
+                <WifiSlash />
+              ) : atDoor && laterMethod ? (
+                later?.scheduled ? (
+                  <CalendarBlank />
+                ) : (
+                  <Moped />
+                )
+              ) : undefined
+            }
           >
             {paused
               ? 'esperando a conexão…'
               : atDoor
                 ? laterMethod
-                  ? 'enviar o pedido'
+                  ? laterSubmit
                   : 'escolha como vai pagar'
                 : courtesy
                   ? 'confirmar cortesia'
@@ -234,7 +265,7 @@ export function PaySheet({
             onChange={setWhen}
             options={[
               { value: 'now', label: 'Pagar agora' },
-              { value: 'later', label: 'Cobrar na entrega' },
+              { value: 'later', label: laterLabel },
             ]}
           />
         ) : null}
@@ -249,6 +280,8 @@ export function PaySheet({
             }}
             changeFor={changeFor}
             onChangeFor={setChangeFor}
+            question={laterQuestion}
+            hint={laterHint}
           />
         ) : null}
 
@@ -392,31 +425,32 @@ export function PaySheet({
   );
 }
 
-/** "Cobrar na entrega": how the customer will pay at the door, and the change to bring. */
+/** "Cobrar na entrega" / "Cobrar na retirada": how the customer will pay later, and optional change. */
 function PayAtDoor({
   totalCents,
   method,
   onMethod,
   changeFor,
   onChangeFor,
+  question,
+  hint,
 }: {
   totalCents: number;
   method: PdvMethod | null;
   onMethod: (m: PdvMethod) => void;
   changeFor: number;
   onChangeFor: (c: number) => void;
+  question: string;
+  hint: string;
 }) {
   const short = changeFor > 0 && changeFor < totalCents;
   const bills = BILLS.filter((b) => b > totalCents).slice(0, 3);
   return (
     <>
       <div>
-        <p className="t-label mb-2">Como vai pagar na entrega?</p>
+        <p className="t-label mb-2">{question}</p>
         <MethodPicker value={method ? [method] : []} onPick={onMethod} />
-        <p className="t-caption mt-2 text-muted">
-          O pedido vai para a cozinha sem pagamento. Quando o dinheiro voltar, receba pelo pedido,
-          no caixa.
-        </p>
+        <p className="t-caption mt-2 text-muted">{hint}</p>
       </div>
       {method === 'cash' ? (
         <Keypad

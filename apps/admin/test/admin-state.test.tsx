@@ -4,9 +4,16 @@ import { afterEach, expect, jest, spyOn, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
+import { PaymentSection } from '../src/features/orders/PaymentSection.tsx';
 import { PaySheet } from '../src/features/pdv/PaySheet.tsx';
 import { useTicket, type PickedLine, type Ticket } from '../src/features/pdv/data.ts';
-import { api, type Order, type PdvPaymentIn, type Session } from '../src/lib/api.ts';
+import {
+  api,
+  type Order,
+  type PdvMethod,
+  type PdvPaymentIn,
+  type Session,
+} from '../src/lib/api.ts';
 import { qk } from '../src/lib/query.ts';
 import {
   resetLive,
@@ -173,7 +180,19 @@ test('an open Pedidos board rings until acceptance or the configured number of p
   }
 });
 
-function paySheet(totalCents: number, onSubmit: (p: PdvPaymentIn[]) => void, caixaOpen = true) {
+function paySheet(
+  totalCents: number,
+  onSubmit: (p: PdvPaymentIn[]) => void,
+  caixaOpen = true,
+  later?: {
+    onSubmit: (p: { method: PdvMethod; changeForCents?: number }) => void;
+    label?: string;
+    question?: string;
+    hint?: string;
+    submitLabel?: string;
+    scheduled?: boolean;
+  },
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(qk.pdvPix(totalCents), { copyPaste: null });
   return (
@@ -188,6 +207,7 @@ function paySheet(totalCents: number, onSubmit: (p: PdvPaymentIn[]) => void, cai
             caixaOpen={caixaOpen}
             busy={false}
             onSubmit={onSubmit}
+            {...(later ? { later } : {})}
           />
         </SessionCtx.Provider>
       </MemoryRouter>
@@ -219,4 +239,154 @@ test('turning off split keeps one payment for the full amount', async () => {
   click('uma forma só');
   click('confirmar');
   expect(values).toEqual([[{ method: 'pix', amountCents: 2000 }]]);
+});
+
+test('scheduled PaySheet supports payLater with custom pickup copy even when caixa is closed', async () => {
+  const laterValues: { method: PdvMethod; changeForCents?: number }[] = [];
+  await render(
+    paySheet(2000, () => {}, false, {
+      onSubmit: (p) => laterValues.push(p),
+      label: 'Cobrar na retirada',
+      question: 'Como vai pagar na retirada?',
+      hint: 'Agendado para retirada sem pagamento agora.',
+      submitLabel: 'agendar e cobrar na retirada',
+      scheduled: true,
+    }),
+  );
+  click('Cobrar na retirada');
+  expect(document.body.textContent).toContain('Como vai pagar na retirada?');
+  expect(document.body.textContent).toContain('Agendado para retirada sem pagamento agora.');
+  click('Pix');
+  click('agendar e cobrar na retirada');
+  expect(laterValues).toEqual([{ method: 'pix' }]);
+});
+
+function makeOrder(patch: Partial<Order> = {}): Order {
+  return {
+    id: 'ord-1',
+    number: 42,
+    state: 'confirmed',
+    totalCents: 2500,
+    subtotalCents: 2500,
+    deliveryFeeCents: 0,
+    discountCents: 0,
+    paymentAdjustmentCents: 0,
+    placedAt: '2026-12-29T12:00:00Z',
+    customer: { name: 'Joana', phone: '21999990000' },
+    delivery: { mode: 'pickup', address: null, neighborhood: null, feeCents: 0 },
+    payment: { provider: 'sandbox', method: 'cash', status: 'pending', online: false },
+    items: [],
+    timeline: [],
+    notes: null,
+    version: 1,
+    ...patch,
+  } as Order;
+}
+
+function wrapPaymentSection(
+  order: Order,
+  opts: { pdvPaymentHeld?: boolean; pdvPaymentLocked?: boolean } = {},
+) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(qk.store, { status: { changesAt: null }, customPaymentMethods: [] });
+  return (
+    <QueryClientProvider client={client}>
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <SessionCtx.Provider
+          value={
+            {
+              user: { role: 'manager' },
+              plan: { features: { pdv: true } },
+            } as unknown as Session
+          }
+        >
+          <PaymentSection
+            order={order}
+            payments={[]}
+            pdvPaymentHeld={opts.pdvPaymentHeld}
+            pdvPaymentLocked={opts.pdvPaymentLocked}
+            canRefund={false}
+            onRefund={() => {}}
+          />
+        </SessionCtx.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+test('PaymentSection handles unpaid PDV payLater, offline unmark, method change with toggle, and locked caixa', async () => {
+  const markSpy = spyOn(api, 'markPaid').mockImplementation(async (id, status) => ({
+    order: makeOrder({
+      id,
+      payment: { provider: 'sandbox', method: 'credit', status, online: false },
+    }),
+  }));
+  const changeSpy = spyOn(api, 'changePayment').mockImplementation(async (id, p) => ({
+    order: makeOrder({
+      id,
+      payment: {
+        provider: 'sandbox',
+        method: p.method as Order['payment']['method'],
+        status: p.status ?? 'pending',
+        online: false,
+      },
+    }),
+  }));
+  try {
+    // 1. Unpaid PDV payLater shows marcar pago + trocar forma
+    const pdvPending = makeOrder({
+      payment: { provider: 'pdv', method: 'credit', status: 'pending', online: false },
+    });
+    await render(wrapPaymentSection(pdvPending));
+    expect(box.textContent).toContain('Crédito na retirada');
+    expect(box.textContent).toContain('trocar forma');
+    click('marcar pago');
+    await act(async () => {});
+    expect(markSpy).toHaveBeenCalledWith('ord-1', 'paid', undefined);
+
+    // 2. Paid offline order shows desmarcar pago + trocar forma
+    const offlinePaid = makeOrder({
+      payment: { provider: 'sandbox', method: 'pix', status: 'paid', online: false },
+    });
+    await render(wrapPaymentSection(offlinePaid));
+    expect(box.textContent).toContain('desmarcar pago');
+    expect(box.textContent).toContain('trocar forma');
+    click('desmarcar pago');
+    await act(async () => {});
+    expect(markSpy).toHaveBeenCalledWith('ord-1', 'pending', undefined);
+
+    // 3. Unpaid order: ChangePaymentSheet without toggle and with toggle
+    const unpaid = makeOrder({
+      payment: { provider: 'sandbox', method: 'cash', status: 'pending', online: false },
+    });
+    await render(wrapPaymentSection(unpaid));
+    click('trocar forma');
+    click('Pix');
+    click('salvar');
+    await act(async () => {});
+    expect(changeSpy).toHaveBeenLastCalledWith('ord-1', { method: 'pix' });
+
+    await render(wrapPaymentSection(unpaid));
+    click('trocar forma');
+    click('Pix');
+    const toggle = document.querySelector('input[role="switch"]') as HTMLInputElement;
+    expect(toggle).not.toBeNull();
+    act(() => toggle.click());
+    click('salvar e marcar pago');
+    await act(async () => {});
+    expect(changeSpy).toHaveBeenLastCalledWith('ord-1', { method: 'pix', status: 'paid' });
+
+    // 4. Paid PDV order whose caixa closed hides trocar forma and explains why
+    const locked = makeOrder({
+      payment: { provider: 'pdv', method: 'cash', status: 'paid', online: false },
+    });
+    await render(wrapPaymentSection(locked, { pdvPaymentHeld: true, pdvPaymentLocked: true }));
+    expect(box.textContent).not.toContain('trocar forma');
+    expect(box.textContent).toContain('O caixa desse pagamento já fechou.');
+  } finally {
+    markSpy.mockRestore();
+    changeSpy.mockRestore();
+  }
 });

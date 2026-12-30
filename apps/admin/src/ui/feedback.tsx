@@ -215,6 +215,11 @@ const FRIENDLY: Record<string, string> = {
   CAIXA_CLOSED: 'O caixa fechou. Abra um caixa para receber.',
   ORDER_ON_TAB: 'Esse pedido é de uma comanda. Receba pela comanda.',
   PAYMENT_PDV: 'O pagamento desse pedido é registrado no caixa.',
+  PAYMENT_CAIXA_CLOSED:
+    'O caixa desse pagamento já fechou. Só dá para trocar a forma enquanto o caixa está aberto.',
+  INVALID_PAYMENT_METHOD: 'Escolha uma forma de pagamento válida.',
+  ORDER_CLOSED: 'Esse pedido já foi cancelado ou estornado.',
+  INVALID_SCHEDULE: 'Escolha uma data válida de hoje em diante.',
   TENANT_SUSPENDED: 'O acesso da loja está suspenso. Fale com a equipe Venduá.',
   NOT_AVAILABLE: 'Isso não está disponível agora. Atualize a página e tente de novo.',
   INVOICE_NOT_OPEN: 'Essa fatura já mudou. Atualize a lista de faturas.',
