@@ -1,8 +1,9 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import { packsLabel, parseQty } from '../src/features/menu/insumos/units.ts';
+import { ticketHtml } from '../src/features/orders/actions.ts';
 import { paymentTotals, refundAmount } from '../src/features/orders/payment-totals.ts';
-import { ApiError, type OrderPayment } from '../src/lib/api.ts';
+import { ApiError, type Order, type OrderPayment } from '../src/lib/api.ts';
 import { dateShort, moneyCompact } from '../src/lib/format.ts';
 import {
   maskDocument,
@@ -114,4 +115,70 @@ test('shows known Core errors and form validation in Portuguese', () => {
   } finally {
     platform.canPay = original;
   }
+});
+
+test('browser print ticket shows the total ordered items with singular and plural', () => {
+  const baseOrder: Order = {
+    id: 'o-1',
+    number: 42,
+    state: 'confirmed',
+    customer: { name: 'Joana Lima', phone: '22988887777' },
+    delivery: { mode: 'pickup' },
+    payment: { provider: 'sandbox', method: 'pix', status: 'paid' },
+    items: [
+      {
+        productId: 'p-1',
+        slug: 'pudim',
+        name: 'Pudim',
+        qty: 1,
+        unitPriceCents: 1000,
+        modifiers: [],
+        combo: [],
+        lineTotalCents: 1000,
+      },
+      {
+        productId: 'p-2',
+        slug: 'bolo',
+        name: 'Bolo',
+        qty: 2,
+        unitPriceCents: 1500,
+        modifiers: [],
+        combo: [],
+        lineTotalCents: 3000,
+      },
+      {
+        productId: 'p-3',
+        slug: 'doce',
+        name: 'Doce',
+        qty: 4,
+        unitPriceCents: 500,
+        modifiers: [],
+        combo: [],
+        lineTotalCents: 2000,
+      },
+    ],
+    notes: null,
+    scheduledFor: null,
+    subtotalCents: 6000,
+    deliveryFeeCents: 0,
+    discountCents: 0,
+    coupon: null,
+    totalCents: 6000,
+    placedAt: '2026-10-02T15:30:00.000Z',
+    updatedAt: '2026-10-02T15:30:00.000Z',
+    version: 1,
+    timeline: [],
+  };
+  const multi = ticketHtml(baseOrder, 'Quero Pudim', 'America/Sao_Paulo');
+  expect(multi).toContain('TOTAL DE ITENS');
+  expect(multi).toContain('7 itens');
+
+  const single = ticketHtml(
+    { ...baseOrder, items: [baseOrder.items[0]!] },
+    'Quero Pudim',
+    'America/Sao_Paulo',
+  );
+  expect(single).toContain('TOTAL DE ITENS');
+  expect(single).toContain('1 item');
+  expect(single).not.toContain('1 itens');
 });

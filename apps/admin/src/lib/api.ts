@@ -1292,6 +1292,7 @@ export interface Printer {
   lastOkAt: string | null;
   lastError: string | null;
   lastErrorAt: string | null;
+  archivedAt?: string | null;
 }
 export interface PrintDevice {
   id: string;
@@ -1304,6 +1305,7 @@ export interface PrintDevice {
   lastSeenAt: string | null;
   createdAt: string;
   printers: Printer[];
+  excludedPrinters?: Printer[];
 }
 export interface Printers {
   /** the plan has printing (when false, `devices` is empty and the screen shows the lock) */
@@ -3450,6 +3452,7 @@ export const api = {
   updatePrinter: (id: string, patch: PrinterPatch) =>
     send<Printer>('PATCH', `/printers/${id}`, patch),
   removePrinter: (id: string) => send<Printers>('DELETE', `/printers/${id}`),
+  restorePrinter: (id: string) => send<Printers>('POST', `/printers/${id}/restore`),
   testPrinter: (id: string) => send<{ jobId: string }>('POST', `/printers/${id}/test`),
   printOrder: (orderId: string, printerId?: string) =>
     send<{ jobs: number; printers: string[] }>(

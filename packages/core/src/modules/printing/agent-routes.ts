@@ -370,7 +370,8 @@ export function mountPrintAgent(o: PrintAgentOpts) {
     return o.idempotency(sql, async (_c2, tx) => {
       const own = await tx`
         select 1 from printers
-        where tenant_id = ${d.tenant.id} and device_id = ${d.id} and id = ${printerId}`;
+        where tenant_id = ${d.tenant.id} and device_id = ${d.id} and id = ${printerId}
+          and archived_at is null`;
       if (own.length === 0) throw new HttpError(404, 'PRINTER_NOT_FOUND', 'printer not found');
       const [jobId] = await queueJobsTx(tx, d.tenant.id, [printerId], {
         kind: 'test',

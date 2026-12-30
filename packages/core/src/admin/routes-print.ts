@@ -177,8 +177,8 @@ export function mountPrinting(d: AdminDeps) {
         -- the agent may have found it in a scan already: adding it by hand makes it the merchant's,
         -- so a later scan that misses it can't mark it absent
         on conflict (device_id, key) do update
-          set present = true, source = 'manual', label = coalesce(excluded.label, printers.label),
-              updated_at = now()
+          set present = true, source = 'manual', archived_at = null,
+              label = coalesce(excluded.label, printers.label), updated_at = now()
         returning id`;
       await notifyDeviceTx(tx, t.id, deviceId, 'config');
       await audit(tx, t.id, m, {
@@ -234,16 +234,56 @@ export function mountPrinting(d: AdminDeps) {
     write('manager', async (tx, t, m, c) => {
       const id = uuidParam(c, 'id');
       const p = await printerOr404(tx, t.id, id);
-      await tx`delete from printers where tenant_id = ${t.id} and id = ${id}`;
+      if (p.source === 'manual') {
+        await tx`delete from printers where tenant_id = ${t.id} and id = ${id}`;
+      } else {
+        await tx`
+          update printers set archived_at = now(), auto = false, updated_at = now()
+          where tenant_id = ${t.id} and id = ${id}`;
+        await tx`
+          update print_jobs set status = 'expired', finished_at = now(), error = 'Impressora excluída'
+          where tenant_id = ${t.id} and printer_id = ${id} and status in ('pending', 'sent')`;
+      }
       await notifyDeviceTx(tx, t.id, p.deviceId, 'config');
       await audit(tx, t.id, m, {
         action: 'printers.remove',
         entity: 'printer',
         entityId: id,
-        summary: `removeu a impressora ${p.name}`,
+        summary: `excluiu a impressora ${p.name}`,
         before: { name: p.name, address: p.address },
       });
       await emitAdminTx(tx, t.id, 'printers', id);
+      return { status: 200, body: await overview(tx, t.id) };
+    }),
+  );
+
+  admin.post(
+    '/printers/:id/restore',
+    write('manager', async (tx, t, m, c) => {
+      await requireFeature(tx, t.id, 'printing');
+      const id = uuidParam(c, 'id');
+      const [row] = await tx<
+        { device_id: string; name: string; label: string | null; archived: boolean }[]
+      >`
+        select device_id, name, label, archived_at is not null as archived
+        from printers where tenant_id = ${t.id} and id = ${id}
+        for update`;
+      if (!row) throw new HttpError(404, 'PRINTER_NOT_FOUND', 'printer not found');
+      if (row.archived) {
+        const displayName = row.label ?? row.name;
+        await tx`
+          update printers set archived_at = null, updated_at = now()
+          where tenant_id = ${t.id} and id = ${id}`;
+        await notifyDeviceTx(tx, t.id, row.device_id, 'config');
+        await audit(tx, t.id, m, {
+          action: 'printers.restore',
+          entity: 'printer',
+          entityId: id,
+          summary: `trouxe de volta a impressora ${displayName}`,
+          after: { name: displayName },
+        });
+        await emitAdminTx(tx, t.id, 'printers', id);
+      }
       return { status: 200, body: await overview(tx, t.id) };
     }),
   );

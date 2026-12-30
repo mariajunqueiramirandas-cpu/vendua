@@ -33,6 +33,8 @@ const brl = (cents: number) =>
     .replace('.', ',')
     .replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
 
+const itemCountLabel = (n: number) => `${n} ${n === 1 ? 'item' : 'itens'}`;
+
 function clock(iso: string, tz: string) {
   const p = localParts(new Date(iso), tz);
   const hh = String(p.hour).padStart(2, '0');
@@ -139,6 +141,7 @@ export function renderOrderTicket(
     }
     r.rule();
 
+    const totalItems = order.items.reduce((n, i) => n + i.qty, 0);
     for (const item of order.items) {
       r.size(1, 2).bold(true).text(`${item.qty}x ${item.name}`).bold(false).size(1);
       for (const c of item.combo) r.text(`${c.qty}x ${c.slotName}: ${c.name}`, 3);
@@ -150,12 +153,14 @@ export function renderOrderTicket(
       if (item.note) r.bold(true).text(`OBS: ${item.note}`, 3).bold(false);
     }
     r.rule();
+    r.bold(true).size(1, 2).pair('TOTAL DE ITENS', itemCountLabel(totalItems)).size(1).bold(false);
 
     if (order.notes) {
+      r.rule();
       r.bold(true).text('OBSERVAÇÃO:').bold(false);
       r.size(1, 2).text(order.notes).size(1);
-      r.rule();
     }
+    r.rule();
 
     r.bold(true).pair('TOTAL', brl(order.totalCents)).bold(false);
     const method = order.payment.label ?? METHOD[order.payment.method] ?? order.payment.method;
@@ -222,9 +227,11 @@ export function renderBillTicket(
     r.text(`Aberta ${dayMonth(tab.openedAt, tz)} às ${clock(tab.openedAt, tz)}`);
     r.text(`Impressa ${dayMonth(now.toISOString(), tz)} às ${clock(now.toISOString(), tz)}`);
     r.rule();
+    let totalItems = 0;
     for (const round of tab.roundsList) {
       if (round.state === 'cancelled' || round.state === 'refunded') continue;
       for (const i of round.items) {
+        totalItems += i.qty;
         r.pair(`${i.qty}x ${i.name}`, brl(i.lineTotalCents));
         for (const m of i.modifiers)
           r.text(
@@ -234,6 +241,7 @@ export function renderBillTicket(
       }
     }
     r.rule();
+    r.pair('Total de itens', itemCountLabel(totalItems));
     r.pair('Consumo', brl(tab.subtotalCents));
     if (tab.discountCents > 0) r.pair('Desconto', `-${brl(tab.discountCents)}`);
     if (tab.serviceCents > 0)
