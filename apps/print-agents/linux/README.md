@@ -108,4 +108,3 @@ and CUPS warnings/errors is also written to `~/.config/vendua-impressora/agent.l
 - **Direct USB prints garbled or only the top strip**: fixed in `0.3.2` by writing 512-byte
   chunks and waiting for `POLLOUT` drain before closing `/dev/usb/lp*` so `usblp` does not unlink
   the final USB URB early.
-
