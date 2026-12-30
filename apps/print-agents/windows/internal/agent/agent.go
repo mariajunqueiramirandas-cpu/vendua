@@ -42,6 +42,9 @@ type Options struct {
 	// RescanEvery repeats the network scan (default 5 min) so a printer
 	// switched on after the agent still shows up.
 	RescanEvery time.Duration
+	// LocalWatchEvery polls local printers (USB, CUPS, serial) for hotplug or
+	// late boot enumeration (default 15 s).
+	LocalWatchEvery time.Duration
 	// UpdateURL is the version.json to poll; empty disables update checks.
 	UpdateURL string
 	// Updater installs a new release over this binary; nil keeps the "open
@@ -105,6 +108,9 @@ func New(o Options) *Agent {
 	if o.RescanEvery == 0 {
 		o.RescanEvery = 5 * time.Minute
 	}
+	if o.LocalWatchEvery == 0 {
+		o.LocalWatchEvery = 15 * time.Second
+	}
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
@@ -155,7 +161,7 @@ func (a *Agent) Run(ctx context.Context) {
 		ReportMinDelay: a.o.ReportMinDelay,
 	})
 	var wg sync.WaitGroup
-	for _, loop := range []func(context.Context){a.scanLoop, a.reportPrintersLoop, a.updateLoop} {
+	for _, loop := range []func(context.Context){a.scanLoop, a.localWatchLoop, a.reportPrintersLoop, a.updateLoop} {
 		wg.Add(1)
 		go func() { defer wg.Done(); loop(ctx) }()
 	}
@@ -569,6 +575,29 @@ func (a *Agent) scanLoop(ctx context.Context) {
 		}
 		// a periodic scan that found the same printers has nothing to tell Core
 		if !periodic || changed {
+			signal(a.reportNow)
+		}
+	}
+}
+
+func (a *Agent) localWatchLoop(ctx context.Context) {
+	tick := time.NewTicker(a.o.LocalWatchEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if a.token() == "" {
+			continue
+		}
+		if a.o.ScanOnStart && !a.o.Discoverer.NetworkScanned() {
+			continue
+		}
+		changed, added, removed := a.o.Discoverer.LocalChanged(ctx, a.knownKey)
+		if changed {
+			a.log.Info("local printers changed", "added", added, "removed", removed)
 			signal(a.reportNow)
 		}
 	}

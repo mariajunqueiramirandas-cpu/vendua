@@ -8,6 +8,7 @@ pkgdesc="Automatic receipt printing agent for Venduá stores"
 arch=('x86_64')
 url='https://vendua.com.br'
 license=('custom')
+install=vendua-impressora.install
 depends=('glibc')
 options=('!strip' '!debug')
 source=("vendua-impressora-linux-amd64" "vendua-impressora.desktop" "70-vendua-impressora.rules")

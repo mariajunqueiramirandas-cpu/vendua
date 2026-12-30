@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func sendSpooler(context.Context, string, []byte) error {
+func (s *Sender) sendSpooler(context.Context, string, []byte) error {
 	return &Error{Msg: "Fila de impressão não suportada neste sistema", Permanent: true}
 }
 

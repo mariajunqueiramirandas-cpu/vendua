@@ -27,7 +27,9 @@ type Options struct {
 	OpenURL func(url string) error
 	// LogPath is the agent.log the "Abrir log" item opens.
 	LogPath string
-	Log     *slog.Logger
+	// Diagnose runs printer diagnostics, writes the report file, and returns its path.
+	Diagnose func() (string, error)
+	Log      *slog.Logger
 	// Quit, when it fires, closes the tray as if "Sair" was clicked.
 	Quit <-chan struct{}
 	// Restart, when it fires, closes the tray so main can exec an update.
@@ -42,8 +44,8 @@ func Run(ctx context.Context, o Options) {
 }
 
 type menu struct {
-	status, connect, test, scan, admin, log, update, disconnect, quit *systray.MenuItem
-	printers                                                          []*systray.MenuItem
+	status, connect, test, scan, admin, diag, log, update, disconnect, quit *systray.MenuItem
+	printers                                                                []*systray.MenuItem
 }
 
 func onReady(ctx context.Context, o Options) {
@@ -62,6 +64,10 @@ func onReady(ctx context.Context, o Options) {
 	m.test = systray.AddMenuItem("Imprimir teste", "Imprime um ticket de teste em cada impressora")
 	m.scan = systray.AddMenuItem("Procurar impressoras", "Procura impressoras neste computador e na rede")
 	m.admin = systray.AddMenuItem("Abrir painel de impressoras", "")
+	m.diag = systray.AddMenuItem("Diagnóstico de impressoras", "Verifica USB, CUPS e permissões e abre o relatório")
+	if o.Diagnose == nil {
+		m.diag.Hide()
+	}
 	m.log = systray.AddMenuItem("Abrir log", "O registro do que o programa fez, para enviar ao suporte")
 	if o.LogPath == "" {
 		m.log.Hide()
@@ -79,8 +85,8 @@ func onReady(ctx context.Context, o Options) {
 }
 
 func (m *menu) serve(ctx context.Context, o Options, changes <-chan struct{}) {
-	// One test at a time: a second click while the first is still asking Core would only stack alerts.
-	var testBusy atomic.Bool
+	// One test/diag at a time: a second click while the first is still running would only stack alerts.
+	var testBusy, diagBusy atomic.Bool
 	a := o.Agent
 	for {
 		select {
@@ -113,6 +119,22 @@ func (m *menu) serve(ctx context.Context, o Options, changes <-chan struct{}) {
 			a.Rescan()
 		case <-m.admin.ClickedCh:
 			open(o.Log, o.OpenURL, o.AdminURL)
+		case <-m.diag.ClickedCh:
+			if o.Diagnose != nil && diagBusy.CompareAndSwap(false, true) {
+				go func() {
+					path, err := o.Diagnose()
+					diagBusy.Store(false)
+					if err != nil {
+						o.Log.Warn("diagnostics failed", "err", err)
+						platform.Alert("Venduá Impressora", "Não foi possível gerar o diagnóstico: "+err.Error())
+						return
+					}
+					if err := platform.OpenFile(path); err != nil {
+						o.Log.Warn("opening diagnostics failed", "path", path, "err", err)
+						platform.Alert("Venduá Impressora", "Diagnóstico salvo em:\n"+path)
+					}
+				}()
+			}
 		case <-m.log.ClickedCh:
 			if err := platform.OpenFile(o.LogPath); err != nil {
 				o.Log.Warn("opening log failed", "path", o.LogPath, "err", err)

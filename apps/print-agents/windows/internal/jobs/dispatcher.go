@@ -178,13 +178,15 @@ func (d *Dispatcher) print(j Job) Result {
 			return Result{ID: j.ID, Error: MsgUnknownPrinter}
 		}
 		ctx, cancel := context.WithTimeout(d.ctx, d.o.AttemptTimeout)
+		start := time.Now()
 		err = d.o.Sender.Send(ctx, p, j.Data)
+		ms := time.Since(start).Milliseconds()
 		cancel()
 		if err == nil {
-			d.o.Log.Info("job printed", "job", j.ID, "printer", p.Name, "bytes", len(j.Data))
+			d.o.Log.Info("job printed", "job", j.ID, "printer", p.Name, "kind", p.Kind, "address", p.Address, "bytes", len(j.Data), "ms", ms)
 			return Result{ID: j.ID, OK: true}
 		}
-		d.o.Log.Warn("print attempt failed", "job", j.ID, "printer", p.Name, "attempt", attempt+1, "err", err)
+		d.o.Log.Warn("print attempt failed", "job", j.ID, "printer", p.Name, "kind", p.Kind, "address", p.Address, "attempt", attempt+1, "ms", ms, "err", err)
 		if attempt >= len(d.o.RetryDelays) || printer.IsPermanent(err) {
 			break
 		}
