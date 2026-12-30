@@ -134,6 +134,7 @@ export const Ticket = memo(function Ticket(p: TicketProps) {
   const waitingOn = [...new Set(others.filter((i) => !i.doneAt).map((i) => i.stationId))];
   const mode = modeOf(t);
   const ModeIcon = mode.Icon;
+  const totalQty = t.items.reduce((n, i) => n + i.qty, 0);
   const clockFace = time.urgency === 'scheduled' ? 'hoje' : stopwatch(time.elapsed);
   const sub =
     time.urgency === 'scheduled'
@@ -187,7 +188,7 @@ export const Ticket = memo(function Ticket(p: TicketProps) {
               <ModeIcon weight="bold" className="size-4 shrink-0" aria-hidden />
               <span className="truncate">
                 {mode.label}
-                {t.name ? ` · ${t.name}` : ''}
+                {t.name ? ` · ${t.name}` : ''} · {totalQty} {totalQty === 1 ? 'item' : 'itens'}
               </span>
             </p>
           </div>

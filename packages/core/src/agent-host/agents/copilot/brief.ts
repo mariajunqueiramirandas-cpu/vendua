@@ -102,7 +102,7 @@ export async function storeBrief(tx: Sql, tenantId: string, now: Date): Promise<
         (select count(*) from coupons where tenant_id = ${tenantId} and active
            and source in ('merchant', 'staff') and phone is null
            and (ends_at is null or ends_at > now()))::int as coupons,
-        (select count(*) from printers where tenant_id = ${tenantId})::int as printers,
+        (select count(*) from printers where tenant_id = ${tenantId} and archived_at is null)::int as printers,
         (select count(*) from pdv_tables where tenant_id = ${tenantId} and archived_at is null)::int as tables,
         (select status from site_requests where tenant_id = ${tenantId}
            order by created_at desc limit 1) as site,

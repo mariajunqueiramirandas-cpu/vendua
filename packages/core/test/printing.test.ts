@@ -6,10 +6,19 @@ import { networkAddress } from '../src/admin/routes-print.ts';
 import { migrate, withTenant } from '../src/platform/db.ts';
 import { normalizeUserCode } from '../src/modules/printing/devices.ts';
 import { Receipt, encodeText, wrap } from '../src/modules/printing/escpos.ts';
-import { claimDueJobsTx, enqueueOrderPrintTx } from '../src/modules/printing/jobs.ts';
+import {
+  claimDueJobsTx,
+  enqueueOrderPrintTx,
+  printTroubleTx,
+} from '../src/modules/printing/jobs.ts';
 import { streamStateTx } from '../src/modules/printing/agent-routes.ts';
-import { LATE_AFTER_MS, renderOrderTicket } from '../src/modules/printing/ticket.ts';
+import {
+  LATE_AFTER_MS,
+  renderBillTicket,
+  renderOrderTicket,
+} from '../src/modules/printing/ticket.ts';
 import type { OrderView } from '../src/modules/orders.ts';
+import type { TabDetail } from '../src/modules/pdv/ledger.ts';
 
 const bytes = (s: string) => [...s].map((c) => c.charCodeAt(0));
 const has = (hay: Uint8Array | number[], needle: number[]) => {
@@ -98,6 +107,8 @@ describe('ESC/POS', () => {
     expect(has(t, bytes('#42'))).toBe(true);
     expect(has(t, bytes('ENTREGA'))).toBe(true);
     expect(has(t, bytes('2x Pudim de Leite'))).toBe(true);
+    expect(has(t, bytes('TOTAL DE ITENS'))).toBe(true);
+    expect(has(t, bytes('2 itens'))).toBe(true);
     expect(has(t, bytes('+ Calda extra'))).toBe(true);
     expect(has(t, encodeText('Sem açúcar', 'cp850'))).toBe(true);
     expect(has(t, bytes('R$ 1.234,56'))).toBe(true);
@@ -105,6 +116,105 @@ describe('ESC/POS', () => {
     expect(has(t, bytes('12:30'))).toBe(true);
     expect(count(t, CUT)).toBe(2);
     expect(has(t, bytes('ATRASADA'))).toBe(false);
+
+    const sevenItemsOrder: OrderView = {
+      ...order,
+      items: [
+        { ...order.items[0]!, name: 'Pudim', qty: 1 },
+        { ...order.items[0]!, name: 'Bolo', qty: 2, modifiers: [] },
+        { ...order.items[0]!, name: 'Doce', qty: 4, modifiers: [] },
+      ],
+    };
+    for (const paper of [80, 58] as const) {
+      const multi = renderOrderTicket(
+        sevenItemsOrder,
+        store,
+        { paper, codepage: 'cp850', copies: 1, cut: false },
+        now,
+        now,
+      );
+      expect(has(multi, bytes('TOTAL DE ITENS'))).toBe(true);
+      expect(has(multi, bytes('7 itens'))).toBe(true);
+    }
+    const singleItem = renderOrderTicket(
+      { ...order, items: [{ ...order.items[0]!, qty: 1 }] },
+      store,
+      { paper: 80, codepage: 'cp850', copies: 1, cut: false },
+      now,
+      now,
+    );
+    expect(has(singleItem, bytes('TOTAL DE ITENS'))).toBe(true);
+    expect(has(singleItem, bytes('1 item'))).toBe(true);
+    expect(has(singleItem, bytes('1 itens'))).toBe(false);
+
+    const tab: TabDetail = {
+      id: crypto.randomUUID(),
+      label: 'Mesa 4',
+      tableId: null,
+      openedAt: '2026-10-02T15:00:00.000Z',
+      openedBy: 'Ana',
+      customerName: 'Joana',
+      rounds: 3,
+      subtotalCents: 7000,
+      totalCents: 7000,
+      paidCents: 0,
+      status: 'open',
+      closedAt: null,
+      serviceBps: 0,
+      serviceFee: false,
+      discount: null,
+      discountCents: 0,
+      serviceCents: 0,
+      remainingCents: 7000,
+      payments: [],
+      split: null,
+      roundsList: [
+        {
+          orderId: crypto.randomUUID(),
+          number: 1,
+          state: 'confirmed',
+          source: 'pdv',
+          paidOnline: false,
+          onlinePending: false,
+          placedAt: '2026-10-02T15:00:00.000Z',
+          totalCents: 3000,
+          items: [
+            { name: 'Pudim', qty: 1, lineTotalCents: 1000, modifiers: [], note: null },
+            { name: 'Bolo', qty: 2, lineTotalCents: 2000, modifiers: [], note: null },
+          ],
+        },
+        {
+          orderId: crypto.randomUUID(),
+          number: 2,
+          state: 'cancelled',
+          source: 'pdv',
+          paidOnline: false,
+          onlinePending: false,
+          placedAt: '2026-10-02T15:05:00.000Z',
+          totalCents: 5000,
+          items: [{ name: 'Cancelado', qty: 5, lineTotalCents: 5000, modifiers: [], note: null }],
+        },
+        {
+          orderId: crypto.randomUUID(),
+          number: 3,
+          state: 'delivered',
+          source: 'pdv',
+          paidOnline: false,
+          onlinePending: false,
+          placedAt: '2026-10-02T15:10:00.000Z',
+          totalCents: 4000,
+          items: [{ name: 'Doce', qty: 4, lineTotalCents: 4000, modifiers: [], note: null }],
+        },
+      ],
+    };
+    const bill = renderBillTicket(
+      tab,
+      store,
+      { paper: 80, codepage: 'cp850', copies: 1, cut: false },
+      now,
+    );
+    expect(has(bill, bytes('Total de itens'))).toBe(true);
+    expect(has(bill, bytes('7 itens'))).toBe(true);
 
     const uncut = renderOrderTicket(
       order,
@@ -853,5 +963,116 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('printing (db)', () => {
     const [gone] = await sql<{ status: string; error: string }[]>`
       select status, error from print_jobs where id = ${job!.id}`;
     expect(gone).toEqual({ status: 'failed', error: 'O aparelho não confirmou a impressão' });
+  });
+
+  test('excluding an agent printer hides it across rescans, expires open jobs, and allows restore', async () => {
+    const dev = await pairDevice('EXCL');
+    const a = agent(dev.token);
+    const rep = await a('PUT', '/printers', {
+      printers: [
+        { key: 'spooler:EPSON', kind: 'spooler', name: 'EPSON', address: 'EPSON' },
+        { key: 'spooler:HP Office', kind: 'spooler', name: 'HP Office', address: 'HP Office' },
+      ],
+    });
+    expect(rep.status).toBe(200);
+    const epsonId = rep.body.printers.find((p: any) => p.name === 'EPSON').id as string;
+    const hpId = rep.body.printers.find((p: any) => p.name === 'HP Office').id as string;
+
+    expect((await owner('PATCH', '/printers/settings', { printOn: 'confirmed' })).status).toBe(200);
+    expect((await owner('PATCH', `/printers/${hpId}`, { auto: true })).status).toBe(200);
+    // Keep other devices from earlier tests out of default auto-target checks
+    await sql`update printers set auto = false where tenant_id = ${tenantId} and id <> ${hpId}`;
+
+    const order = await placeOrder();
+    expect(
+      (
+        await owner('POST', `/orders/${order.id}/transition`, {
+          to: 'confirmed',
+          prepMinutes: 20,
+        })
+      ).status,
+    ).toBe(200);
+    const [hpJob] = await sql<{ id: string }[]>`
+      select id from print_jobs where order_id = ${order.id} and printer_id = ${hpId}`;
+    expect(hpJob).toBeDefined();
+    await sql`
+      update print_jobs set created_at = now() - interval '5 minutes' where id = ${hpJob!.id}`;
+    const troubleBefore = await withTenant(appSql, tenantId, (tx) => printTroubleTx(tx, tenantId));
+    expect(troubleBefore.some((t) => t.orderId === order.id)).toBe(true);
+
+    const s = await openStream(dev.token);
+    try {
+      const hello = await s.next('hello');
+      expect(hello.printers.map((p: any) => p.id)).toContain(hpId);
+
+      const del = await owner('DELETE', `/printers/${hpId}`);
+      expect(del.status).toBe(200);
+      const devView = del.body.devices.find((d: any) => d.id === dev.deviceId);
+      expect(devView.printers.map((p: any) => p.id)).not.toContain(hpId);
+      expect(devView.printers.map((p: any) => p.id)).toContain(epsonId);
+      expect(devView.excludedPrinters).toEqual([
+        expect.objectContaining({ id: hpId, auto: false, present: true }),
+      ]);
+
+      const [expiredJob] = await sql<{ status: string; error: string }[]>`
+        select status, error from print_jobs where id = ${hpJob!.id}`;
+      expect(expiredJob).toEqual({ status: 'expired', error: 'Impressora excluída' });
+      const troubleAfter = await withTenant(appSql, tenantId, (tx) => printTroubleTx(tx, tenantId));
+      expect(troubleAfter.some((t) => t.orderId === order.id)).toBe(false);
+
+      const cfgAfterDel = await s.next('config');
+      expect(cfgAfterDel.printers.map((p: any) => p.id)).not.toContain(hpId);
+      expect(cfgAfterDel.printers.map((p: any) => p.id)).toContain(epsonId);
+
+      const printDefault = await owner('POST', `/orders/${order.id}/print`, {});
+      expect(printDefault.status).toBe(202);
+      expect(printDefault.body.printers).not.toContain('HP Office');
+      expect((await owner('POST', `/orders/${order.id}/print`, { printerId: hpId })).status).toBe(
+        404,
+      );
+      expect((await owner('POST', `/printers/${hpId}/test`)).status).toBe(404);
+      expect((await a('POST', `/printers/${hpId}/test`)).status).toBe(404);
+
+      // Rescan still sees HP Office: it stays excluded and out of the agent's list
+      const rescan = await a('PUT', '/printers', {
+        printers: [
+          { key: 'spooler:EPSON', kind: 'spooler', name: 'EPSON', address: 'EPSON' },
+          { key: 'spooler:HP Office', kind: 'spooler', name: 'HP Office', address: 'HP Office' },
+        ],
+      });
+      expect(rescan.status).toBe(200);
+      expect(rescan.body.printers.map((p: any) => p.id)).not.toContain(hpId);
+      await s.next('config');
+      const afterRescan = (await owner('GET', '/printers')).body.devices.find(
+        (d: any) => d.id === dev.deviceId,
+      );
+      expect(afterRescan.printers.map((p: any) => p.id)).not.toContain(hpId);
+      expect(afterRescan.excludedPrinters.map((p: any) => p.id)).toContain(hpId);
+
+      // Absent in scan: hidden from excludedPrinters, yet still restorable (undo support)
+      const absent = await a('PUT', '/printers', {
+        printers: [{ key: 'spooler:EPSON', kind: 'spooler', name: 'EPSON', address: 'EPSON' }],
+      });
+      expect(absent.status).toBe(200);
+      await s.next('config');
+      const afterAbsent = (await owner('GET', '/printers')).body.devices.find(
+        (d: any) => d.id === dev.deviceId,
+      );
+      expect(afterAbsent.excludedPrinters).toEqual([]);
+
+      expect((await other('POST', `/printers/${hpId}/restore`)).status).toBe(404);
+
+      const restored = await owner('POST', `/printers/${hpId}/restore`);
+      expect(restored.status).toBe(200);
+      const devRestored = restored.body.devices.find((d: any) => d.id === dev.deviceId);
+      expect(devRestored.printers).toContainEqual(
+        expect.objectContaining({ id: hpId, auto: false }),
+      );
+      expect(devRestored.excludedPrinters).toEqual([]);
+      const cfgAfterRestore = await s.next('config');
+      expect(cfgAfterRestore.printers.map((p: any) => p.id)).toContain(hpId);
+    } finally {
+      await s.close();
+    }
   });
 });

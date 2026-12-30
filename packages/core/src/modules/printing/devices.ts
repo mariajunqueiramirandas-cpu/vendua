@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { withTenant, type Sql } from '../../platform/db.ts';
 import { HttpError, UUID_RE, constantTimeEqual } from '../../platform/http.ts';
 import type { Tenant } from '../../platform/tenancy.ts';
-import { ONLINE_WINDOW_S, printersTx, type PrinterView } from './jobs.ts';
+import { ONLINE_WINDOW_S, excludedPrintersTx, printersTx, type PrinterView } from './jobs.ts';
 
 export type AgentPlatform = 'windows' | 'android' | 'linux';
 export const AGENT_PLATFORMS: readonly AgentPlatform[] = ['windows', 'android', 'linux'];
@@ -258,6 +258,7 @@ export interface DeviceView {
   lastSeenAt: string | null;
   createdAt: string;
   printers: PrinterView[];
+  excludedPrinters: PrinterView[];
 }
 
 export async function devicesTx(tx: Sql, tenantId: string): Promise<DeviceView[]> {
@@ -282,6 +283,7 @@ export async function devicesTx(tx: Sql, tenantId: string): Promise<DeviceView[]
     from print_devices where tenant_id = ${tenantId}
     order by created_at, id`;
   const printers = await printersTx(tx, tenantId);
+  const excluded = await excludedPrintersTx(tx, tenantId);
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
@@ -292,5 +294,6 @@ export async function devicesTx(tx: Sql, tenantId: string): Promise<DeviceView[]
     lastSeenAt: r.last_seen_at,
     createdAt: r.created_at,
     printers: printers.filter((p) => p.deviceId === r.id),
+    excludedPrinters: excluded.filter((p) => p.deviceId === r.id),
   }));
 }

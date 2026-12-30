@@ -1,6 +1,8 @@
 import {
   AndroidLogo,
+  ArrowCounterClockwise,
   Bluetooth,
+  CaretDown,
   Desktop,
   DeviceTablet,
   LinkBreak,
@@ -8,13 +10,14 @@ import {
   Plus,
   Printer as PrinterIcon,
   Receipt,
+  Trash,
   Usb,
   WifiHigh,
   WindowsLogo,
   type Icon,
 } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   api,
@@ -26,7 +29,7 @@ import {
 } from '../../lib/api.ts';
 import { ago } from '../../lib/format.ts';
 import { optimistic, qk, useMutation } from '../../lib/query.ts';
-import { Button } from '../../ui/Button.tsx';
+import { Button, IconButton } from '../../ui/Button.tsx';
 import { Card, Section } from '../../ui/Card.tsx';
 import { cn } from '../../ui/cn.ts';
 import { ErrorState, messageOf } from '../../ui/feedback.tsx';
@@ -319,6 +322,7 @@ function DeviceCard({
   device: PrintDevice;
   printOn: PrintersData['printOn'];
 }) {
+  const qc = useQueryClient();
   const [open, setOpen] = useState<Printer | null>(null);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -326,6 +330,30 @@ function DeviceCard({
   const P = PLATFORM[device.platform];
   const seen = !device.online && device.lastSeenAt ? `visto ${ago(device.lastSeenAt)}` : P.label;
   const current = open ? (device.printers.find((p) => p.id === open.id) ?? open) : null;
+  const excluded = device.excludedPrinters ?? [];
+  const restore = useMutation({
+    mutationFn: (p: Printer) => api.restorePrinter(p.id),
+    onSuccess: (d, p) => {
+      qc.setQueryData(qk.printers, d);
+      void qc.invalidateQueries({ queryKey: qk.home });
+      toast(`${p.name} voltou para a lista`);
+    },
+    onError: (e) => toast.error(messageOf(e)),
+  });
+  const remove = useMutation({
+    mutationFn: (p: Printer) => api.removePrinter(p.id),
+    onSuccess: (d, p) => {
+      qc.setQueryData(qk.printers, d);
+      void qc.invalidateQueries({ queryKey: qk.home });
+      if (open?.id === p.id) setOpen(null);
+      if (p.source === 'agent') {
+        toast(`${p.name} excluída`, { undo: () => restore.mutate(p) });
+      } else {
+        toast(`${p.name} excluída`);
+      }
+    },
+    onError: (e) => toast.error(messageOf(e)),
+  });
   return (
     <Card as="li" className="overflow-hidden">
       <div className="flex items-start gap-3 p-4 pb-3 md:px-5">
@@ -356,18 +384,31 @@ function DeviceCard({
         </p>
       ) : device.printers.length === 0 ? (
         <p className="t-body px-4 pb-4 text-muted md:px-5">
-          Nenhuma impressora encontrada. Ligue a impressora e, no app, toque em procurar
-          impressoras.
+          {excluded.length > 0
+            ? 'Nenhuma impressora ativa neste aparelho. Traga uma excluída de volta ou adicione uma de rede.'
+            : 'Nenhuma impressora encontrada. Ligue a impressora e, no app, toque em procurar impressoras.'}
         </p>
       ) : (
         <ul className="divide-y divide-line border-t border-line">
           {device.printers.map((p) => (
             <li key={p.id}>
-              <PrinterRow printer={p} onOpen={() => setOpen(p)} />
+              <PrinterRow
+                printer={p}
+                removing={remove.isPending && remove.variables?.id === p.id}
+                onOpen={() => setOpen(p)}
+                onRemove={() => remove.mutate(p)}
+              />
             </li>
           ))}
         </ul>
       )}
+      {excluded.length > 0 ? (
+        <ExcludedPrinters
+          printers={excluded}
+          restoringId={restore.isPending ? restore.variables?.id : undefined}
+          onRestore={(p) => restore.mutate(p)}
+        />
+      ) : null}
       <div className="flex flex-wrap gap-2 border-t border-line px-2 py-2 md:px-3">
         <Button variant="ghost" size="sm" icon={<WifiHigh />} onClick={() => setAdding(true)}>
           impressora de rede
@@ -382,10 +423,85 @@ function DeviceCard({
           desconectar
         </Button>
       </div>
-      <PrinterSheet printer={current} printOn={printOn} onOpenChange={(v) => !v && setOpen(null)} />
+      <PrinterSheet
+        printer={current}
+        printOn={printOn}
+        removing={remove.isPending && !!current && remove.variables?.id === current.id}
+        onRemove={(p) => remove.mutate(p)}
+        onOpenChange={(v) => !v && setOpen(null)}
+      />
       <NetworkSheet open={adding} onOpenChange={setAdding} device={device} />
       <UnpairSheet open={removing} onOpenChange={setRemoving} device={device} />
     </Card>
+  );
+}
+
+function ExcludedPrinters({
+  printers,
+  restoringId,
+  onRestore,
+}: {
+  printers: Printer[];
+  restoringId: string | undefined;
+  onRestore: (p: Printer) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  return (
+    <div className="border-t border-line">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((v) => !v)}
+        className="press-row flex min-h-12 w-full items-center gap-2 px-4 py-2 text-left text-muted hover:bg-hover md:px-5"
+      >
+        <span className="t-caption font-semibold">Impressoras excluídas</span>
+        <span className="tnum t-caption min-w-5 rounded-full bg-sunken px-1.5 text-center font-semibold text-muted">
+          {printers.length}
+        </span>
+        <CaretDown
+          aria-hidden
+          className={cn(
+            'ml-auto size-4 shrink-0 transition-transform duration-(--duration-quick)',
+            open && 'rotate-180',
+          )}
+        />
+      </button>
+      {open ? (
+        <ul
+          id={listId}
+          aria-label="impressoras excluídas"
+          className="divide-y divide-line border-t border-line bg-sunken/50"
+        >
+          {printers.map((p) => {
+            const K = KIND[p.kind];
+            return (
+              <li key={p.id} className="flex items-center gap-3 py-2 pl-4 pr-2 md:pl-5 md:pr-3">
+                <K.Icon weight="duotone" className="size-5 shrink-0 text-muted" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{p.name}</span>
+                  <span className="t-caption block truncate text-muted">
+                    {p.kind === 'tcp' ? `${K.label} · ${p.address}` : K.label}
+                  </span>
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={<ArrowCounterClockwise />}
+                  loading={restoringId === p.id}
+                  disabled={!!restoringId}
+                  onClick={() => onRestore(p)}
+                  className="min-h-11 shrink-0"
+                >
+                  trazer de volta
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -398,49 +514,74 @@ function lastResult(p: Printer): { text: string; tone: 'ok' | 'bad' | 'quiet' } 
   return { text: 'ainda não imprimiu', tone: 'quiet' };
 }
 
-function PrinterRow({ printer: p, onOpen }: { printer: Printer; onOpen: () => void }) {
+function PrinterRow({
+  printer: p,
+  removing,
+  onOpen,
+  onRemove,
+}: {
+  printer: Printer;
+  removing: boolean;
+  onOpen: () => void;
+  onRemove: () => void;
+}) {
   const K = KIND[p.kind];
   const last = lastResult(p);
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="press-row flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left md:px-5"
-    >
-      <K.Icon weight="duotone" className="size-6 shrink-0 text-muted" aria-hidden />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold">{p.name}</span>
-        <span className="t-caption block truncate text-muted">
-          {p.kind === 'tcp' ? `${K.label} · ${p.address}` : K.label}
+    <div className="flex items-center pr-2 md:pr-3">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="press-row flex min-h-16 min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 text-left md:pl-5"
+      >
+        <K.Icon weight="duotone" className="size-6 shrink-0 text-muted" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-semibold">{p.name}</span>
+          <span className="t-caption block truncate text-muted">
+            {p.kind === 'tcp' ? `${K.label} · ${p.address}` : K.label}
+          </span>
+          <span
+            className={cn(
+              't-caption line-clamp-2 block',
+              last.tone === 'bad' ? 'text-danger' : 'text-muted',
+            )}
+          >
+            {last.text}
+          </span>
         </span>
         <span
           className={cn(
-            't-caption line-clamp-2 block',
-            last.tone === 'bad' ? 'text-danger' : 'text-muted',
+            't-caption shrink-0 rounded-full px-2.5 py-1 font-semibold',
+            p.auto ? TONE.success : 'bg-sunken text-muted',
           )}
         >
-          {last.text}
+          {p.auto ? 'automática' : 'manual'}
         </span>
-      </span>
-      <span
-        className={cn(
-          't-caption shrink-0 rounded-full px-2.5 py-1 font-semibold',
-          p.auto ? TONE.success : 'bg-sunken text-muted',
-        )}
+      </button>
+      <IconButton
+        label={`excluir ${p.name}`}
+        size="sm"
+        disabled={removing}
+        onClick={onRemove}
+        className="size-11 shrink-0 text-muted! hover:bg-danger-soft hover:text-danger!"
       >
-        {p.auto ? 'automática' : 'manual'}
-      </span>
-    </button>
+        <Trash />
+      </IconButton>
+    </div>
   );
 }
 
 function PrinterSheet({
   printer,
   printOn,
+  removing,
+  onRemove,
   onOpenChange,
 }: {
   printer: Printer | null;
   printOn: PrintersData['printOn'];
+  removing: boolean;
+  onRemove: (p: Printer) => void;
   onOpenChange: (v: boolean) => void;
 }) {
   const qc = useQueryClient();
@@ -492,16 +633,6 @@ function PrinterSheet({
     },
     onError: (e) => toast.error(messageOf(e)),
   });
-  const remove = useMutation({
-    mutationFn: () => api.removePrinter(id!),
-    onSuccess: (d) => {
-      qc.setQueryData(qk.printers, d);
-      toast('Impressora removida');
-      onOpenChange(false);
-    },
-    onError: (e) => toast.error(messageOf(e)),
-  });
-  const removable = printer && (printer.source === 'manual' || !printer.present);
   return (
     <Sheet
       open={!!printer}
@@ -581,16 +712,22 @@ function PrinterSheet({
               options={CODEPAGES}
             />
           </Field>
-          {removable ? (
+          <div className="border-t border-line pt-4">
             <Button
               variant="ghost"
-              className="-ml-3 text-danger"
-              loading={remove.isPending}
-              onClick={() => remove.mutate()}
+              icon={<Trash />}
+              className="-ml-3 text-danger!"
+              loading={removing}
+              onClick={() => onRemove(printer)}
             >
-              remover impressora
+              excluir impressora
             </Button>
-          ) : null}
+            <p className="t-caption mt-1 text-muted">
+              {printer.source === 'agent'
+                ? 'Ela para de imprimir e sai da lista. Você pode trazer de volta quando quiser.'
+                : 'Ela para de imprimir e sai da lista.'}
+            </p>
+          </div>
         </div>
       ) : null}
     </Sheet>
