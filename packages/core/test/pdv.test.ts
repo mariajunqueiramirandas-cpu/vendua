@@ -2,9 +2,21 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import postgres from 'postgres';
 import { createApp } from '../src/app.ts';
-import { discountCents, serviceCents, splitShares } from '../src/modules/pdv/pricing.ts';
+import {
+  discountCents,
+  isBuiltInPdvMethod,
+  isPdvMethod,
+  parsePayment,
+  serviceCents,
+  splitShares,
+} from '../src/modules/pdv/pricing.ts';
+import { paidPayment } from '../src/modules/pdv/orders.ts';
+import { expectedOf, parseCounted, reportOf } from '../src/modules/pdv/ledger.ts';
 import { claimDueJobsTx } from '../src/modules/printing/jobs.ts';
 import { migrate } from '../src/platform/db.ts';
+
+const CUSTOM_A = 'custom_abcdefghij';
+const CUSTOM_B = 'custom_0123456789';
 
 describe('pdv money helpers', () => {
   test('discounts never exceed what they discount; percent rounds', () => {
@@ -18,6 +30,171 @@ describe('pdv money helpers', () => {
     expect(splitShares(2200, 3)).toEqual([734, 733, 733]);
     expect(splitShares(0, 2)).toEqual([0, 0]);
     expect(splitShares(10, 4).reduce((a, b) => a + b, 0)).toBe(10);
+  });
+});
+
+describe('pdv custom payment methods (pure)', () => {
+  test('isPdvMethod accepts built-ins and well-formed custom ids only', () => {
+    for (const m of ['cash', 'pix', 'credit', 'debit', 'voucher', CUSTOM_A, CUSTOM_B])
+      expect(isPdvMethod(m)).toBe(true);
+    for (const bad of [
+      'custom_',
+      'custom_ABCDEFGHIJ',
+      'custom_abc',
+      'custom_abcdefghijk',
+      'mixed',
+      'tab',
+      'bitcoin',
+      7,
+      null,
+    ])
+      expect(isPdvMethod(bad)).toBe(false);
+    expect(isBuiltInPdvMethod('cash')).toBe(true);
+    expect(isBuiltInPdvMethod(CUSTOM_A)).toBe(false);
+  });
+
+  test('parsePayment accepts valid custom ids; rejects malformed ones and tenderedCents', () => {
+    const ok = parsePayment({ method: CUSTOM_A, amountCents: 1000 });
+    expect(ok).toEqual({ method: CUSTOM_A, amountCents: 1000, tenderedCents: null });
+    expect(parsePayment({ method: 'cash', amountCents: 500, tenderedCents: 1000 })).toEqual({
+      method: 'cash',
+      amountCents: 500,
+      tenderedCents: 1000,
+    });
+    for (const bad of [
+      { method: 'custom_abc', amountCents: 100 },
+      { method: 'custom_ABCDEFGHIJ', amountCents: 100 },
+      { method: 'bitcoin', amountCents: 100 },
+      { method: CUSTOM_A, amountCents: 100, tenderedCents: 200 },
+      { method: 'pix', amountCents: 100, tenderedCents: 200 },
+    ]) {
+      expect(() => parsePayment(bad)).toThrow(expect.objectContaining({ code: 'INVALID_PAYMENT' }));
+    }
+  });
+
+  test('paidPayment: single custom method gets a top-level label; splits carry per-entry labels', () => {
+    const single = paidPayment(
+      [{ method: CUSTOM_A, amountCents: 1000, label: 'Mumbuca' }],
+      'Ana',
+      new Date('2026-01-01T12:00:00Z'),
+    );
+    expect(single.method).toBe(CUSTOM_A);
+    expect(single.label).toBe('Mumbuca');
+    expect(single.pdv).toEqual([{ method: CUSTOM_A, cents: 1000, label: 'Mumbuca' }]);
+
+    // a built-in single method: no top-level label
+    const cash = paidPayment([{ method: 'cash', amountCents: 500 }], 'Ana');
+    expect(cash.method).toBe('cash');
+    expect('label' in cash).toBe(false);
+    expect(cash.pdv).toEqual([{ method: 'cash', cents: 500 }]);
+
+    // mixed: no top-level label, per-entry labels where present
+    const mixed = paidPayment(
+      [
+        { method: 'cash', amountCents: 500 },
+        { method: CUSTOM_A, amountCents: 500, label: 'Mumbuca' },
+      ],
+      'Ana',
+    );
+    expect(mixed.method).toBe('mixed');
+    expect('label' in mixed).toBe(false);
+    expect(mixed.pdv).toEqual([
+      { method: 'cash', cents: 500 },
+      { method: CUSTOM_A, cents: 500, label: 'Mumbuca' },
+    ]);
+
+    // two payments on the same custom method sum into one entry, keeping the label
+    const same = paidPayment(
+      [
+        { method: CUSTOM_A, amountCents: 300, label: 'Mumbuca' },
+        { method: CUSTOM_A, amountCents: 700 },
+      ],
+      'Ana',
+    );
+    expect(same.method).toBe(CUSTOM_A);
+    expect(same.label).toBe('Mumbuca');
+    expect(same.pdv).toEqual([{ method: CUSTOM_A, cents: 1000, label: 'Mumbuca' }]);
+  });
+
+  test('expectedOf computes every key in byMethod, cash alone takes opening + movements', () => {
+    const byMethod = {
+      cash: { cents: 1000 },
+      pix: { cents: 2000 },
+      [CUSTOM_A]: { cents: 3000 },
+    };
+    const expected = expectedOf(500, byMethod, [
+      { kind: 'suprimento', amountCents: 200 },
+      { kind: 'sangria', amountCents: 100 },
+    ]);
+    expect(expected).toEqual({
+      cash: 1000 + 500 + 200 - 100,
+      pix: 2000,
+      credit: 0,
+      debit: 0,
+      voucher: 0,
+      [CUSTOM_A]: 3000,
+    });
+  });
+
+  test('parseCounted validates built-ins plus extra custom methods, defaulting omissions to 0', () => {
+    const counted = parseCounted({ cash: 100, [CUSTOM_A]: 250 }, [CUSTOM_A, CUSTOM_B, 'bad']);
+    expect(counted).toEqual({
+      cash: 100,
+      pix: 0,
+      credit: 0,
+      debit: 0,
+      voucher: 0,
+      [CUSTOM_A]: 250,
+      [CUSTOM_B]: 0,
+    });
+    expect(() => parseCounted({ cash: -1 })).toThrow();
+    expect(() => parseCounted({ cash: 1.5 })).toThrow();
+    expect(() => parseCounted({ [CUSTOM_A]: 999_999_999 }, [CUSTOM_A])).toThrow();
+    // a non-custom extra key is ignored
+    expect(parseCounted({}, ['pix', 'mixed'])).toEqual({
+      cash: 0,
+      pix: 0,
+      credit: 0,
+      debit: 0,
+      voucher: 0,
+    });
+  });
+
+  test('reportOf computes differences across the union of expected and counted keys', () => {
+    const detail = {
+      id: 'x',
+      openedAt: '2026-01-01T12:00:00Z',
+      openedBy: 'Ana',
+      openingCents: 0,
+      movements: [],
+      byMethod: {},
+      methodLabels: {},
+      salesCount: 0,
+      changeCents: 0,
+      serviceCents: 0,
+      expected: null,
+    };
+    const row = {
+      id: 'x',
+      opened_by: 'Ana',
+      opened_at: new Date('2026-01-01T12:00:00Z'),
+      opening_cents: 0,
+      closed_by: 'Ana',
+      closed_at: new Date('2026-01-01T18:00:00Z'),
+      counted: { cash: 100, [CUSTOM_A]: 50 },
+      expected: { cash: 120, pix: 30, [CUSTOM_A]: 50, [CUSTOM_B]: 10 },
+      notes: null,
+    };
+    const report = reportOf(detail as never, row as never);
+    expect(report.differences).toEqual({
+      cash: -20,
+      pix: -30,
+      credit: 0,
+      debit: 0,
+      voucher: 0,
+      [CUSTOM_A]: 0,
+      [CUSTOM_B]: -10,
+    });
   });
 });
 
@@ -1314,5 +1491,219 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('admin: pdv (db)', () => {
     const refused = await attendant('PATCH', `/orders/${singleId}/payment`, { method: 'debit' });
     expect(refused.status).toBe(409);
     expect(refused.body.error.code).toBe('PAYMENT_CAIXA_CLOSED');
+  });
+
+  // ── custom payment methods (0160 + 0173) ──────────────────────────────────
+
+  const CUSTOM = 'custom_moeda12345';
+  let customLabel = 'Moeda Local';
+
+  test('custom methods: state lists them; sales, splits, payLater and unknown ids', async () => {
+    // configure a custom method on the store
+    await sql`
+      update store_settings set custom_payment_methods = ${sql.json([{ id: CUSTOM, label: customLabel }])}
+      where tenant_id = ${tenantId}
+    `;
+
+    // GET /pdv/state returns customMethods
+    const state = await attendant('GET', '/pdv/state');
+    expect(state.status).toBe(200);
+    expect(state.body.customMethods).toEqual([{ id: CUSTOM, label: customLabel }]);
+
+    // open a caixa for the paid sales
+    expect((await owner('POST', '/pdv/caixa/open', { openingCents: 0 })).status).toBe(201);
+
+    // an unknown custom id is refused with 422 INVALID_PAYMENT_METHOD
+    const unknown = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'here',
+      quotedTotalCents: 1000,
+      payments: [{ method: 'custom_unknown000', amountCents: 1000 }],
+    });
+    expect(unknown.status).toBe(422);
+    expect(unknown.body.error.code).toBe('INVALID_PAYMENT_METHOD');
+
+    // a malformed custom id is refused at parse time
+    const malformed = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'here',
+      quotedTotalCents: 1000,
+      payments: [{ method: 'custom_ABC', amountCents: 1000 }],
+    });
+    expect(malformed.status).toBe(422);
+    expect(malformed.body.error.code).toBe('INVALID_PAYMENT');
+
+    // a single custom method sale: top-level label on the order payment
+    const single = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'here',
+      quotedTotalCents: 1000,
+      payments: [{ method: CUSTOM, amountCents: 1000 }],
+      serveNow: true,
+    });
+    expect([single.status, single.body.error]).toEqual([201, undefined]);
+    expect(single.body.order.payment).toMatchObject({
+      provider: 'pdv',
+      method: CUSTOM,
+      label: customLabel,
+      status: 'paid',
+    });
+    expect(single.body.order.payment.pdv).toEqual([
+      { method: CUSTOM, cents: 1000, label: customLabel },
+    ]);
+    // the pdv_payments row carries the frozen label
+    const [row] = await sql<{ method: string; label: string | null }[]>`
+      select method, label from pdv_payments where order_id = ${single.body.order.id}
+    `;
+    expect(row).toEqual({ method: CUSTOM, label: customLabel });
+
+    // a mixed split: cash + custom; no top-level label, per-entry label on the custom part
+    const mixed = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 2 }],
+      mode: 'here',
+      quotedTotalCents: 2000,
+      payments: [
+        { method: 'cash', amountCents: 1000 },
+        { method: CUSTOM, amountCents: 1000 },
+      ],
+      serveNow: true,
+    });
+    expect([mixed.status, mixed.body.error]).toEqual([201, undefined]);
+    expect(mixed.body.order.payment.method).toBe('mixed');
+    expect(mixed.body.order.payment.label ?? null).toBeNull();
+    expect(mixed.body.order.payment.pdv).toEqual([
+      { method: 'cash', cents: 1000 },
+      { method: CUSTOM, cents: 1000, label: customLabel },
+    ]);
+
+    // payLater with a custom method on a scheduled sale
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const later = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'takeaway',
+      scheduledFor: tomorrow,
+      quotedTotalCents: 1000,
+      payments: [],
+      payLater: { method: CUSTOM },
+    });
+    expect([later.status, later.body.error]).toEqual([201, undefined]);
+    expect(later.body.order.payment).toMatchObject({
+      provider: 'pdv',
+      method: CUSTOM,
+      label: customLabel,
+      status: 'pending',
+    });
+
+    // payLater with an unknown custom id is refused
+    const laterUnknown = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'takeaway',
+      scheduledFor: tomorrow,
+      quotedTotalCents: 1000,
+      payments: [],
+      payLater: { method: 'custom_unknown000' },
+    });
+    expect(laterUnknown.status).toBe(422);
+    expect(laterUnknown.body.error.code).toBe('INVALID_PAYMENT_METHOD');
+
+    // tenderedCents on a custom method is refused
+    const tendered = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'here',
+      quotedTotalCents: 1000,
+      payments: [{ method: CUSTOM, amountCents: 1000, tenderedCents: 2000 }],
+    });
+    expect(tendered.status).toBe(422);
+    expect(tendered.body.error.code).toBe('INVALID_PAYMENT');
+  });
+
+  test('custom methods: comanda payment, closing, and reports show the frozen label', async () => {
+    // open a comanda, add a round, pay with the custom method
+    const open = await attendant('POST', '/pdv/tabs', { label: 'Comanda Custom' });
+    expect(open.status).toBe(201);
+    const tabId = open.body.tab.id;
+    await attendant('PATCH', `/pdv/tabs/${tabId}`, { serviceFee: false });
+    const round = await attendant('POST', `/pdv/tabs/${tabId}/rounds`, {
+      lines: [{ productId: burger, qty: 1 }],
+    });
+    expect(round.status).toBe(201);
+
+    // pay the comanda with the custom method
+    const pay = await attendant('POST', `/pdv/tabs/${tabId}/payments`, {
+      method: CUSTOM,
+      amountCents: 1000,
+    });
+    expect(pay.status).toBe(200);
+    expect(pay.body.tab.status).toBe('closed');
+    expect(pay.body.payment).toMatchObject({ method: CUSTOM, label: customLabel });
+
+    // the payment view carries the label
+    const tab = await attendant('GET', `/pdv/tabs/${tabId}`);
+    expect(tab.body.tab.payments[0]).toMatchObject({ method: CUSTOM, label: customLabel });
+
+    // reports show the custom method with its frozen label
+    const day = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString().slice(0, 10);
+    const rep = await owner('GET', `/reports?from=${day(-1)}&to=${day(1)}`);
+    expect(rep.status).toBe(200);
+    const customRow = rep.body.payments.find((p: any) => p.method === CUSTOM);
+    expect(customRow).toMatchObject({ label: customLabel });
+    expect(customRow.orders).toBeGreaterThanOrEqual(1);
+  });
+
+  test('custom methods: caixa close with counted/expected/differences; frozen label survives deletion', async () => {
+    // the caixa from the previous test is still open; take one more custom payment
+    const sale = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'here',
+      quotedTotalCents: 1000,
+      payments: [{ method: CUSTOM, amountCents: 1000 }],
+      serveNow: true,
+    });
+    expect(sale.status).toBe(201);
+
+    // the manager sees the custom method in byMethod and methodLabels
+    const caixa = await owner('GET', '/pdv/caixa');
+    expect(caixa.body.caixa.byMethod[CUSTOM]).toMatchObject({ count: expect.any(Number) });
+    expect(caixa.body.caixa.methodLabels[CUSTOM]).toBe(customLabel);
+    expect(caixa.body.caixa.expected[CUSTOM]).toBeGreaterThan(0);
+
+    // close the caixa counting the custom method
+    const counted = Object.fromEntries(
+      Object.entries(caixa.body.caixa.expected).map(([m, v]) => [m, v]),
+    );
+    const close = await owner('POST', '/pdv/caixa/close', { counted });
+    expect(close.status).toBe(200);
+    expect(close.body.report.differences[CUSTOM]).toBe(0);
+    expect(close.body.report.methodLabels[CUSTOM]).toBe(customLabel);
+    const caixaId = close.body.report.id;
+
+    // delete the custom method from the store settings
+    await sql`
+      update store_settings set custom_payment_methods = '[]'::jsonb where tenant_id = ${tenantId}
+    `;
+
+    // GET /pdv/caixa/:id still returns the frozen label in methodLabels
+    const frozen = await owner('GET', `/pdv/caixa/${caixaId}`);
+    expect(frozen.status).toBe(200);
+    expect(frozen.body.report.methodLabels[CUSTOM]).toBe(customLabel);
+
+    // a new sale with the deleted custom method is now refused
+    expect((await owner('POST', '/pdv/caixa/open', { openingCents: 0 })).status).toBe(201);
+    const refused = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'here',
+      quotedTotalCents: 1000,
+      payments: [{ method: CUSTOM, amountCents: 1000 }],
+    });
+    expect(refused.status).toBe(422);
+    expect(refused.body.error.code).toBe('INVALID_PAYMENT_METHOD');
+    // restore for any later test
+    await sql`
+      update store_settings set custom_payment_methods = ${sql.json([{ id: CUSTOM, label: customLabel }])}
+      where tenant_id = ${tenantId}
+    `;
+    await owner('POST', '/pdv/caixa/close', {
+      counted: { cash: 0, pix: 0, credit: 0, debit: 0, voucher: 0 },
+    });
   });
 });

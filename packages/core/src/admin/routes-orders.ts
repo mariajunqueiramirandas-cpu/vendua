@@ -7,7 +7,7 @@ import { customMethod, isCustomMethodId } from '../modules/payment-adjustments.t
 import { quoteOrderDeliveryTx } from '../modules/delivery-quotes.ts';
 import { MAX_CHANGE_CENTS, MAX_ORDER_CENTS } from '../modules/place-order.ts';
 import { openCaixaRow } from '../modules/pdv/ledger.ts';
-import { PDV_METHODS, type PdvMethod } from '../modules/pdv/pricing.ts';
+import { isBuiltInPdvMethod, PDV_METHODS, type PdvMethod } from '../modules/pdv/pricing.ts';
 import type { Context } from 'hono';
 import { withTenant, type Sql } from '../platform/db.ts';
 import { HttpError, UUID_RE, bodyJson, uuidParam } from '../platform/http.ts';
@@ -1445,20 +1445,30 @@ export function mountOrders(d: AdminDeps) {
             'PAYMENT_CAIXA_CLOSED',
             'the caixa for this payment is already closed',
           );
-        if (!(PDV_METHODS as readonly string[]).includes(rawMethod))
+        // a caixa payment takes a built-in PDV method or one of the store's own (0160)
+        const settings = await loadSettings(tx, t.id);
+        const own = isCustomMethodId(rawMethod) ? customMethod(settings, rawMethod) : null;
+        if (!isBuiltInPdvMethod(rawMethod) && !own)
           throw new HttpError(
             422,
             'INVALID_PAYMENT_METHOD',
-            'a caixa payment must use cash, pix, credit, debit or voucher',
+            'a caixa payment must use a built-in method or a store custom method',
             { field: 'method' },
           );
         const method = rawMethod as PdvMethod;
+        const label = own?.label ?? null;
         const totalPaid = pdvRows.reduce((n, r) => n + r.amount_cents, 0);
-        if (pdvRows.length === 1 && pdvRows[0]!.method === method && cur.payment.method === method)
+        if (
+          pdvRows.length === 1 &&
+          pdvRows[0]!.method === method &&
+          cur.payment.method === method &&
+          (cur.payment.label ?? null) === label
+        )
           return { status: 200, body: { order: await loadOrderView(tx, t.id, id) } };
         if (pdvRows.length === 1) {
           await tx`
-            update pdv_payments set method = ${method}, tendered_cents = null, change_cents = 0
+            update pdv_payments set method = ${method}, tendered_cents = null, change_cents = 0,
+              label = ${label}
             where tenant_id = ${t.id} and id = ${pdvRows[0]!.id}
           `;
         } else {
@@ -1470,18 +1480,18 @@ export function mountOrders(d: AdminDeps) {
           `;
           await tx`
             insert into pdv_payments (tenant_id, session_id, order_id, tab_id, method, amount_cents,
-                                      tendered_cents, change_cents, by_name)
-            values (${t.id}, ${openCaixa.id}, ${id}, null, ${method}, ${totalPaid}, null, 0, ${m.name})
+                                      tendered_cents, change_cents, by_name, label)
+            values (${t.id}, ${openCaixa.id}, ${id}, null, ${method}, ${totalPaid}, null, 0, ${m.name}, ${label})
           `;
         }
         await tx`
           update orders
-          set payment = (payment - 'label') || ${tx.json({ provider: 'pdv', method, online: false, pdv: [{ method, cents: totalPaid }], changeForCents: null } as never)},
+          set payment = (payment - 'label') || ${tx.json({ provider: 'pdv', method, ...(label ? { label } : {}), online: false, pdv: [{ method, cents: totalPaid, ...(label ? { label } : {}) }], changeForCents: null } as never)},
               rev = rev + 1, updated_at = now()
           where tenant_id = ${t.id} and id = ${id}
         `;
         await tx`select pg_notify(${ORDER_CHANNEL}, ${id})`;
-        const afterLabel = PAYMENT_METHOD_LABEL[method] ?? method;
+        const afterLabel = own?.label ?? PAYMENT_METHOD_LABEL[method] ?? method;
         await Promise.all([
           audit(tx, t.id, m, {
             action: 'order.payment.method',
@@ -1489,7 +1499,7 @@ export function mountOrders(d: AdminDeps) {
             entityId: id,
             summary: `pedido #${cur.number}: pagamento ${beforeLabel} → ${afterLabel}`,
             before: { method: cur.payment.method, pdv: cur.payment.pdv ?? null },
-            after: { method, pdv: [{ method, cents: totalPaid }] },
+            after: { method, pdv: [{ method, cents: totalPaid, ...(label ? { label } : {}) }] },
           }),
           emitAdminTx(tx, t.id, 'order.changed', id),
           emitAdminTx(tx, t.id, 'pdv', openCaixa.id),

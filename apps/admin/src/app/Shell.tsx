@@ -93,7 +93,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const waiting = session.vendedor?.waiting ?? 0;
   const items = navFor(vendedorOn).filter((n) => can(role, n.min));
   const primary = barOf(items);
-  const more = moreOf(items, vendedorOn);
+  const more = moreOf(items);
   const [moreOpen, setMoreOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -494,6 +494,8 @@ export function Shell({ children }: { children: ReactNode }) {
                         to={n.to}
                         className="absolute left-1/2 top-2 ml-2"
                       />
+                    ) : n.feature && !featureOpen(session, n.feature) ? (
+                      <NavLock className="absolute left-1/2 top-2.5 ml-4" />
                     ) : null}
                   </>
                 </Link>

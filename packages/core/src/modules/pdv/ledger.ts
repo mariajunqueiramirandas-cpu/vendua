@@ -1,7 +1,9 @@
 import type { Sql } from '../../platform/db.ts';
 import { HttpError } from '../../platform/http.ts';
+import { isCustomMethodId, type CustomPaymentMethod } from '../payment-adjustments.ts';
 import {
   discountCents,
+  isBuiltInPdvMethod,
   MAX_CENTS,
   PDV_METHODS,
   serviceCents,
@@ -13,9 +15,10 @@ import { deliverTx, TAB_PAYMENT } from './orders.ts';
 
 // The caixa and the comandas: what was taken, what is owed, and what the drawer should hold.
 
-type ByMethod<T> = Record<PdvMethod, T>;
-const perMethod = <T>(f: (m: PdvMethod) => T) =>
-  Object.fromEntries(PDV_METHODS.map((m) => [m, f(m)])) as ByMethod<T>;
+/** every built-in PDV method plus any custom method key present in the caixa */
+type ByMethod<T> = Record<string, T>;
+const perMethod = <T>(f: (m: string) => T, extra: readonly string[] = []) =>
+  Object.fromEntries([...PDV_METHODS, ...extra].map((m) => [m, f(m)])) as ByMethod<T>;
 
 export interface PdvPaymentView {
   id: string;
@@ -26,6 +29,8 @@ export interface PdvPaymentView {
   at: string;
   by: string;
   voided: boolean;
+  /** the store's own method's name when taken (0160); null for a built-in */
+  label: string | null;
 }
 
 interface PaymentRow {
@@ -37,6 +42,7 @@ interface PaymentRow {
   at: Date;
   by_name: string;
   voided_at: Date | null;
+  label: string | null;
 }
 
 export const paymentView = (r: PaymentRow): PdvPaymentView => ({
@@ -48,6 +54,7 @@ export const paymentView = (r: PaymentRow): PdvPaymentView => ({
   at: new Date(r.at).toISOString(),
   by: r.by_name,
   voided: r.voided_at !== null,
+  label: r.label,
 });
 
 // ── caixa ───────────────────────────────────────────────────────────────────
@@ -107,6 +114,8 @@ export interface CaixaDetail {
   }[];
   /** cents are null for attendants while the caixa is open: they would give the expected away */
   byMethod: ByMethod<{ count: number; cents: number | null }>;
+  /** the display name of each custom method key in byMethod/expected/counted (0160) */
+  methodLabels: Record<string, string>;
   salesCount: number;
   changeCents: number;
   serviceCents: number;
@@ -131,7 +140,10 @@ export function expectedOf(
     (n, m) => n + (m.kind === 'suprimento' ? m.amountCents : -m.amountCents),
     0,
   );
-  return perMethod((m) => byMethod[m].cents + (m === 'cash' ? opening + moved : 0));
+  const keys = [...new Set([...PDV_METHODS, ...Object.keys(byMethod)])];
+  return Object.fromEntries(
+    keys.map((m) => [m, (byMethod[m]?.cents ?? 0) + (m === 'cash' ? opening + moved : 0)]),
+  );
 }
 
 export async function caixaDetail(
@@ -139,6 +151,7 @@ export async function caixaDetail(
   tenantId: string,
   row: CashRow,
   showExpected: boolean,
+  customMethods: readonly CustomPaymentMethod[] = [],
 ): Promise<CaixaDetail> {
   const until = row.closed_at ?? new Date();
   const [movements, sums, totals, service] = await Promise.all([
@@ -155,8 +168,9 @@ export async function caixaDetail(
       select id, kind, amount_cents, reason, by_name, at from cash_movements
       where tenant_id = ${tenantId} and session_id = ${row.id} order by at, id
     `,
-    tx<{ method: PdvMethod; count: number; cents: number }[]>`
-      select method, count(*)::int as count, coalesce(sum(amount_cents), 0)::int as cents
+    tx<{ method: string; label: string | null; count: number; cents: number }[]>`
+      select method, max(label) as label, count(*)::int as count,
+             coalesce(sum(amount_cents), 0)::int as cents
       from pdv_payments
       where tenant_id = ${tenantId} and session_id = ${row.id} and voided_at is null
       group by method
@@ -174,10 +188,32 @@ export async function caixaDetail(
         and closed_at >= ${row.opened_at} and closed_at <= ${until}
     `,
   ]);
-  const byMethod = perMethod((m) => {
-    const s = sums.find((r) => r.method === m);
-    return { count: s?.count ?? 0, cents: s?.cents ?? 0 };
-  });
+  // every method key: the built-ins, the store's configured custom ones (on an open caixa so the
+  // cashier sees them), the ones actually paid, and any frozen in the row's expected/counted
+  const keys = [
+    ...new Set([
+      ...PDV_METHODS,
+      ...(!row.closed_at ? customMethods.map((m) => m.id) : []),
+      ...sums.map((r) => r.method),
+      ...Object.keys(row.expected ?? {}),
+      ...Object.keys(row.counted ?? {}),
+    ]),
+  ];
+  const byMethod = Object.fromEntries(
+    keys.map((m) => {
+      const s = sums.find((r) => r.method === m);
+      return [m, { count: s?.count ?? 0, cents: s?.cents ?? 0 }];
+    }),
+  ) as ByMethod<{ count: number; cents: number }>;
+  // a custom method's display name: the label frozen on its payments, else the store's current
+  // name for it, else the id itself (the store may have renamed or deleted it since)
+  const configured = new Map<string, string>(customMethods.map((m) => [m.id, m.label]));
+  const methodLabels: Record<string, string> = {};
+  for (const m of keys) {
+    if (isBuiltInPdvMethod(m)) continue;
+    const frozen = sums.find((r) => r.method === m)?.label;
+    methodLabels[m] = frozen ?? configured.get(m) ?? m;
+  }
   const moves = movements.map((m) => ({
     id: m.id,
     kind: m.kind,
@@ -193,7 +229,10 @@ export async function caixaDetail(
     openedBy: row.opened_by,
     openingCents: row.opening_cents,
     movements: moves,
-    byMethod: blind ? perMethod((m) => ({ count: byMethod[m].count, cents: null })) : byMethod,
+    byMethod: blind
+      ? Object.fromEntries(keys.map((m) => [m, { count: byMethod[m]!.count, cents: null }]))
+      : byMethod,
+    methodLabels,
     salesCount: totals[0]?.sales ?? 0,
     changeCents: totals[0]?.change ?? 0,
     serviceCents: service[0]?.cents ?? 0,
@@ -206,21 +245,23 @@ export async function caixaDetail(
 export function reportOf(detail: CaixaDetail, row: CashRow): CaixaReport {
   const expected = row.expected!;
   const counted = row.counted!;
+  const keys = [...new Set([...PDV_METHODS, ...Object.keys(expected), ...Object.keys(counted)])];
   return {
     ...detail,
     expected,
     closedAt: new Date(row.closed_at!).toISOString(),
     closedBy: row.closed_by ?? '',
     counted,
-    differences: perMethod((m) => (counted[m] ?? 0) - (expected[m] ?? 0)),
+    differences: Object.fromEntries(keys.map((m) => [m, (counted[m] ?? 0) - (expected[m] ?? 0)])),
     notes: row.notes,
   };
 }
 
-export function parseCounted(v: unknown): ByMethod<number> {
+export function parseCounted(v: unknown, extraMethods: readonly string[] = []): ByMethod<number> {
   if (typeof v !== 'object' || v === null || Array.isArray(v))
     throw new HttpError(422, 'BAD_REQUEST', 'counted must be an object', { field: 'counted' });
   const o = v as Record<string, unknown>;
+  const extra = extraMethods.filter(isCustomMethodId);
   return perMethod((m) => {
     const n = o[m] ?? 0;
     if (!Number.isInteger(n) || (n as number) < 0 || (n as number) > MAX_CENTS)
@@ -228,7 +269,7 @@ export function parseCounted(v: unknown): ByMethod<number> {
         field: `counted.${m}`,
       });
     return n as number;
-  });
+  }, extra);
 }
 
 // ── comandas ────────────────────────────────────────────────────────────────
@@ -418,7 +459,7 @@ export async function tabDetail(
       order by o.placed_at, o.number
     `,
     tx<PaymentRow[]>`
-      select id, method, amount_cents, tendered_cents, change_cents, at, by_name, voided_at
+      select id, method, amount_cents, tendered_cents, change_cents, at, by_name, voided_at, label
       from pdv_payments where tenant_id = ${tenantId} and tab_id = ${id} order by at, id
     `,
   ]);

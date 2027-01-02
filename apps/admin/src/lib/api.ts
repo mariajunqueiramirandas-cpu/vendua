@@ -214,8 +214,10 @@ export type PaymentStatus =
   | 'in_mediation';
 /** 'dine_in': taken by the staff at the PDV, on a table or at the counter (ADR 0035) */
 export type OrderMode = 'pickup' | 'delivery' | 'dine_in';
-/** what the counter takes (ADR 0035): its own five, not the storefront's */
-export type PdvMethod = 'cash' | 'pix' | 'credit' | 'debit' | 'voucher';
+/** the counter's own five (ADR 0035), not the storefront's */
+export type BuiltInPdvMethod = 'cash' | 'pix' | 'credit' | 'debit' | 'voucher';
+/** what the counter takes: its five, plus the store's own methods */
+export type PdvMethod = BuiltInPdvMethod | OwnMethodId;
 /** an order's method: the storefront's, a counter one, several ('mixed') or its comanda ('tab') */
 export type OrderPayMethod = PayMethod | PdvMethod | 'mixed' | 'tab' | OwnMethodId;
 export type MpStatus = 'not_connected' | 'connected' | 'expiring' | 'disconnected' | 'restricted';
@@ -331,7 +333,7 @@ export interface Order {
     label?: string;
     status: PaymentStatus;
     /** provider 'pdv' with method 'mixed': what each method took */
-    pdv?: { method: PdvMethod; cents: number }[];
+    pdv?: { method: PdvMethod; cents: number; label?: string | null }[];
     /** cash on delivery: the note the customer pays with */
     changeForCents?: number | null;
     /** Mercado Pago handles it (webhook-confirmed); false = the merchant confirms by hand */
@@ -2831,6 +2833,8 @@ export interface PdvPrinterChoice {
 export interface PdvPayment {
   id: string;
   method: PdvMethod;
+  /** a store's own method: its name when the payment was taken */
+  label?: string | null;
   amountCents: number;
   tenderedCents: number | null;
   changeCents: number;
@@ -2898,7 +2902,8 @@ export interface TabDetail extends TabSummary {
   payments: PdvPayment[];
   split: { ways: number; sharesCents: number[] } | null;
 }
-export type ByMethod<T> = Record<PdvMethod, T>;
+/** always the built-in five; a store's own methods come by id when configured or used */
+export type ByMethod<T> = Record<BuiltInPdvMethod, T> & Record<string, T>;
 export interface CaixaDetail {
   id: string;
   openedAt: string;
@@ -2919,6 +2924,8 @@ export interface CaixaDetail {
   serviceCents: number;
   /** null for attendants: they close blind */
   expected: ByMethod<number> | null;
+  /** the names of the own methods in this caixa, deleted ones included */
+  methodLabels?: Record<string, string>;
 }
 export interface CaixaReport extends CaixaDetail {
   closedAt: string;
@@ -2938,6 +2945,8 @@ export interface CaixaHistoryRow {
 }
 export interface PdvState {
   caixa: CaixaDetail | null;
+  /** the store's own methods, in its order */
+  customMethods?: { id: OwnMethodId; label: string }[];
   tables: PdvTable[];
   /** the open ones */
   tabs: TabSummary[];

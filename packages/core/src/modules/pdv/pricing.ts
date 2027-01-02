@@ -2,12 +2,23 @@ import type { Sql } from '../../platform/db.ts';
 import { HttpError } from '../../platform/http.ts';
 import { parseItemNote, priceLine, type CartItemIn, type LinePrice } from '../cart.ts';
 import { getProductsById, type ProductDetail } from '../catalog.ts';
+import { isCustomMethodId, type CustomMethodId } from '../payment-adjustments.ts';
 
 // The counter keeps only what was picked; every cent is priced here, with the storefront's own
 // line pricing, from the live products (ADR 0035).
 
 export const PDV_METHODS = ['cash', 'pix', 'credit', 'debit', 'voucher'] as const;
-export type PdvMethod = (typeof PDV_METHODS)[number];
+export type BuiltInPdvMethod = (typeof PDV_METHODS)[number];
+/** a built-in PDV method or one of the store's own (0160): custom_<10 [a-z0-9]> */
+export type PdvMethod = BuiltInPdvMethod | CustomMethodId;
+
+export const isBuiltInPdvMethod = (m: unknown): m is BuiltInPdvMethod =>
+  typeof m === 'string' && (PDV_METHODS as readonly string[]).includes(m);
+
+/** shape only: a built-in PDV method or a well-formed custom id — whether this store takes it
+ *  is checked against its settings at the route */
+export const isPdvMethod = (m: unknown): m is PdvMethod =>
+  isBuiltInPdvMethod(m) || isCustomMethodId(m);
 
 export const MAX_LINES = 100;
 export const MAX_PAYMENTS = 10;
@@ -154,10 +165,14 @@ export function splitShares(cents: number, ways: number): number[] {
 export function parsePayment(v: unknown, field = 'payment'): PdvPaymentIn {
   if (!isObj(v)) throw bad('INVALID_PAYMENT', 'a payment must be an object', { field });
   const method = v.method;
-  if (typeof method !== 'string' || !(PDV_METHODS as readonly string[]).includes(method))
-    throw bad('INVALID_PAYMENT', `method must be one of ${PDV_METHODS.join(', ')}`, {
-      field: `${field}.method`,
-    });
+  if (!isPdvMethod(method))
+    throw bad(
+      'INVALID_PAYMENT',
+      `method must be one of ${PDV_METHODS.join(', ')} or a custom method id`,
+      {
+        field: `${field}.method`,
+      },
+    );
   const amount = v.amountCents;
   if (!Number.isInteger(amount) || (amount as number) < 1 || (amount as number) > MAX_CENTS)
     throw bad('INVALID_PAYMENT', `amountCents must be an integer 1–${MAX_CENTS}`, {
@@ -177,7 +192,7 @@ export function parsePayment(v: unknown, field = 'payment'): PdvPaymentIn {
       });
     tendered = t as number;
   }
-  return { method: method as PdvMethod, amountCents: amount as number, tenderedCents: tendered };
+  return { method, amountCents: amount as number, tenderedCents: tendered };
 }
 
 /** `min` 0: a sale whose total comes to R$ 0 (a courtesy) takes no payment at all. */

@@ -52,7 +52,15 @@ export const NAV: NavItem[] = [
     primary: true,
   },
   // the counter, the mesas and the caixa (ADR 0035)
-  { to: '/pdv', label: 'PDV', Icon: CashRegister, min: 'attendant', group: 'dia', feature: 'pdv' },
+  {
+    to: '/pdv',
+    label: 'PDV',
+    Icon: CashRegister,
+    min: 'attendant',
+    group: 'dia',
+    primary: true,
+    feature: 'pdv',
+  },
   {
     to: '/cozinha',
     label: 'Cozinha',
@@ -80,7 +88,7 @@ export const NAV: NavItem[] = [
     group: 'loja',
     primary: true,
   },
-  { to: '/loja', label: 'Loja', Icon: Storefront, min: 'manager', group: 'loja', primary: true },
+  { to: '/loja', label: 'Loja', Icon: Storefront, min: 'manager', group: 'loja' },
   // in the bar while it's on, in "Mais" before (navFor)
   {
     to: '/vendedor',
@@ -97,18 +105,18 @@ export const NAV: NavItem[] = [
 ];
 
 // the phone bar's order, whichever four of these are primary (§3.1)
-const BAR = ['/', '/pedidos', '/vendedor', '/cardapio', '/loja'];
+const BAR = ['/', '/pedidos', '/pdv', '/vendedor', '/cardapio'];
 
 /**
- * The nav for this store: once Duá (the AI seller) is on, the phone bar is Início · Pedidos · Duá
- * · Cardápio · Mais and Loja heads "Mais" (sales-agent-ux §2); before, Duá waits in Mais.
+ * The nav for this store: the phone bar is Início · Pedidos · PDV · Cardápio · Mais, and once Duá
+ * (the AI seller) is on he takes Cardápio's place (sales-agent-ux §2). The PDV never leaves it.
  */
 export function navFor(vendedorOn: boolean): NavItem[] {
   if (!vendedorOn) return NAV;
   return NAV.map((n) =>
     n.to === '/vendedor'
       ? { ...n, primary: true }
-      : n.to === '/loja'
+      : n.to === '/cardapio'
         ? { ...n, primary: false }
         : n,
   );
@@ -129,11 +137,11 @@ export const sectionsOf = (items: NavItem[]): NavSection[] =>
     (g) => g.items.length,
   );
 
-/** What "Mais" holds, by group: Sua loja first when Duá took Loja's place in the bar. */
-export function moreOf(items: NavItem[], vendedorOn: boolean): NavSection[] {
+/** What "Mais" holds, by group: Sua loja first, one tap from every setting. */
+export function moreOf(items: NavItem[]): NavSection[] {
   const more = sectionsOf(items.filter((n) => !n.primary));
   const loja = more.findIndex((g) => g.items.some((n) => n.to === '/loja'));
-  if (vendedorOn && loja > 0) more.unshift(...more.splice(loja, 1));
+  if (loja > 0) more.unshift(...more.splice(loja, 1));
   return more;
 }
 

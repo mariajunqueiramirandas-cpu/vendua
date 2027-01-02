@@ -42,14 +42,8 @@ export function ChangePaymentSheet({
   useEffect(() => {
     if (!open) return;
     const cur = order.payment.method;
-    const initial = pdvOnly
-      ? PDV_LIST.includes(cur)
-        ? cur
-        : ''
-      : STOREFRONT_METHODS.includes(cur) || ownRef.current.some((m) => m.id === cur)
-        ? cur
-        : '';
-    setMethod(initial);
+    const builtIn = pdvOnly ? PDV_LIST : STOREFRONT_METHODS;
+    setMethod(builtIn.includes(cur) || ownRef.current.some((m) => m.id === cur) ? cur : '');
     setChangeText(
       cur === 'cash' && order.payment.changeForCents
         ? moneyInput(order.payment.changeForCents)
@@ -128,10 +122,9 @@ export function ChangePaymentSheet({
 
         {pdvOnly ? (
           <MethodPicker
-            value={
-              method && PDV_LIST.includes(method) ? [method as (typeof PDV_METHODS)[number]] : []
-            }
-            onPick={(m) => setMethod(m)}
+            value={method ? [method] : []}
+            onPick={setMethod}
+            custom={own}
             label="forma de pagamento"
           />
         ) : (

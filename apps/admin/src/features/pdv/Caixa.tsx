@@ -13,7 +13,7 @@ import {
   type ByMethod,
   type CaixaDetail,
   type CaixaHistoryRow,
-  type PdvMethod,
+  type BuiltInPdvMethod,
 } from '../../lib/api.ts';
 import { clock, dateShort, money, when } from '../../lib/format.ts';
 import { haptic } from '../../lib/haptics.ts';
@@ -26,13 +26,13 @@ import { ErrorState } from '../../ui/feedback.tsx';
 import { Field, MoneyField, Segmented, TextArea } from '../../ui/fields.tsx';
 import { HoldButton } from '../../ui/HoldButton.tsx';
 import { ActionBar } from '../../ui/Page.tsx';
-import { PDV_METHOD_LABEL } from '../../ui/PaymentChip.tsx';
-import { PDV_METHOD_ICON, PDV_METHODS } from '../../ui/pdv/methods.ts';
+import { pdvMethodLabel } from '../../ui/PaymentChip.tsx';
+import { pdvMethodIcon, pdvMethodOrder, type OwnMethod } from '../../ui/pdv/methods.ts';
 import { LockedPage, PlanLocked, reasonOf } from '../../ui/PlanLocked.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
 import { Bone, RowsSkeleton } from '../../ui/skeletons.tsx';
 import { toast } from '../../ui/Toast.tsx';
-import { isCode, pdvError, putCaixa, useCaixa } from './data.ts';
+import { isCode, pdvError, putCaixa, useCaixa, usePdvState } from './data.ts';
 import { PdvTop, ReasonField } from './parts.tsx';
 import { PrintButton, usePdvPrint } from './print.tsx';
 
@@ -47,6 +47,7 @@ export default function Caixa() {
 function Drawer() {
   const q = useCaixa();
   const caixa = q.data;
+  const custom = usePdvState().data?.customMethods;
   const [sheet, setSheet] = useState<'sangria' | 'suprimento' | 'close' | null>(null);
 
   if (isPlanRequired(q.error))
@@ -71,7 +72,7 @@ function Drawer() {
           </div>
         </div>
       ) : caixa ? (
-        <OpenDrawer caixa={caixa} onSheet={setSheet} />
+        <OpenDrawer caixa={caixa} custom={custom} onSheet={setSheet} />
       ) : (
         <OpenForm />
       )}
@@ -86,6 +87,7 @@ function Drawer() {
           />
           <CloseSheet
             caixa={caixa}
+            custom={custom}
             open={sheet === 'close'}
             onOpenChange={(o) => setSheet(o ? 'close' : null)}
           />
@@ -173,15 +175,24 @@ function OpenForm() {
   );
 }
 
+/** The own methods' names in this caixa: the store's now, then the ones the caixa kept. */
+const labelsOf = (caixa: CaixaDetail, custom: readonly OwnMethod[] = []) => ({
+  ...Object.fromEntries(custom.map((m) => [m.id, m.label])),
+  ...caixa.methodLabels,
+});
+
 function OpenDrawer({
   caixa,
+  custom,
   onSheet,
 }: {
   caixa: CaixaDetail;
+  custom: readonly OwnMethod[] | undefined;
   onSheet: (s: 'sangria' | 'suprimento' | 'close') => void;
 }) {
   const manager = useCan('manager');
   const printing = usePdvPrint();
+  const labels = labelsOf(caixa, custom);
   // the partial shows what Core expects: managers only
   const print = manager ? (
     <PrintButton
@@ -248,17 +259,17 @@ function OpenDrawer({
           Recebido por forma
         </h2>
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {PDV_METHODS.map((m) => {
-            const Icon = PDV_METHOD_ICON[m];
+          {pdvMethodOrder(Object.keys(caixa.byMethod), custom).map((m) => {
+            const Icon = pdvMethodIcon(m);
             const v = caixa.byMethod[m];
             return (
               <li key={m}>
-                <Card className="h-full p-4">
-                  <p className="t-label flex items-center gap-1.5">
-                    <Icon weight="duotone" className="size-5" aria-hidden />
-                    {PDV_METHOD_LABEL[m]}
+                <Card className="flex h-full flex-col p-4">
+                  <p className="t-label flex items-start gap-1.5">
+                    <Icon weight="duotone" className="size-5 shrink-0" aria-hidden />
+                    <span className="min-w-0 break-words">{pdvMethodLabel(m, labels)}</span>
                   </p>
-                  <p className="tnum t-title-2 mt-2">
+                  <p className="tnum t-title-2 mt-auto pt-2">
                     {v?.cents == null ? (
                       <span className="text-muted" title="o gerente vê os valores no fechamento">
                         ——
@@ -403,29 +414,38 @@ function MovementSheet({
   );
 }
 
-const COUNT_HINT: Record<PdvMethod, string> = {
+const COUNT_HINT: Record<BuiltInPdvMethod, string> = {
   cash: 'Notas e moedas da gaveta, com o troco inicial.',
   pix: 'O que entrou no banco pelo Pix no balcão.',
   credit: 'O total de crédito no relatório da maquininha.',
   debit: 'O total de débito no relatório da maquininha.',
   voucher: 'O total de vale-refeição na maquininha.',
 };
+const OWN_COUNT_HINT = 'O total recebido nessa forma durante este caixa.';
 
 function CloseSheet({
   caixa,
+  custom,
   open,
   onOpenChange,
 }: {
   caixa: CaixaDetail;
+  custom: readonly OwnMethod[] | undefined;
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }) {
   const qc = useQueryClient();
   const nav = useNavigate();
-  const [counted, setCounted] = useState<Partial<ByMethod<number | null>>>({});
+  const [counted, setCounted] = useState<Record<string, number | null>>({});
   const [notes, setNotes] = useState('');
   const notesId = useId();
   const baseId = useId();
+  const labels = labelsOf(caixa, custom);
+  // the caixa's own list: a method added since has nothing in it to count
+  const methods = pdvMethodOrder(
+    Object.keys(caixa.byMethod),
+    custom?.filter((m) => m.id in caixa.byMethod),
+  );
   useEffect(() => {
     if (!open) return;
     setCounted({});
@@ -434,9 +454,7 @@ function CloseSheet({
   const close = useMutation({
     mutationFn: () =>
       api.pdv.closeCaixa({
-        counted: Object.fromEntries(
-          PDV_METHODS.map((m) => [m, counted[m] ?? 0]),
-        ) as ByMethod<number>,
+        counted: Object.fromEntries(methods.map((m) => [m, counted[m] ?? 0])) as ByMethod<number>,
         ...(notes.trim() ? { notes: notes.trim().slice(0, 500) } : {}),
       }),
     onSuccess: (r) => {
@@ -455,7 +473,7 @@ function CloseSheet({
     },
   });
   // a method nothing came in by needs no count
-  const used = PDV_METHODS.filter(
+  const used = methods.filter(
     (m) => m === 'cash' || (caixa.byMethod[m]?.count ?? 0) > 0 || (caixa.expected?.[m] ?? 0) > 0,
   );
   const ready = used.every((m) => counted[m] !== undefined && counted[m] !== null);
@@ -481,7 +499,7 @@ function CloseSheet({
     >
       <div className="space-y-5 pb-2">
         {used.map((m) => {
-          const Icon = PDV_METHOD_ICON[m];
+          const Icon = pdvMethodIcon(m);
           const exp = caixa.expected?.[m];
           return (
             <Field
@@ -489,8 +507,8 @@ function CloseSheet({
               htmlFor={`${baseId}-${m}`}
               label={
                 <span className="inline-flex items-center gap-1.5">
-                  <Icon weight="duotone" className="size-5" aria-hidden />
-                  {PDV_METHOD_LABEL[m]}
+                  <Icon weight="duotone" className="size-5 shrink-0" aria-hidden />
+                  <span className="min-w-0 break-words">{pdvMethodLabel(m, labels)}</span>
                 </span>
               }
               helper={
@@ -499,7 +517,7 @@ function CloseSheet({
                     Esperado: <strong className="text-ink">{money(exp)}</strong>
                   </span>
                 ) : (
-                  COUNT_HINT[m]
+                  (COUNT_HINT[m as BuiltInPdvMethod] ?? OWN_COUNT_HINT)
                 )
               }
             >

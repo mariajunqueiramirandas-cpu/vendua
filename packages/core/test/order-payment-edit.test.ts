@@ -408,4 +408,70 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('order payment edits (db)', () =
       expect(r.body.error.code).toBe('ORDER_CLOSED');
     }
   });
+
+  test('a paid caixa order switches to a custom method and back, setting then clearing the label', async () => {
+    // close any caixa left open by an earlier test so this test starts clean
+    const existing = await owner('GET', '/pdv/caixa');
+    if (existing.body.caixa) {
+      expect(
+        (await owner('POST', '/pdv/caixa/close', { counted: existing.body.caixa.expected })).status,
+      ).toBe(200);
+    }
+    // open a caixa and take a cash sale at the counter
+    expect((await owner('POST', '/pdv/caixa/open', { openingCents: 0 })).status).toBe(201);
+    const sale = await owner('POST', '/pdv/sales', {
+      lines: [{ productId, qty: 1 }],
+      mode: 'here',
+      quotedTotalCents: 2500,
+      payments: [{ method: 'cash', amountCents: 2500 }],
+      serveNow: true,
+    });
+    expect([sale.status, sale.body.error]).toEqual([201, undefined]);
+    const orderId = sale.body.order.id as string;
+
+    // switch the paid caixa order to the store's custom method
+    const toCustom = await owner('PATCH', `/orders/${orderId}/payment`, { method: customId });
+    expect(toCustom.status).toBe(200);
+    expect(toCustom.body.order.payment).toMatchObject({
+      provider: 'pdv',
+      method: customId,
+      label: 'Moeda Local',
+      status: 'paid',
+    });
+    expect(toCustom.body.order.payment.pdv).toEqual([
+      { method: customId, cents: 2500, label: 'Moeda Local' },
+    ]);
+    // the pdv_payments row carries the label
+    const [row] = await sql<{ method: string; label: string | null }[]>`
+      select method, label from pdv_payments where order_id = ${orderId} and voided_at is null
+    `;
+    expect(row).toEqual({ method: customId, label: 'Moeda Local' });
+
+    // switch back to a built-in method: the label is cleared everywhere
+    const toCash = await owner('PATCH', `/orders/${orderId}/payment`, { method: 'cash' });
+    expect(toCash.status).toBe(200);
+    expect(toCash.body.order.payment).toMatchObject({
+      provider: 'pdv',
+      method: 'cash',
+      status: 'paid',
+    });
+    expect(toCash.body.order.payment.label ?? null).toBeNull();
+    expect(toCash.body.order.payment.pdv).toEqual([{ method: 'cash', cents: 2500 }]);
+    const [row2] = await sql<{ method: string; label: string | null }[]>`
+      select method, label from pdv_payments where order_id = ${orderId} and voided_at is null
+    `;
+    expect(row2).toEqual({ method: 'cash', label: null });
+
+    // an unknown custom id is refused on a caixa order too
+    const unknown = await owner('PATCH', `/orders/${orderId}/payment`, {
+      method: 'custom_nope00000',
+    });
+    expect(unknown.status).toBe(422);
+    expect(unknown.body.error.code).toBe('INVALID_PAYMENT_METHOD');
+
+    // close the caixa to clean up
+    await owner('POST', '/pdv/caixa/close', {
+      counted: { cash: 2500, pix: 0, credit: 0, debit: 0, voucher: 0 },
+    });
+  });
 });

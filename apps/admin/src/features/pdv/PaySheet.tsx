@@ -7,9 +7,15 @@ import {
   Trash,
   WifiSlash,
 } from '@phosphor-icons/react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, type PdvMethod, type PdvPaymentIn } from '../../lib/api.ts';
+import {
+  api,
+  type PdvMethod,
+  type PdvPaymentIn,
+  type PdvState,
+  type StoreView,
+} from '../../lib/api.ts';
 import { money } from '../../lib/format.ts';
 import { qk } from '../../lib/query.ts';
 import { useCan } from '../../lib/session.ts';
@@ -18,10 +24,10 @@ import { cn } from '../../ui/cn.ts';
 import { copyText } from '../../ui/CopyValue.tsx';
 import { Field, MoneyField, Segmented, Toggle } from '../../ui/fields.tsx';
 import { Notice } from '../../ui/Notice.tsx';
-import { PDV_METHOD_LABEL } from '../../ui/PaymentChip.tsx';
+import { pdvMethodLabel } from '../../ui/PaymentChip.tsx';
 import { Keypad, QuickAmount } from '../../ui/pdv/Keypad.tsx';
 import { MethodPicker } from '../../ui/pdv/MethodPicker.tsx';
-import { PDV_METHOD_ICON } from '../../ui/pdv/methods.ts';
+import { pdvMethodIcon, type OwnMethod } from '../../ui/pdv/methods.ts';
 import { PixQr } from '../../ui/PixCode.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
 import { Bone } from '../../ui/skeletons.tsx';
@@ -56,6 +62,7 @@ export function PaySheet({
   before,
   submitLabel = 'confirmar',
   later,
+  customMethods,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -82,7 +89,15 @@ export function PaySheet({
     submitLabel?: string;
     scheduled?: boolean;
   };
+  /** the store's own methods; left out, whatever the app already loaded */
+  customMethods?: readonly OwnMethod[] | undefined;
 }) {
+  const qc = useQueryClient();
+  const custom =
+    customMethods ??
+    qc.getQueryData<PdvState>(qk.pdv.state)?.customMethods ??
+    qc.getQueryData<StoreView>(qk.store)?.customPaymentMethods ??
+    [];
   const seq = useRef(0);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [split, setSplit] = useState(false);
@@ -282,6 +297,7 @@ export function PaySheet({
             onChangeFor={setChangeFor}
             question={laterQuestion}
             hint={laterHint}
+            custom={custom}
           />
         ) : null}
 
@@ -352,6 +368,7 @@ export function PaySheet({
           </div>
           <MethodPicker
             value={entries.map((e) => e.method)}
+            custom={custom}
             onPick={(m) =>
               split || !entries.length || entries[0]!.method !== m
                 ? pick(m)
@@ -368,12 +385,13 @@ export function PaySheet({
         {!atDoor && !courtesy && split && entries.length ? (
           <ul className="space-y-2" aria-label="pagamentos">
             {entries.map((e) => {
-              const Icon = PDV_METHOD_ICON[e.method];
+              const Icon = pdvMethodIcon(e.method);
+              const name = pdvMethodLabel(e.method, custom);
               return (
                 <li key={e.id} className="flex items-center gap-2 rounded-md bg-sunken p-2 pl-3">
                   <Icon weight="duotone" className="size-6 shrink-0" aria-hidden />
-                  <span className="t-label w-24 shrink-0 truncate">
-                    {PDV_METHOD_LABEL[e.method]}
+                  <span className="t-label line-clamp-2 w-24 shrink-0 break-words leading-tight">
+                    {name}
                   </span>
                   <div className="min-w-0 flex-1">
                     <MoneyField
@@ -384,7 +402,7 @@ export function PaySheet({
                   </div>
                   <button
                     type="button"
-                    aria-label={`tirar ${PDV_METHOD_LABEL[e.method]}`}
+                    aria-label={`tirar ${name}`}
                     onClick={() => setEntries((es) => es.filter((x) => x.id !== e.id))}
                     className="press grid size-11 shrink-0 place-items-center rounded-full text-muted hover:bg-press"
                   >
@@ -434,6 +452,7 @@ function PayAtDoor({
   onChangeFor,
   question,
   hint,
+  custom,
 }: {
   totalCents: number;
   method: PdvMethod | null;
@@ -442,6 +461,7 @@ function PayAtDoor({
   onChangeFor: (c: number) => void;
   question: string;
   hint: string;
+  custom: readonly OwnMethod[];
 }) {
   const short = changeFor > 0 && changeFor < totalCents;
   const bills = BILLS.filter((b) => b > totalCents).slice(0, 3);
@@ -449,7 +469,7 @@ function PayAtDoor({
     <>
       <div>
         <p className="t-label mb-2">{question}</p>
-        <MethodPicker value={method ? [method] : []} onPick={onMethod} />
+        <MethodPicker value={method ? [method] : []} onPick={onMethod} custom={custom} />
         <p className="t-caption mt-2 text-muted">{hint}</p>
       </div>
       {method === 'cash' ? (

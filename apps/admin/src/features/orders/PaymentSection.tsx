@@ -9,21 +9,17 @@ import {
 } from '@phosphor-icons/react';
 import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Order, OrderPayment, OrderSinal } from '../../lib/api.ts';
+import { isOwnMethod, type Order, type OrderPayment, type OrderSinal } from '../../lib/api.ts';
 import { clock, money, when } from '../../lib/format.ts';
 import { useFeature } from '../../lib/session.ts';
 import { Button } from '../../ui/Button.tsx';
 import { Card } from '../../ui/Card.tsx';
 import { cn } from '../../ui/cn.ts';
 import { Notice } from '../../ui/Notice.tsx';
-import {
-  attemptMeta,
-  PAY_LABEL,
-  payLabel,
-  PDV_METHOD_LABEL,
-  REVIEW,
-} from '../../ui/PaymentChip.tsx';
+import { attemptMeta, payLabel, pdvMethodLabel, REVIEW } from '../../ui/PaymentChip.tsx';
+import { pdvMethodIcon, type OwnMethod } from '../../ui/pdv/methods.ts';
 import { Bone } from '../../ui/skeletons.tsx';
+import { useStoreQuery } from '../store/StatusPill.tsx';
 import { paymentTotals, refundable } from './payment-totals.ts';
 import { useMarkPaid } from './actions.ts';
 import { ChangePaymentSheet } from './ChangePaymentSheet.tsx';
@@ -114,13 +110,15 @@ export function primaryPayment(payments: OrderPayment[] | undefined): OrderPayme
   );
 }
 
-function methodLabel(o: Order) {
+function methodLabel(o: Order, own: readonly OwnMethod[] | undefined) {
   const split = o.payment.pdv;
   if (o.payment.method === 'mixed' && split?.length)
-    return split.map((x) => `${PDV_METHOD_LABEL[x.method]} ${money(x.cents)}`).join(' + ');
+    return split
+      .map((x) => `${pdvMethodLabel(x.method, own, x.label)} ${money(x.cents)}`)
+      .join(' + ');
   if (o.payment.provider === 'pdv' && o.payment.method !== 'tab') {
     const later = o.delivery.mode === 'pickup' ? 'na retirada' : 'na entrega';
-    return `${PAY_LABEL[o.payment.method] ?? o.payment.method} ${
+    return `${pdvMethodLabel(o.payment.method, own, o.payment.label)} ${
       o.payment.status === 'pending' ? later : 'no caixa'
     }`;
   }
@@ -242,11 +240,18 @@ export function PaymentSection({
   onRefund: () => void;
 }) {
   const paid = useMarkPaid();
+  const own = useStoreQuery().data?.customPaymentMethods;
   const p = order.payment;
   const online = !!p.online;
   const main = primaryPayment(payments);
   const others = (payments ?? []).filter((x) => x.id !== main?.id);
-  const Icon = p.method === 'pix' ? PixLogo : p.method === 'cash' ? Money : CreditCard;
+  const Icon = isOwnMethod(p.method)
+    ? pdvMethodIcon(p.method)
+    : p.method === 'pix'
+      ? PixLogo
+      : p.method === 'cash'
+        ? Money
+        : CreditCard;
   const settled = (payments ?? []).filter((p) => SETTLED.includes(p.status));
   const totals = paymentTotals(settled);
   const refunds = (payments ?? []).flatMap((x) => x.refunds);
@@ -268,7 +273,7 @@ export function PaymentSection({
           <Icon weight="duotone" className="size-6" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-semibold">{methodLabel(order)}</p>
+          <p className="break-words font-semibold">{methodLabel(order, own)}</p>
           <p className={cn('t-body mt-1', p.status === 'paid' ? 'text-success' : 'text-muted')}>
             {explain(order)}
           </p>

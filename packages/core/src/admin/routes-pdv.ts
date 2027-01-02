@@ -10,6 +10,11 @@ import { normalizePhone } from '../modules/customer.ts';
 import { loadOrderView, recordOrderStep, transitionOrder } from '../modules/orders.ts';
 import { pixPayload, type PixKeyType } from '../modules/pix.ts';
 import {
+  isCustomMethodId,
+  readCustomMethods,
+  type CustomPaymentMethod,
+} from '../modules/payment-adjustments.ts';
+import {
   assertOpen,
   caixaDetail,
   caixaRowById,
@@ -32,6 +37,8 @@ import {
 } from '../modules/pdv/orders.ts';
 import {
   changeOf,
+  isBuiltInPdvMethod,
+  isPdvMethod,
   MAX_CENTS,
   parseDiscount,
   parseLines,
@@ -97,14 +104,41 @@ async function settingsOf(tx: Sql, tenantId: string) {
       pix_beneficiary: string | null;
       pix_city: string | null;
       city: string | null;
+      custom_payment_methods: unknown;
     }[]
   >`
     select prep_time_minutes as prep, pdv_service_bps as service_bps, pdv_qr_orders as qr_orders,
            pix_key, pix_key_type,
-           pix_beneficiary, pix_city, city
+           pix_beneficiary, pix_city, city, custom_payment_methods
     from store_settings where tenant_id = ${tenantId}
   `;
   return s ?? null;
+}
+
+/** The store's own payment methods (0160), as configured. */
+const ownMethods = (s: Awaited<ReturnType<typeof settingsOf>>): CustomPaymentMethod[] =>
+  readCustomMethods(s?.custom_payment_methods);
+
+/**
+ * Resolves each payment's method against the store's settings: a built-in passes with no label;
+ * a custom id must be one the store configured, and carries its current label (frozen on the
+ * payment row). Anything else — an unknown custom id — is refused.
+ */
+function resolveLabels(
+  payments: PdvPaymentIn[],
+  own: readonly CustomPaymentMethod[],
+  field = 'payments',
+): (PdvPaymentIn & { label: string | null })[] {
+  const byId = new Map(own.map((m) => [m.id, m]));
+  return payments.map((p, i) => {
+    if (isBuiltInPdvMethod(p.method)) return { ...p, label: null };
+    const found = byId.get(p.method);
+    if (!found)
+      throw new HttpError(422, 'INVALID_PAYMENT_METHOD', 'custom payment method not configured', {
+        field: `${field}[${i}].method`,
+      });
+    return { ...p, label: found.label };
+  });
 }
 
 const sumOf = (ps: PdvPaymentIn[]) => ps.reduce((n, p) => n + p.amountCents, 0);
@@ -147,7 +181,7 @@ async function insertPayments(
   tenantId: string,
   sessionId: string,
   target: { orderId: string } | { tabId: string },
-  payments: PdvPaymentIn[],
+  payments: (PdvPaymentIn & { label?: string | null })[],
   by: string,
 ) {
   const orderId = 'orderId' in target ? target.orderId : null;
@@ -166,13 +200,14 @@ async function insertPayments(
             at: Date;
             by_name: string;
             voided_at: Date | null;
+            label: string | null;
           }[]
         >`
           insert into pdv_payments (tenant_id, session_id, order_id, tab_id, method, amount_cents,
-                                    tendered_cents, change_cents, by_name)
+                                    tendered_cents, change_cents, by_name, label)
           values (${tenantId}, ${sessionId}, ${orderId}, ${tabId}, ${p.method}, ${p.amountCents},
-                  ${p.tenderedCents}, ${changeOf(p)}, ${by})
-          returning id, method, amount_cents, tendered_cents, change_cents, at, by_name, voided_at
+                  ${p.tenderedCents}, ${changeOf(p)}, ${by}, ${p.label ?? null})
+          returning id, method, amount_cents, tendered_cents, change_cents, at, by_name, voided_at, label
         `
       )[0]!,
     );
@@ -184,7 +219,11 @@ function parsePayLater(v: unknown): { method: PdvMethod; changeForCents: number 
     throw new HttpError(422, 'INVALID_PAYMENT', 'payLater must be an object', {
       field: 'payLater',
     });
-  const method = oneOf(v.method, 'payLater.method', PDV_METHODS);
+  const method = v.method;
+  if (!isPdvMethod(method))
+    throw new HttpError(422, 'INVALID_PAYMENT', 'payLater.method is not a valid method', {
+      field: 'payLater.method',
+    });
   const change =
     v.changeForCents === undefined || v.changeForCents === null
       ? null
@@ -314,12 +353,16 @@ export function mountPdv(d: AdminDeps) {
         openTabSummaries(tx, t.id),
         settingsOf(tx, t.id),
       ]);
+      const own = ownMethods(s);
       return {
-        caixa: caixa ? await caixaDetail(tx, t.id, caixa, roleAtLeast(m.role, 'manager')) : null,
+        caixa: caixa
+          ? await caixaDetail(tx, t.id, caixa, roleAtLeast(m.role, 'manager'), own)
+          : null,
         tables: await withQr(tx, t, d, tbls),
         tabs,
         serviceBps: s?.service_bps ?? 0,
         qrOrders: s?.qr_orders ?? true,
+        customMethods: own.map(({ id, label }) => ({ id, label })),
       };
     }),
   );
@@ -424,6 +467,23 @@ export function mountPdv(d: AdminDeps) {
       const caixa = payments.length ? await requireOpenCaixa(tx, t.id) : null;
       await lockOrderNumbers(tx, t.id);
       const [tz, s] = await Promise.all([storeTz(tx, t.id), settingsOf(tx, t.id)]);
+      const own = ownMethods(s);
+      // a custom method must be one the store configured; its label is frozen on the payment
+      const resolved = resolveLabels(payments, own);
+      let laterLabel: string | null = null;
+      if (later && !isBuiltInPdvMethod(later.method)) {
+        const found = own.find((m) => m.id === later.method);
+        if (!found)
+          throw new HttpError(
+            422,
+            'INVALID_PAYMENT_METHOD',
+            'custom payment method not configured',
+            {
+              field: 'payLater.method',
+            },
+          );
+        laterLabel = found.label;
+      }
       const scheduledFor = hasSchedule ? await parseScheduledFor(tx, tz, body.scheduledFor) : null;
       const saleAt =
         body.saleDate === undefined ? null : await saleAtForDate(tx, tz, body.saleDate);
@@ -465,9 +525,10 @@ export function mountPdv(d: AdminDeps) {
               method: later.method,
               status: 'pending',
               online: false,
+              ...(laterLabel ? { label: laterLabel } : {}),
               ...(later.changeForCents != null ? { changeForCents: later.changeForCents } : {}),
             }
-          : paidPayment(payments, m.name),
+          : paidPayment(resolved, m.name),
         by: m.name,
         serveNow,
         prepMinutes: prep,
@@ -475,7 +536,7 @@ export function mountPdv(d: AdminDeps) {
         scheduledFor,
       });
       const views = caixa
-        ? await insertPayments(tx, t.id, caixa.id, { orderId: order.id }, payments, m.name)
+        ? await insertPayments(tx, t.id, caixa.id, { orderId: order.id }, resolved, m.name)
         : [];
       const change = views.reduce((n, p) => n + p.changeCents, 0);
       await Promise.all([
@@ -652,6 +713,8 @@ export function mountPdv(d: AdminDeps) {
     return write('attendant', async (tx, t, m) => {
       await gate(tx, t.id);
       const caixa = await requireOpenCaixa(tx, t.id);
+      const s = await settingsOf(tx, t.id);
+      const resolved = resolveLabels(payments, ownMethods(s));
       const [cur] = await tx<
         {
           number: number;
@@ -708,7 +771,7 @@ export function mountPdv(d: AdminDeps) {
           totalCents: owed,
           paidCents: paid,
         });
-      const views = await insertPayments(tx, t.id, caixa.id, { orderId: id }, payments, m.name);
+      const views = await insertPayments(tx, t.id, caixa.id, { orderId: id }, resolved, m.name);
       const at = new Date().toISOString();
       const settled: OrderSinal | null = sinal && {
         ...sinal,
@@ -716,7 +779,7 @@ export function mountPdv(d: AdminDeps) {
         balancePaidAt: at,
         balanceVia: 'pdv',
       };
-      const counter = paidPayment(payments, m.name);
+      const counter = paidPayment(resolved, m.name);
       // the sinal Mercado Pago took stays its payment (refunds go back through it)
       const patch =
         settled && cur.payment.online && sinal?.depositVia === 'online'
@@ -735,10 +798,21 @@ export function mountPdv(d: AdminDeps) {
               redirectUrl: null,
               ...(settled ? { sinal: settled } : {}),
             };
-      await tx`
-        update orders set payment = payment || ${tx.json(patch as never)}, rev = rev + 1, updated_at = now()
-        where tenant_id = ${t.id} and id = ${id}
-      `;
+      // the counter payment replaces the method: a stale label from an earlier storefront custom
+      // method must not survive a switch to a built-in (the patch carries the new label if any).
+      // The sinal-online case keeps the order's own method and label: only its status changes.
+      const keepOwnMethod = settled && cur.payment.online && sinal?.depositVia === 'online';
+      if (keepOwnMethod) {
+        await tx`
+          update orders set payment = payment || ${tx.json(patch as never)}, rev = rev + 1, updated_at = now()
+          where tenant_id = ${t.id} and id = ${id}
+        `;
+      } else {
+        await tx`
+          update orders set payment = (payment - 'label') || ${tx.json(patch as never)}, rev = rev + 1, updated_at = now()
+          where tenant_id = ${t.id} and id = ${id}
+        `;
+      }
       await recordOrderStep(tx, t.id, { id, number: cur.number }, 'paid', 'merchant');
       // money a courier brings back after the door is no news to the customer
       if (cur.state !== 'delivered') await enqueueOrderMessageTx(tx, t.id, id, 'paid');
@@ -955,6 +1029,8 @@ export function mountPdv(d: AdminDeps) {
       const id = uuidParam(c, 'id');
       const payment = parsePayment(await bodyOf(c, 2 * 1024));
       await gate(tx, t.id);
+      const s = await settingsOf(tx, t.id);
+      const [resolved] = resolveLabels([payment], ownMethods(s), 'payment');
       // the comanda, then the caixa
       const tab = await lockTab(tx, t.id, id);
       assertOpen(tab);
@@ -964,7 +1040,7 @@ export function mountPdv(d: AdminDeps) {
         throw new HttpError(422, 'OVERPAY', 'more than what remains on the comanda', {
           remainingCents: Math.max(0, before.remainingCents),
         });
-      const [view] = await insertPayments(tx, t.id, caixa.id, { tabId: id }, [payment], m.name);
+      const [view] = await insertPayments(tx, t.id, caixa.id, { tabId: id }, [resolved!], m.name);
       const after = await tabDetail(tx, t.id, id);
       // a QR order still waiting for the staff keeps the comanda open (ADR 0036)
       const waiting = after.roundsList.some(holdsTab);
@@ -1162,9 +1238,15 @@ export function mountPdv(d: AdminDeps) {
   admin.get(
     '/pdv/caixa',
     read('attendant', async (tx, t, m) => {
-      const [, row] = await Promise.all([gate(tx, t.id), openCaixaRow(tx, t.id)]);
+      const [, row, s] = await Promise.all([
+        gate(tx, t.id),
+        openCaixaRow(tx, t.id),
+        settingsOf(tx, t.id),
+      ]);
       return {
-        caixa: row ? await caixaDetail(tx, t.id, row, roleAtLeast(m.role, 'manager')) : null,
+        caixa: row
+          ? await caixaDetail(tx, t.id, row, roleAtLeast(m.role, 'manager'), ownMethods(s))
+          : null,
       };
     }),
   );
@@ -1197,10 +1279,12 @@ export function mountPdv(d: AdminDeps) {
         }),
         emitAdminTx(tx, t.id, 'pdv', row!.id),
       ]);
-      const open = (await openCaixaRow(tx, t.id))!;
+      const [open, s] = await Promise.all([openCaixaRow(tx, t.id), settingsOf(tx, t.id)]);
       return {
         status: 201,
-        body: { caixa: await caixaDetail(tx, t.id, open, roleAtLeast(m.role, 'manager')) },
+        body: {
+          caixa: await caixaDetail(tx, t.id, open!, roleAtLeast(m.role, 'manager'), ownMethods(s)),
+        },
       };
     }),
   );
@@ -1215,10 +1299,12 @@ export function mountPdv(d: AdminDeps) {
       await gate(tx, t.id);
       const row = await openCaixaRow(tx, t.id, 'update');
       if (!row) throw new HttpError(409, 'CAIXA_CLOSED', 'the caixa is closed');
+      const s = await settingsOf(tx, t.id);
+      const own = ownMethods(s);
       // only for who sees the expected count: a refusal would let an attendant probe the blind close
       if (kind === 'sangria' && roleAtLeast(m.role, 'manager')) {
-        const d0 = await caixaDetail(tx, t.id, row, true);
-        if (amount > d0.expected!.cash)
+        const d0 = await caixaDetail(tx, t.id, row, true, own);
+        if (amount > (d0.expected!.cash ?? 0))
           throw new HttpError(422, 'INSUFFICIENT_CASH', 'more than the drawer should hold', {
             field: 'amountCents',
           });
@@ -1238,7 +1324,9 @@ export function mountPdv(d: AdminDeps) {
       ]);
       return {
         status: 200,
-        body: { caixa: await caixaDetail(tx, t.id, row, roleAtLeast(m.role, 'manager')) },
+        body: {
+          caixa: await caixaDetail(tx, t.id, row, roleAtLeast(m.role, 'manager'), own),
+        },
       };
     }),
   );
@@ -1247,12 +1335,16 @@ export function mountPdv(d: AdminDeps) {
     '/pdv/caixa/close',
     write('attendant', async (tx, t, m, c) => {
       const body = await bodyOf(c, 2 * 1024);
-      const counted = parseCounted(body.counted);
       const notes = optText(body.notes, 'notes', 500) ?? null;
       await gate(tx, t.id);
       const row = await openCaixaRow(tx, t.id, 'update');
       if (!row) throw new HttpError(409, 'CAIXA_CLOSED', 'the caixa is closed');
-      const detail = await caixaDetail(tx, t.id, row, true);
+      const s = await settingsOf(tx, t.id);
+      const own = ownMethods(s);
+      // the detail first: its byMethod keys say which custom methods the count may name
+      const detail = await caixaDetail(tx, t.id, row, true, own);
+      const extra = Object.keys(detail.byMethod).filter(isCustomMethodId);
+      const counted = parseCounted(body.counted, extra);
       // shown in full (managers' view): the open caixa's expected, computed from its ledger
       const expected = detail.expected!;
       const [closed] = await tx<{ closed_at: Date }[]>`
@@ -1269,7 +1361,7 @@ export function mountPdv(d: AdminDeps) {
         expected,
         notes,
       };
-      const report = reportOf(await caixaDetail(tx, t.id, done, true), done);
+      const report = reportOf(await caixaDetail(tx, t.id, done, true, own), done);
       const diff = Object.values(report.differences).reduce((n, v) => n + v, 0);
       await Promise.all([
         audit(tx, t.id, m, {
@@ -1331,11 +1423,14 @@ export function mountPdv(d: AdminDeps) {
     read('attendant', async (tx, t, m, c) => {
       const id = uuidParam(c, 'id');
       await gate(tx, t.id);
-      const row = await caixaRowById(tx, t.id, id);
+      const [row, s] = await Promise.all([caixaRowById(tx, t.id, id), settingsOf(tx, t.id)]);
       if (!row) throw new HttpError(404, 'CAIXA_NOT_FOUND', 'caixa not found');
+      const own = ownMethods(s);
       if (!row.closed_at)
-        return { caixa: await caixaDetail(tx, t.id, row, roleAtLeast(m.role, 'manager')) };
-      return { report: reportOf(await caixaDetail(tx, t.id, row, true), row) };
+        return {
+          caixa: await caixaDetail(tx, t.id, row, roleAtLeast(m.role, 'manager'), own),
+        };
+      return { report: reportOf(await caixaDetail(tx, t.id, row, true, own), row) };
     }),
   );
 
@@ -1345,11 +1440,11 @@ export function mountPdv(d: AdminDeps) {
       const id = uuidParam(c, 'id');
       const body = await bodyOf(c, 1024);
       await Promise.all([gate(tx, t.id), requireFeature(tx, t.id, 'printing')]);
-      const row = await caixaRowById(tx, t.id, id);
+      const [row, s] = await Promise.all([caixaRowById(tx, t.id, id), settingsOf(tx, t.id)]);
       if (!row) throw new HttpError(404, 'CAIXA_NOT_FOUND', 'caixa not found');
       // an open caixa's partial shows what the drawer should hold: not for a blind close
       if (!row.closed_at) managerOnly(m, 'printing an open caixa');
-      const detail = await caixaDetail(tx, t.id, row, true);
+      const detail = await caixaDetail(tx, t.id, row, true, ownMethods(s));
       const doc = row.closed_at ? reportOf(detail, row) : detail;
       const printer = await printerFor(tx, t.id, body.printerId);
       const jobIds = await queueJobsTx(tx, t.id, [printer], {

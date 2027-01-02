@@ -8,8 +8,8 @@ import { Card } from '../../ui/Card.tsx';
 import { cn } from '../../ui/cn.ts';
 import { ErrorState } from '../../ui/feedback.tsx';
 import { PageHeader } from '../../ui/Page.tsx';
-import { PDV_METHOD_LABEL } from '../../ui/PaymentChip.tsx';
-import { PDV_METHOD_ICON, PDV_METHODS } from '../../ui/pdv/methods.ts';
+import { pdvMethodLabel } from '../../ui/PaymentChip.tsx';
+import { pdvMethodIcon, pdvMethodOrder } from '../../ui/pdv/methods.ts';
 import { LockedPage, PlanLocked, reasonOf } from '../../ui/PlanLocked.tsx';
 import { DetailSkeleton } from '../../ui/skeletons.tsx';
 import { qk } from '../../lib/query.ts';
@@ -52,7 +52,8 @@ function ReportScreen() {
 }
 
 function ReportView({ r }: { r: Report }) {
-  const total = PDV_METHODS.reduce((n, m) => n + (r.differences[m] ?? 0), 0);
+  const methods = pdvMethodOrder([...Object.keys(r.byMethod), ...Object.keys(r.differences)]);
+  const total = Object.values(r.differences).reduce((n, d) => n + d, 0);
   const printing = usePdvPrint();
   return (
     <>
@@ -106,8 +107,8 @@ function ReportView({ r }: { r: Report }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {PDV_METHODS.map((m) => {
-                  const Icon = PDV_METHOD_ICON[m];
+                {methods.map((m) => {
+                  const Icon = pdvMethodIcon(m);
                   const exp = r.expected?.[m] ?? null;
                   const d = r.differences[m] ?? 0;
                   return (
@@ -115,10 +116,15 @@ function ReportView({ r }: { r: Report }) {
                       key={m}
                       className="max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:px-4 max-sm:py-3"
                     >
-                      <th scope="row" className="px-4 py-3 font-semibold max-sm:flex-1 max-sm:p-0">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Icon weight="duotone" className="size-5" aria-hidden />
-                          {PDV_METHOD_LABEL[m]}
+                      <th
+                        scope="row"
+                        className="px-4 py-3 font-semibold max-sm:min-w-0 max-sm:flex-1 max-sm:p-0"
+                      >
+                        <span className="inline-flex max-w-full items-center gap-1.5">
+                          <Icon weight="duotone" className="size-5 shrink-0" aria-hidden />
+                          <span className="min-w-0 break-words">
+                            {pdvMethodLabel(m, r.methodLabels)}
+                          </span>
                         </span>
                       </th>
                       <td className="tnum px-2 py-3 text-right text-muted max-sm:order-3 max-sm:w-full max-sm:p-0 max-sm:text-left">

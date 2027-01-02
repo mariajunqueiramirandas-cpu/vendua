@@ -273,6 +273,16 @@ export function renderCaixaTicket(
 ): Uint8Array {
   const tz = store.timezone;
   const closed = !!c.closedAt && !!c.counted;
+  // the built-ins in their order, then any custom method key present in the caixa (0160)
+  const extra = [
+    ...new Set([
+      ...Object.keys(c.byMethod),
+      ...Object.keys(c.expected ?? {}),
+      ...Object.keys(c.counted ?? {}),
+    ]),
+  ].filter((m) => !PDV_ORDER.includes(m));
+  const order = [...PDV_ORDER, ...extra];
+  const name = (m: string) => c.methodLabels?.[m] ?? PDV_METHOD[m] ?? m;
   return copies({ ...o, copies: 1 }, (r) => {
     r.align('center').text(store.name);
     r.size(1, 2)
@@ -288,10 +298,10 @@ export function renderCaixaTicket(
     r.rule();
     r.pair('Troco inicial', brl(c.openingCents));
     r.pair('Vendas', String(c.salesCount));
-    for (const m of PDV_ORDER) {
-      const v = c.byMethod[m as keyof typeof c.byMethod];
-      if (!v || (v.count === 0 && !(c.counted?.[m as keyof typeof c.byMethod] ?? 0))) continue;
-      r.pair(`${PDV_METHOD[m]} (${v.count})`, v.cents == null ? '—' : brl(v.cents));
+    for (const m of order) {
+      const v = c.byMethod[m];
+      if (!v || (v.count === 0 && !(c.counted?.[m] ?? 0))) continue;
+      r.pair(`${name(m)} (${v.count})`, v.cents == null ? '—' : brl(v.cents));
     }
     if (c.changeCents > 0) r.pair('Troco dado', brl(c.changeCents));
     if (c.serviceCents > 0) r.pair('Serviço', brl(c.serviceCents));
@@ -308,17 +318,16 @@ export function renderCaixaTicket(
       r.bold(true)
         .text(closed ? 'CONFERÊNCIA' : 'ESPERADO')
         .bold(false);
-      for (const m of PDV_ORDER) {
-        const key = m as keyof typeof c.expected;
-        const exp = c.expected[key] ?? 0;
-        const got = c.counted?.[key];
+      for (const m of order) {
+        const exp = c.expected[m] ?? 0;
+        const got = c.counted?.[m];
         if (exp === 0 && !got) continue;
         if (!closed) {
-          r.pair(PDV_METHOD[m]!, brl(exp));
+          r.pair(name(m), brl(exp));
           continue;
         }
-        const diff = c.differences?.[key] ?? 0;
-        r.text(PDV_METHOD[m]!);
+        const diff = c.differences?.[m] ?? 0;
+        r.text(name(m));
         r.pair('  esperado', brl(exp));
         r.pair('  contado', brl(got ?? 0));
         if (diff !== 0)

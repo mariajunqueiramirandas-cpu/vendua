@@ -66,6 +66,7 @@ export default function ReceiveSheet({ order, onClose }: { order: Order; onClose
       onOpenChange={(o) => !o && close()}
       title={rest ? `Receber o restante do #${order.number}` : `Receber o pedido #${order.number}`}
       totalCents={rest ? sinal.balanceCents : order.totalCents}
+      customMethods={state.data?.customMethods}
       caixaOpen={!state.data || !!state.data.caixa}
       busy={receive.isPending}
       paused={receive.isPaused}

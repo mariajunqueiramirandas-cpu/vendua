@@ -15,10 +15,11 @@ import { streamStateTx } from '../src/modules/printing/agent-routes.ts';
 import {
   LATE_AFTER_MS,
   renderBillTicket,
+  renderCaixaTicket,
   renderOrderTicket,
 } from '../src/modules/printing/ticket.ts';
 import type { OrderView } from '../src/modules/orders.ts';
-import type { TabDetail } from '../src/modules/pdv/ledger.ts';
+import type { CaixaDetail, TabDetail } from '../src/modules/pdv/ledger.ts';
 
 const bytes = (s: string) => [...s].map((c) => c.charCodeAt(0));
 const has = (hay: Uint8Array | number[], needle: number[]) => {
@@ -268,6 +269,59 @@ describe('ESC/POS', () => {
     expect(normalizeUserCode('k7qd-4mxa')).toBe('K7QD4MXA');
     expect(normalizeUserCode('K7QD4MX')).toBeNull();
     expect(normalizeUserCode(12345678)).toBeNull();
+  });
+
+  test('the caixa ticket prints custom method labels, frozen or current', () => {
+    const CUSTOM = 'custom_abcdefghij';
+    const base: CaixaDetail = {
+      id: crypto.randomUUID(),
+      openedAt: '2026-10-02T15:00:00.000Z',
+      openedBy: 'Ana',
+      openingCents: 10000,
+      movements: [],
+      byMethod: {
+        cash: { count: 2, cents: 5000 },
+        pix: { count: 0, cents: 0 },
+        credit: { count: 0, cents: 0 },
+        debit: { count: 0, cents: 0 },
+        voucher: { count: 0, cents: 0 },
+        [CUSTOM]: { count: 1, cents: 3000 },
+      },
+      methodLabels: { [CUSTOM]: 'Mumbuca' },
+      salesCount: 3,
+      changeCents: 0,
+      serviceCents: 0,
+      expected: { cash: 15000, pix: 0, credit: 0, debit: 0, voucher: 0, [CUSTOM]: 3000 },
+    };
+    const now = new Date('2026-10-02T18:00:00Z');
+    const opts = { paper: 80, codepage: 'cp850', copies: 1, cut: false } as const;
+
+    // open caixa (partial): the custom method shows with its label
+    const partial = renderCaixaTicket(base, store, opts, now);
+    expect(has(partial, encodeText('Mumbuca (1)', 'cp850'))).toBe(true);
+    expect(has(partial, encodeText('R$ 30,00', 'cp850'))).toBe(true);
+    expect(has(partial, bytes('ESPERADO'))).toBe(true);
+
+    // closed caixa: the conference section shows the custom method with its frozen label
+    const closed = renderCaixaTicket(
+      {
+        ...base,
+        closedAt: '2026-10-02T18:00:00.000Z',
+        closedBy: 'Ana',
+        counted: { cash: 15000, pix: 0, credit: 0, debit: 0, voucher: 0, [CUSTOM]: 2900 },
+        differences: { cash: 0, pix: 0, credit: 0, debit: 0, voucher: 0, [CUSTOM]: -100 },
+      },
+      store,
+      opts,
+      now,
+    );
+    expect(has(closed, encodeText('Mumbuca', 'cp850'))).toBe(true);
+    expect(has(closed, bytes('FECHAMENTO DE CAIXA'))).toBe(true);
+    expect(has(closed, encodeText('diferença', 'cp850'))).toBe(true);
+
+    // a custom method with no label falls back to its id
+    const noLabel = renderCaixaTicket({ ...base, methodLabels: {} }, store, opts, now);
+    expect(has(noLabel, bytes(CUSTOM))).toBe(true);
   });
 });
 
