@@ -149,12 +149,25 @@ function VenduaWatermark() {
 
 function Layout({ type }: { type: NavigationType }) {
   const layout = useTemplate('layout');
+  const { pathname } = useLocation();
   if (!layout) return null;
+  // Cart and checkout end at their own bottom action bar — never a footer scrolling beneath it.
+  const funnel =
+    matchPath({ path: KERNEL_PATHS.cart, end: true }, pathname) !== null ||
+    matchPath({ path: KERNEL_PATHS.checkout, end: true }, pathname) !== null;
   return (
     <RealNavigationType type={type}>
       <PageContextProvider value={{ page: 'layout', params: {} }}>
-        <TemplateView template={layout} />
-        <VenduaWatermark />
+        <TemplateView
+          template={layout}
+          {...(funnel
+            ? {
+                only: (s) =>
+                  s.type !== 'sdk:footer' && !s.type.endsWith(':footer') && s.id !== 'footer',
+              }
+            : {})}
+        />
+        {funnel ? null : <VenduaWatermark />}
       </PageContextProvider>
     </RealNavigationType>
   );
