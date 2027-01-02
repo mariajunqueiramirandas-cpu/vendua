@@ -239,6 +239,7 @@ const PDV_ERRORS: Record<string, string> = {
   PAYMENT_MISMATCH: 'Os pagamentos não fecham com o total. Confira os valores.',
   INVALID_PAYMENT:
     'Confira o pagamento: valor maior que zero, e o recebido em dinheiro cobrindo o valor.',
+  INVALID_PAYMENT_METHOD: 'Essa forma de pagamento não existe mais. Atualize e escolha outra.',
   ALREADY_PAID: 'Esse pedido já está pago.',
   PAYMENT_ONLINE: 'Esse pedido é pago pelo Mercado Pago: não se recebe no caixa.',
   ORDER_ON_TAB: 'Esse pedido é de uma comanda: receba pela comanda.',

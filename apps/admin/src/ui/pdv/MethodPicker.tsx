@@ -1,45 +1,51 @@
 import { CashRegister, LockSimple } from '@phosphor-icons/react';
-import type { PdvMethod } from '../../lib/api.ts';
+import { isOwnMethod, type PdvMethod } from '../../lib/api.ts';
 import { haptic } from '../../lib/haptics.ts';
 import { cn } from '../cn.ts';
-import { PDV_METHOD_LABEL } from '../PaymentChip.tsx';
-import { PDV_METHOD_ICON, PDV_METHODS } from './methods.ts';
+import { pdvMethodLabel } from '../PaymentChip.tsx';
+import { pdvMethodIcon, pdvMethodOrder, type OwnMethod } from './methods.ts';
 
-/** The five counter methods as big buttons; the picked ones carry the primary fill. */
+/** The counter's methods as big buttons, the store's own last; the picked ones carry the primary fill. */
 export function MethodPicker({
   value,
   onPick,
+  custom,
   label = 'forma de pagamento',
   className,
 }: {
-  value: PdvMethod[];
+  value: readonly string[];
   onPick: (m: PdvMethod) => void;
+  custom?: readonly OwnMethod[] | undefined;
   label?: string;
   className?: string;
 }) {
   return (
     <div role="group" aria-label={label} className={cn('grid grid-cols-3 gap-2', className)}>
-      {PDV_METHODS.map((m) => {
-        const Icon = PDV_METHOD_ICON[m];
+      {pdvMethodOrder([], custom).map((m) => {
+        const Icon = pdvMethodIcon(m);
+        const name = pdvMethodLabel(m, custom);
         const on = value.includes(m);
         return (
           <button
             key={m}
             type="button"
             aria-pressed={on}
+            title={isOwnMethod(m) ? name : undefined}
             onClick={() => {
               haptic.tick();
               onPick(m);
             }}
             className={cn(
-              'press t-label flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-md px-1 text-center ring-1',
+              'press t-label flex min-h-[72px] min-w-0 flex-col items-center justify-center gap-1 rounded-md px-1.5 py-2 text-center ring-1',
               on
                 ? 'bg-primary text-on-primary ring-primary depth-1'
                 : 'bg-surface text-ink ring-line-strong hover:bg-hover',
             )}
           >
-            <Icon weight={on ? 'fill' : 'duotone'} className="size-7" aria-hidden />
-            <span className="leading-tight">{PDV_METHOD_LABEL[m]}</span>
+            <Icon weight={on ? 'fill' : 'duotone'} className="size-7 shrink-0" aria-hidden />
+            <span className="line-clamp-2 w-full text-balance break-words leading-tight">
+              {name}
+            </span>
           </button>
         );
       })}

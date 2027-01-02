@@ -41,13 +41,19 @@ export function OwnMethodSheet({
   const name = oneLine(label);
   const said = oneLine(line);
   const unchanged = !!method && name === method.label && said === (method.instructions ?? '');
+  // the store's lists and the PDV name these methods too
+  const spread = (d: PaymentsData) => {
+    qc.setQueryData(qk.payments, d);
+    void qc.invalidateQueries({ queryKey: qk.store });
+    void qc.invalidateQueries({ queryKey: ['pdv'] });
+  };
   const save = useMutation({
     mutationFn: () =>
       method
         ? api.updateOwnMethod(method.id, { label: name, instructions: said || null })
         : api.addOwnMethod({ label: name, instructions: said || null }),
     onSuccess: (d) => {
-      qc.setQueryData(qk.payments, d);
+      spread(d);
       onOpenChange(false);
       toast(method ? `${name} salvo` : `${name} já aparece na loja`);
     },
@@ -56,7 +62,7 @@ export function OwnMethodSheet({
   const remove = useMutation({
     mutationFn: () => api.deleteOwnMethod(method!.id),
     onSuccess: (d) => {
-      qc.setQueryData(qk.payments, d);
+      spread(d);
       onOpenChange(false);
       toast(`${method!.label} saiu das formas de pagamento`);
     },

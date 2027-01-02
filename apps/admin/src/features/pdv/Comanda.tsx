@@ -33,8 +33,8 @@ import { HoldButton } from '../../ui/HoldButton.tsx';
 import { Notice } from '../../ui/Notice.tsx';
 import { tableName } from '../../ui/orderMode.ts';
 import { ActionBar } from '../../ui/Page.tsx';
-import { PDV_METHOD_LABEL } from '../../ui/PaymentChip.tsx';
-import { PDV_METHOD_ICON } from '../../ui/pdv/methods.ts';
+import { pdvMethodLabel } from '../../ui/PaymentChip.tsx';
+import { pdvMethodIcon, type OwnMethod } from '../../ui/pdv/methods.ts';
 import { openFor } from '../../ui/pdv/TableTile.tsx';
 import { LockedPage, PlanLocked, reasonOf } from '../../ui/PlanLocked.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
@@ -81,6 +81,7 @@ function TabScreen() {
   const manager = useCan('manager');
   const state = usePdvState();
   const caixaOpen = !state.data || !!state.data.caixa;
+  const custom = state.data?.customMethods;
   const qc = useQueryClient();
   const [sheet, setSheet] = useState<SheetId>(null);
   const [payAmount, setPayAmount] = useState<number | null>(null);
@@ -250,7 +251,12 @@ function TabScreen() {
               onAdd={isOpen ? () => setSheet('round') : undefined}
             />
             {tab.payments.length ? (
-              <Payments payments={tab.payments} canVoid={manager && isOpen} onVoid={setVoiding} />
+              <Payments
+                custom={custom}
+                payments={tab.payments}
+                canVoid={manager && isOpen}
+                onVoid={setVoiding}
+              />
             ) : null}
             {isOpen && manager && !activePays.length ? (
               <Button
@@ -476,6 +482,7 @@ function TabScreen() {
           initialCents: payAmount ?? Math.max(0, tab.remainingCents),
           shares: tab.split?.sharesCents,
         }}
+        customMethods={custom}
         caixaOpen={caixaOpen}
         busy={pay.isPending}
         paused={pay.isPaused}
@@ -504,7 +511,7 @@ function TabScreen() {
         onOpenChange={(o) => setSheet(o ? 'cancel' : null)}
       />
       <CancelRoundSheet round={cancelRound} tabId={tab.id} onClose={() => setCancelRound(null)} />
-      <VoidSheet payment={voiding} onClose={() => setVoiding(null)} />
+      <VoidSheet custom={custom} payment={voiding} onClose={() => setVoiding(null)} />
       {printing.sheet}
     </Body>
   );
@@ -751,10 +758,12 @@ function Rounds({
 
 function Payments({
   payments,
+  custom,
   canVoid,
   onVoid,
 }: {
   payments: PdvPayment[];
+  custom: readonly OwnMethod[] | undefined;
   canVoid: boolean;
   onVoid: (p: PdvPayment) => void;
 }) {
@@ -765,13 +774,13 @@ function Payments({
       </h3>
       <Card className="divide-y divide-line">
         {payments.map((p) => {
-          const Icon = PDV_METHOD_ICON[p.method];
+          const Icon = pdvMethodIcon(p.method);
           return (
             <div key={p.id} className={cn('flex items-center gap-3 p-4', p.voided && 'opacity-60')}>
               <Icon weight="duotone" className="size-6 shrink-0" aria-hidden />
               <div className="min-w-0 flex-1">
-                <p className="font-semibold">
-                  {PDV_METHOD_LABEL[p.method]}
+                <p className="break-words font-semibold">
+                  {pdvMethodLabel(p.method, custom, p.label)}
                   {p.voided ? (
                     <span className="ml-2 font-medium text-danger">estornado</span>
                   ) : null}
@@ -1061,7 +1070,15 @@ function CancelRoundSheet({
   );
 }
 
-function VoidSheet({ payment, onClose }: { payment: PdvPayment | null; onClose: () => void }) {
+function VoidSheet({
+  payment,
+  custom,
+  onClose,
+}: {
+  payment: PdvPayment | null;
+  custom: readonly OwnMethod[] | undefined;
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
   const [reason, setReason] = useState('');
   useEffect(() => {
@@ -1085,7 +1102,7 @@ function VoidSheet({ payment, onClose }: { payment: PdvPayment | null; onClose: 
       title="Estornar pagamento"
       description={
         payment
-          ? `${PDV_METHOD_LABEL[payment.method]} de ${money(payment.amountCents)}. O valor sai do caixa e volta a faltar na comanda.`
+          ? `${pdvMethodLabel(payment.method, custom, payment.label)} de ${money(payment.amountCents)}. O valor sai do caixa e volta a faltar na comanda.`
           : undefined
       }
       footer={

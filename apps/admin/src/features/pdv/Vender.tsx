@@ -29,8 +29,8 @@ import { cn } from '../../ui/cn.ts';
 import { EmptyState } from '../../ui/feedback.tsx';
 import { Chips, Field, PhoneInput, Segmented, TextArea, TextInput } from '../../ui/fields.tsx';
 import { ArtTicket } from '../../ui/illustrations.tsx';
-import { PDV_METHOD_LABEL } from '../../ui/PaymentChip.tsx';
-import { PDV_METHOD_ICON } from '../../ui/pdv/methods.ts';
+import { pdvMethodLabel } from '../../ui/PaymentChip.tsx';
+import { pdvMethodIcon, type OwnMethod } from '../../ui/pdv/methods.ts';
 import { LockedPage, PlanLocked, reasonOf } from '../../ui/PlanLocked.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
 import { toast } from '../../ui/Toast.tsx';
@@ -408,6 +408,7 @@ function Counter() {
         title={scheduledFor ? 'Agendar pedido' : 'Cobrar'}
         submitLabel={scheduledFor ? 'agendar e cobrar' : 'confirmar'}
         totalCents={quote.quote?.totalCents ?? 0}
+        customMethods={state.data?.customMethods}
         caixaOpen={caixaOpen}
         busy={sale.isPending}
         paused={sale.isPaused}
@@ -501,7 +502,12 @@ function Counter() {
         }}
       />
 
-      <DoneSheet done={done} today={today} onClose={() => setDone(null)} />
+      <DoneSheet
+        done={done}
+        today={today}
+        custom={state.data?.customMethods}
+        onClose={() => setDone(null)}
+      />
     </div>
   );
 }
@@ -827,10 +833,12 @@ function CustomerSheet({
 function DoneSheet({
   done,
   today,
+  custom,
   onClose,
 }: {
   done: Done | null;
   today: string;
+  custom: readonly OwnMethod[] | undefined;
   onClose: () => void;
 }) {
   const [shown, setShown] = useState(done);
@@ -900,7 +908,7 @@ function DoneSheet({
               <div className="min-w-0">
                 <p className="font-semibold">
                   Não pago: cobrar na {isDelivery ? 'entrega' : 'retirada'}, em{' '}
-                  {PDV_METHOD_LABEL[d.later.method]}
+                  {pdvMethodLabel(d.later.method, custom)}
                 </p>
                 <p className="t-caption text-ink">
                   {d.later.changeForCents
@@ -929,12 +937,12 @@ function DoneSheet({
               ) : null}
               <ul className="divide-y divide-line rounded-md bg-sunken px-4">
                 {s.payments.map((p) => {
-                  const Icon = PDV_METHOD_ICON[p.method];
+                  const Icon = pdvMethodIcon(p.method);
                   return (
                     <li key={p.id} className="flex items-center gap-3 py-3">
                       <Icon weight="duotone" className="size-6 shrink-0" aria-hidden />
-                      <span className="min-w-0 flex-1 font-semibold">
-                        {PDV_METHOD_LABEL[p.method]}
+                      <span className="min-w-0 flex-1 break-words font-semibold">
+                        {pdvMethodLabel(p.method, custom, p.label)}
                         {p.tenderedCents ? (
                           <span className="t-caption block font-medium text-muted">
                             recebido {money(p.tenderedCents)}

@@ -185,17 +185,23 @@ export async function insertPdvOrderTx(
   return { id, number };
 }
 
-/** One method, or 'mixed' with the breakdown in `pdv`. */
+/** One method, or 'mixed' with the breakdown in `pdv`. A single custom method keeps its frozen
+ *  label at the top level too; a split or a built-in method carries labels only per entry. */
 export function paidPayment(
-  payments: { method: PdvMethod; amountCents: number }[],
+  payments: { method: PdvMethod; amountCents: number; label?: string | null }[],
   by: string,
   now = new Date(),
 ) {
   const methods = [...new Set(payments.map((p) => p.method))];
-  const sums = methods.map((method) => ({
-    method,
-    cents: payments.filter((p) => p.method === method).reduce((n, p) => n + p.amountCents, 0),
-  }));
+  const sums = methods.map((method) => {
+    const label = payments.find((p) => p.method === method && p.label)?.label;
+    return {
+      method,
+      cents: payments.filter((p) => p.method === method).reduce((n, p) => n + p.amountCents, 0),
+      ...(label ? { label } : {}),
+    };
+  });
+  const single = methods.length === 1 ? sums[0] : undefined;
   return {
     provider: 'pdv',
     // nothing taken (a R$ 0 cortesia) reads as the counter's plain cash, not a "misto" with no parts
@@ -204,6 +210,7 @@ export function paidPayment(
     online: false,
     paidAt: now.toISOString(),
     confirmedBy: by,
+    ...(single?.label ? { label: single.label } : {}),
     pdv: sums,
   };
 }

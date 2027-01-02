@@ -360,7 +360,7 @@ export function mountReports(d: AdminDeps) {
             and (coalesce(sale_at, placed_at) at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
         ),
         tab_pay as (
-          select tab_id, method, sum(amount_cents)::bigint as paid,
+          select tab_id, method, max(label) as label, sum(amount_cents)::bigint as paid,
                  (sum(sum(amount_cents)) over (partition by tab_id))::bigint as tab_paid
           from pdv_payments
           where tenant_id = ${t.id} and voided_at is null
@@ -370,20 +370,20 @@ export function mountReports(d: AdminDeps) {
           group by 1, 2
         ),
         tab_parts as (
-          select o.id, tp.method, o.cents, tp.paid, o.cents * tp.paid / tp.tab_paid as base
+          select o.id, tp.method, tp.label, o.cents, tp.paid, o.cents * tp.paid / tp.tab_paid as base
           from o join tab_pay tp on tp.tab_id = o.tab_id
           where o.payment ->> 'method' = 'tab'
         ),
         parts as (
-          select o.id, x.method, x.cents::bigint as cents, null::text as label
+          select o.id, x.method, x.cents::bigint as cents, x.label
           from o cross join jsonb_to_recordset(
             case jsonb_typeof(o.payment -> 'pdv') when 'array' then o.payment -> 'pdv' else '[]' end
-          ) as x(method text, cents int)
+          ) as x(method text, cents int, label text)
           where o.payment ->> 'method' = 'mixed' and (o.payment -> 'pdv' -> 0) is not null
           union all
           select id, method, base + case when row_number() over (partition by id order by paid desc, method) = 1
                                          then cents - sum(base) over (partition by id) else 0 end,
-                 null::text
+                 label
           from tab_parts
           union all
           select o.id, o.payment ->> 'method', o.cents, o.payment ->> 'label' from o

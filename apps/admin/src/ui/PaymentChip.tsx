@@ -12,10 +12,10 @@ import {
 } from '@phosphor-icons/react';
 import {
   ApiError,
+  type BuiltInPdvMethod,
   type OrderPayMethod,
   type PaymentReview,
   type PayMethod,
-  type PdvMethod,
 } from '../lib/api.ts';
 import { cn } from './cn.ts';
 import { messageOf } from './feedback.tsx';
@@ -39,7 +39,7 @@ export const METHOD_LABEL: Record<PayMethod, string> = {
 };
 
 /** the counter's five (ADR 0035) */
-export const PDV_METHOD_LABEL: Record<PdvMethod, string> = {
+export const PDV_METHOD_LABEL: Record<BuiltInPdvMethod, string> = {
   cash: 'Dinheiro',
   pix: 'Pix',
   credit: 'Crédito',
@@ -66,6 +66,27 @@ export function methodName(
   own: readonly { id: string; label: string }[] | undefined,
 ): string {
   return own?.find((o) => o.id === m)?.label ?? PAY_LABEL[m as OrderPayMethod] ?? m;
+}
+
+/**
+ * A counter method in words: the name the payment kept, a built-in's, or the store's own by
+ * `labels` (its list of methods, or a caixa's names by id).
+ */
+export function pdvMethodLabel(
+  method: string,
+  labels?: Record<string, string> | readonly { id: string; label: string }[] | null,
+  frozen?: string | null,
+): string {
+  const own = Array.isArray(labels)
+    ? (labels as readonly { id: string; label: string }[]).find((o) => o.id === method)?.label
+    : (labels as Record<string, string> | null | undefined)?.[method];
+  return (
+    frozen ||
+    PDV_METHOD_LABEL[method as BuiltInPdvMethod] ||
+    own ||
+    PAY_LABEL[method as OrderPayMethod] ||
+    method
+  );
 }
 
 type Pay = {
