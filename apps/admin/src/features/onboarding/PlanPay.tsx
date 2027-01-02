@@ -11,6 +11,7 @@ import { PixCode, useIssuePix } from '../../ui/PixCode.tsx';
 import { DocumentGate, needsDocument } from '../account/DocumentGate.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
 import { toast } from '../../ui/Toast.tsx';
+import { THUMB } from './kit.tsx';
 
 // A store born in signup waits behind billing_hold for its first plan payment. The onboarding
 // keeps that in view (the merchant may have chosen "montar a loja enquanto isso"), lets the
@@ -108,7 +109,7 @@ export function PlanPix({ a, invoiceId }: { a: Account; invoiceId: string | null
     return (
       <div role="alert" className="space-y-3">
         <p className="t-body text-danger">{messageOf(issue.error)}</p>
-        <Button size="sm" loading={issue.isPending} onClick={() => issue.mutate(inv.id)}>
+        <Button loading={issue.isPending} onClick={() => issue.mutate(inv.id)}>
           tentar de novo
         </Button>
       </div>
@@ -129,12 +130,20 @@ export function PlanPix({ a, invoiceId }: { a: Account; invoiceId: string | null
 }
 
 /** A slim line under the header while the store waits for its plan: what's missing, one tap to pay. */
-export function PlanBanner({ owner, hold }: { owner: boolean; hold: boolean }) {
-  const account = usePlan(owner, hold);
+export function PlanBanner({
+  owner,
+  hold,
+  account,
+}: {
+  owner: boolean;
+  hold: boolean;
+  /** the owner's, from the screen's one `usePlan`: a second would announce the payment twice */
+  account: Account | undefined;
+}) {
   const [open, setOpen] = useState(false);
   if (!hold) return null;
-  const st = owner ? planState(account.data) : { kind: 'team' as const };
-  if (owner && (!account.data || st.kind === 'none')) return null;
+  const st = owner ? planState(account) : { kind: 'team' as const };
+  if (owner && (!account || st.kind === 'none')) return null;
   const text =
     !owner || st.kind === 'team'
       ? 'A loja abre para pedidos quando o pagamento do plano for confirmado.'
@@ -143,16 +152,17 @@ export function PlanBanner({ owner, hold }: { owner: boolean; hold: boolean }) {
         : 'A loja abre quando o Pix do plano cair.';
   return (
     <div className="border-b border-line bg-warning-soft">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 md:px-8">
+      <div className="mx-auto flex max-w-[84rem] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 md:px-8">
         <Clock weight="bold" className="size-5 shrink-0 text-warning" aria-hidden />
         <p className="t-body min-w-0 flex-1 text-ink">{text}</p>
         {platform.canPay && st.kind === 'pix' ? (
-          <Button size="sm" icon={<PixLogo />} onClick={() => setOpen(true)}>
+          <Button size="sm" className={THUMB} icon={<PixLogo />} onClick={() => setOpen(true)}>
             pagar agora
           </Button>
         ) : platform.canPay && st.kind === 'card' && st.url ? (
           <Button
             size="sm"
+            className={THUMB}
             icon={<ArrowSquareOut />}
             onClick={() => platform.openExternal(st.url!)}
           >
@@ -160,14 +170,14 @@ export function PlanBanner({ owner, hold }: { owner: boolean; hold: boolean }) {
           </Button>
         ) : null}
       </div>
-      {platform.canPay && st.kind === 'pix' && account.data ? (
+      {platform.canPay && st.kind === 'pix' && account ? (
         <Sheet
           open={open}
           onOpenChange={setOpen}
           title="O primeiro mês do plano"
           description="Pague com o app do banco. A loja abre assim que cair."
         >
-          {open ? <PlanPix a={account.data} invoiceId={st.invoiceId} /> : null}
+          {open ? <PlanPix a={account} invoiceId={st.invoiceId} /> : null}
         </Sheet>
       ) : null}
     </div>

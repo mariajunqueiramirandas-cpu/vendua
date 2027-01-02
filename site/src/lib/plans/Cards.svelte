@@ -86,7 +86,7 @@
   );
 </script>
 
-{#snippet take(p: typeof bandeira, main = false)}
+{#snippet take(p: LivePlan, main = false)}
   {@const href = signupFor(p)}
   {#if href}
     <a class="take" class:main {href}
@@ -95,6 +95,10 @@
   {:else}
     <p class="closed">Ainda não está aberto para assinatura.</p>
   {/if}
+{/snippet}
+
+{#snippet trial(p: LivePlan)}
+  {#if p.trial}<p class="trial">começa com {p.trial}, sem cartão</p>{/if}
 {/snippet}
 
 {#snippet list(items: Perk[])}
@@ -110,41 +114,47 @@
   </ul>
 {/snippet}
 
-<!-- Mirim plain on the sky, Bandeira raised in the middle with Duá's flag, Pangolim on the night sky -->
+<!-- Three materials for three weights: Mirim on plain paper, Bandeira under its lime flag in the
+     middle and taller than both, Pangolim on the night sky. Price, trial and the button come before
+     the list in every card, so the decision sits in the same place. -->
 <ul class="plans" role="list">
   <li class="plan mirim">
-    <div class="row">
-      <h3 class="name">{mirim.name}</h3>
-      <p class="cost tnum">{mirim.price}<small>/mês</small></p>
-    </div>
-    {#if mirim.trial}<p class="trial">começa com {mirim.trial}, sem cartão</p>{/if}
+    <h3 class="name">{mirim.name}</h3>
+    <p class="cost tnum">{mirim.price}<small>/mês</small></p>
+    {@render trial(mirim)}
+    {@render take(mirim)}
     <p class="addr"><span class="lock" aria-hidden="true"></span>seunome.vendua.com.br</p>
     {@render list(view.mirim)}
     {#if lacks.length}<p class="lacks">Sem {listE(lacks)}.</p>{/if}
-    {@render take(mirim)}
   </li>
 
   <li class="plan bandeira">
-    <Dua pose="publicar" size={128} class="flag" />
-    <p class="rec">Recomendado</p>
-    <h3 class="name">{bandeira.name}</h3>
-    {#if bandeira.features.vendedor && bandeira.features.kds}
-      <p class="promise">Do WhatsApp à cozinha, num plano só.</p>
-    {/if}
-    <p class="cost tnum">
-      <strong>{bandeira.price}<small>/mês</small></strong>
-      {#if bandeira.trial}<span class="trial">começa com {bandeira.trial}, sem cartão</span>{/if}
-    </p>
-    <p class="more">{view.bandeira.more}</p>
-    {@render list(view.bandeira.perks)}
-    {@render take(bandeira, true)}
+    <div class="banner">
+      <div class="top">
+        <Dua pose="publicar" size={168} class="flag" />
+        <p class="rec">Recomendado</p>
+        <h3 class="name">{bandeira.name}</h3>
+        {#if bandeira.features.vendedor && bandeira.features.kds}
+          <p class="promise">Do WhatsApp à cozinha, num plano só.</p>
+        {/if}
+      </div>
+      <p class="cost tnum" style="--chars: {bandeira.price.length}">
+        {bandeira.price}<small>/mês</small>
+      </p>
+      {@render trial(bandeira)}
+      {@render take(bandeira, true)}
+    </div>
+    <div class="inside">
+      <p class="more">{view.bandeira.more}</p>
+      {@render list(view.bandeira.perks)}
+    </div>
   </li>
 
   <li class="plan pangolim">
-    <div class="row">
-      <h3 class="name">{pangolim.name}</h3>
-      <p class="cost tnum">{pangolim.price}<small>/mês</small></p>
-    </div>
+    <h3 class="name">{pangolim.name}</h3>
+    <p class="cost tnum">{pangolim.price}<small>/mês</small></p>
+    {@render trial(pangolim)}
+    {@render take(pangolim)}
     <p class="addr">
       <span class="lock" aria-hidden="true"></span>{pangolim.features.customDomain
         ? 'bolosdanena.com.br'
@@ -152,73 +162,60 @@
     </p>
     <p class="more">{view.pangolim.more}</p>
     {@render list(view.pangolim.perks)}
-    {@render take(pangolim)}
   </li>
 </ul>
 
 <style>
+  p,
+  h3 {
+    margin: 0;
+  }
   .plans {
     list-style: none;
     display: grid;
-    gap: 16px;
-    width: min(100%, 520px);
-    justify-self: center;
-    margin: 0;
+    gap: 18px;
+    width: min(100%, 560px);
+    margin: 0 auto;
     padding: 0;
   }
-  @media (min-width: 1024px) {
-    .plans {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
-      align-items: start;
-      gap: 0;
-      width: 100%;
-    }
-  }
   .plan {
-    position: relative;
     display: grid;
-    justify-items: start;
     align-content: start;
-    gap: 8px;
+    justify-items: start;
+    gap: 10px;
     min-width: 0;
-    padding: 22px 20px;
-  }
-  /* Mirim and Pangolim: name and price on one line, so Bandeira's price is the one that stands out */
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 2px 12px;
-    width: 100%;
+    padding: 24px 22px 26px;
+    border-radius: var(--radius-lg);
   }
   .name {
-    margin: 0;
-    font: 600 1.0625rem/1.3 var(--font-display);
-    letter-spacing: -0.01em;
+    font: 600 1.1875rem/1.3 var(--font-display);
+    letter-spacing: -0.015em;
   }
   .cost {
-    font: 700 1.625rem/1.1 var(--font-display);
-    letter-spacing: -0.02em;
+    font: 700 2.125rem/1.05 var(--font-display);
+    letter-spacing: -0.04em;
   }
   .cost small {
-    font-size: 0.875rem;
+    margin-left: 1px;
+    font-size: 1rem;
     font-weight: 600;
     letter-spacing: 0;
   }
-  .lacks,
+  .trial {
+    font: 600 0.9375rem/1.35 var(--font-sans);
+    color: var(--success);
+  }
   .more {
-    max-width: 38ch;
-    font-size: 0.9375rem;
+    margin-top: 4px;
+    font-weight: 650;
     line-height: 1.45;
   }
   .lacks {
-    color: var(--ink-muted);
-    font-size: 0.875rem;
-  }
-  .more {
-    margin-top: 2px;
-    font-weight: 600;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    color: color-mix(in srgb, var(--ink) 50%, var(--ink-muted));
   }
 
   /* the address: Mirim's on vendua.com.br, Pangolim's on its own domain */
@@ -227,8 +224,8 @@
     align-items: center;
     gap: 8px;
     max-width: 100%;
-    margin: 2px 0;
-    padding: 6px 12px 6px 11px;
+    margin-block: 6px 2px;
+    padding: 7px 12px;
     border-radius: 999px;
     background: var(--spark-soft);
     color: var(--ink);
@@ -254,17 +251,16 @@
     border: 1.8px solid currentColor;
     border-bottom: 0;
     border-radius: 4px 4px 0 0;
-    box-sizing: border-box;
   }
 
   .perks {
     list-style: none;
     display: grid;
-    gap: 6px;
+    gap: 8px;
     margin: 0;
     padding: 0;
     font-size: 0.9375rem;
-    line-height: 1.45;
+    line-height: 1.5;
   }
   .perks li {
     position: relative;
@@ -307,8 +303,6 @@
     inset: -12px -4px;
   }
   .see i {
-    width: 0;
-    height: 0;
     border-block: 4px solid transparent;
     border-left: 6px solid currentColor;
   }
@@ -319,11 +313,13 @@
   }
 
   .take {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    justify-content: center;
     gap: 10px;
-    min-height: 44px;
-    margin-top: 8px;
+    width: 100%;
+    min-height: 48px;
+    margin-top: 4px;
     padding: 0 16px;
     border-radius: var(--radius-md);
     box-shadow: inset 0 0 0 1.5px currentColor;
@@ -359,185 +355,160 @@
   .take:hover .go {
     translate: 3px 0;
   }
+  /* closed (the catalog's `available`): a plain line where the button would be, nothing to press */
+  .closed {
+    display: grid;
+    align-items: center;
+    width: 100%;
+    min-height: 48px;
+    margin-top: 4px;
+    border-block: 1px solid var(--line-strong);
+    font: 500 0.9375rem/1.4 var(--font-sans);
+  }
 
-  /* Mirim: no card, just the facts on the sky */
   .mirim {
-    padding-inline: 0;
-    border-top: 2px dashed var(--line-strong);
-  }
-  .mirim .trial {
-    max-width: none;
-  }
-  .mirim .perks li::before {
-    border-color: var(--ink-faint);
-  }
-  @media (min-width: 1024px) {
-    .mirim {
-      margin-top: 44px;
-      padding: 24px 32px 8px 0;
-    }
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
   }
 
-  /* Bandeira: the one to pick, with Duá raising the flag over its edge */
+  /* Bandeira: its flag is the top of the card, in the brand's lime in both themes, and Duá (forest
+     green) stands on it */
   .bandeira {
-    gap: 10px;
-    padding: 30px 22px 24px;
+    gap: 0;
+    align-content: stretch;
+    grid-template-rows: auto 1fr;
+    padding: 0;
     border-radius: var(--radius-xl);
     background: var(--surface-raised);
-    box-shadow:
-      0 0 0 2px var(--primary),
-      var(--shadow-e3);
-    z-index: 1;
+    box-shadow: var(--shadow-e3);
+    overflow: clip;
   }
-  @media (min-width: 1024px) {
-    .bandeira {
-      padding: 38px 32px 30px;
-    }
+  .banner {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: 10px;
+    width: 100%;
+    padding: 24px 22px;
+    background: var(--spark);
+    color: #123c32;
   }
-  .bandeira :global(.flag) {
-    position: absolute;
-    top: -62px;
-    right: 6px;
-    width: 104px;
+  /* Duá floats, so the words run beside and under it, and the price always starts below it. The
+     negative margins let it lean out over the banner's padding */
+  .top {
+    display: flow-root;
+    width: 100%;
+  }
+  .banner :global(.flag) {
+    float: right;
+    width: clamp(112px, calc(34% + 20px), 168px);
+    margin: -12px -14px 0 12px;
     pointer-events: none;
-    filter: drop-shadow(0 8px 10px rgb(18 60 50 / 0.16));
-  }
-  @media (min-width: 1024px) {
-    .bandeira :global(.flag) {
-      top: -84px;
-      right: 14px;
-      width: 128px;
-    }
   }
   .rec {
-    position: absolute;
-    top: -14px;
-    left: 20px;
-    padding: 6px 12px;
+    width: fit-content;
+    padding: 7px 12px;
     border-radius: 999px;
-    background: var(--spark);
-    color: var(--on-spark);
-    font: 700 0.875rem/1 var(--font-display);
-    rotate: -2deg;
-    box-shadow: var(--shadow-e1);
+    background: #123c32;
+    color: #fffdf8;
+    font: 600 0.875rem/1 var(--font-display);
   }
-  .bandeira .name {
-    font-size: 1.25rem;
-    padding-right: 72px;
+  .banner .name {
+    margin-top: 16px;
+    font-size: 1.5rem;
+    line-height: 1.15;
   }
   .promise {
-    max-width: 32ch;
-    margin-top: -4px;
-    font: 500 clamp(1rem, 0.9rem + 0.4vw, 1.0625rem) / 1.35 var(--font-display);
-    letter-spacing: -0.01em;
-    color: color-mix(in srgb, var(--ink) 60%, var(--ink-muted));
+    margin-top: 10px;
+    max-width: 19ch;
+    line-height: 1.4;
   }
-  .bandeira .cost {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
-    margin-block: 4px 2px;
+  /* a longer price from the CRM shrinks to the banner: 3rem is "/mês", 0.53em a character */
+  .banner .cost {
+    margin-top: 6px;
+    font-size: min(
+      clamp(3rem, 2.3rem + 3vw, 4.25rem),
+      calc((100cqi - 3rem) / (var(--chars) * 0.53))
+    );
+    line-height: 0.95;
+    white-space: nowrap;
   }
-  .bandeira .cost strong {
-    display: inline-block;
-    padding: 6px 12px 7px;
-    border-radius: 10px;
-    background: var(--spark);
-    color: var(--on-spark);
-    font-size: clamp(2.25rem, 6vw, 2.75rem);
+  .banner .cost small {
+    font-size: 1.25rem;
   }
-  .bandeira .cost small {
-    font-size: 1rem;
+  .banner .trial {
+    font-size: 1.0625rem;
+    color: inherit;
   }
-  .trial {
-    flex: 1 1 0;
-    min-width: 11ch;
-    max-width: 16ch;
-    font: 600 0.875rem/1.3 var(--font-display);
-    letter-spacing: 0;
-    color: var(--success);
-  }
+  /* forest on lime in both themes: --primary is lime in Noite and would vanish here */
   .take.main {
-    justify-content: center;
-    width: 100%;
-    min-height: 52px;
-    margin-top: 12px;
-    background: var(--primary);
-    color: var(--on-primary);
-    box-shadow: var(--shadow-e1);
-    font-size: 1rem;
+    min-height: 54px;
+    margin-top: 8px;
+    background: #123c32;
+    color: #fffdf8;
+    box-shadow: none;
+    font-size: 1.0625rem;
   }
   .take.main:hover {
-    background: var(--primary-hover);
+    background: #0d2f27;
+  }
+  .take.main:focus-visible {
+    outline-color: #123c32;
+    box-shadow: 0 0 0 6px #fffdf8;
+  }
+  .inside {
+    display: grid;
+    align-content: start;
+    gap: 12px;
+    padding: 20px 22px 26px;
+  }
+  .inside .perks {
+    font-size: 1rem;
   }
 
   /* Pangolim: the top of the line, under the night sky in both themes */
   .pangolim {
     --tick: var(--spark);
-    border-radius: var(--radius-lg);
-    background: var(--sky-5);
+    --line-strong: var(--after-line);
+    background: linear-gradient(180deg, var(--sky-5), var(--sky-6));
     color: var(--after-ink);
-    box-shadow: 0 0 0 1px var(--after-line);
+    box-shadow: inset 0 0 0 1px var(--after-line);
+  }
+  .pangolim .trial {
+    color: var(--spark);
   }
   .pangolim .addr {
-    background: var(--spark);
-    color: var(--on-spark);
-  }
-  .pangolim .see {
     background: var(--after-card);
-    box-shadow: inset 0 0 0 1px var(--after-line);
+    color: var(--after-ink);
+  }
+  .pangolim :is(.see, .take:hover) {
+    background: var(--after-card);
   }
   .pangolim .see:hover {
     background: var(--spark);
-    color: var(--on-spark);
-  }
-  .pangolim .take:hover {
-    background: var(--after-card);
-  }
-  /* closed (the catalog's `available`): a plain line where the button would be, nothing to press */
-  .closed {
-    width: 100%;
-    margin-top: 8px;
-    padding-top: 12px;
-    border-top: 1px solid var(--line);
-    color: var(--ink-muted);
-    font: 500 0.9375rem/1.4 var(--font-sans);
-  }
-  .pangolim .closed {
-    border-top-color: var(--after-line);
-    color: var(--after-muted);
-  }
-  @media (min-width: 1024px) {
-    .pangolim {
-      margin: 44px 0 0 20px;
-      padding: 26px 24px;
-    }
+    color: #123c32;
   }
 
-  @media (prefers-color-scheme: dark) {
-    .bandeira :global(.flag) {
-      filter: drop-shadow(0 0 18px color-mix(in srgb, var(--spark) 18%, transparent))
-        drop-shadow(0 8px 12px rgb(0 0 0 / 0.4));
+  @media (min-width: 1024px) {
+    .plans {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.34fr) minmax(0, 1fr);
+      gap: 20px;
+      width: 100%;
     }
-  }
-  @media (max-width: 559px) {
-    .plan {
-      gap: 6px;
-      padding: 18px 18px 20px;
+    .mirim,
+    .pangolim {
+      margin-block: 32px;
+      padding: 28px 26px 30px;
     }
-    .mirim {
-      padding-inline: 0;
+    .banner {
+      padding: 34px 34px 30px;
     }
-    .bandeira {
-      gap: 8px;
-      padding: 28px 20px 20px;
+    .banner :global(.flag) {
+      margin: -16px -18px 0 12px;
     }
-    .perks {
-      gap: 4px;
-    }
-    .take.main {
-      margin-top: 8px;
+    .inside {
+      padding: 26px 34px 34px;
     }
   }
 </style>

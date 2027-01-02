@@ -117,9 +117,9 @@
 
         <h2 id="como-esta">Em que pé está</h2>
         <p>
-          A Venduá está aberta: qualquer pessoa cria a sua loja pelo celular, respondendo 8
-          perguntas ao Duá, e em cerca de uma hora ela está no ar. Os planos, com o que cada um
-          traz, estão lado a lado <a href="/#preco">na página inicial</a>.
+          A Venduá está aberta: qualquer pessoa cria a sua loja pelo celular, com o Duá já deixando
+          as 4 partes encaminhadas para conferir e colocar no ar. Os planos, com o que cada um traz,
+          estão lado a lado <a href="/#preco">na página inicial</a>.
         </p>
         <p>
           Novidades saem no Instagram,

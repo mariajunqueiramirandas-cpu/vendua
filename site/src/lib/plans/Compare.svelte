@@ -76,8 +76,13 @@
 </script>
 
 <details class="compare">
-  <summary><span>Comparar os planos</span><i class="chev" aria-hidden="true"></i></summary>
-  <div class="scroll">
+  <summary
+    ><span>Comparar os planos, linha por linha</span><i class="chev" aria-hidden="true"
+    ></i></summary
+  >
+  <!-- phones scroll the table sideways, so it takes focus for the arrow keys -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div class="scroll" tabindex="0" role="region" aria-label="Comparação dos planos">
     <table>
       <caption class="sr-only">O que vem em cada plano da Venduá</caption>
       <colgroup>
@@ -93,6 +98,7 @@
             <th scope="col" class:rec={p.id === bandeira.id}>
               <span class="pn">{p.short}</span>
               <span class="pp tnum">{p.price}<small>/mês</small></span>
+              {#if !p.available}<span class="pp">ainda fechado</span>{/if}
             </th>
           {/each}
         </tr>
@@ -138,8 +144,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 54px;
-    padding: 0 22px;
+    min-height: 64px;
+    padding: 0 clamp(18px, 3vw, 32px);
     border-radius: var(--radius-lg);
     font: 600 1.0625rem/1.3 var(--font-display);
     letter-spacing: -0.01em;
@@ -168,11 +174,22 @@
     margin-top: 5px;
   }
 
+  /* positioned, so the table's sr-only text scrolls with it instead of widening the page */
   .scroll {
-    padding: 0 22px 22px;
+    position: relative;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 0 clamp(12px, 3vw, 32px) 28px;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  }
+  .scroll:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -4px;
+    box-shadow: none;
   }
   table {
     width: 100%;
+    min-width: 480px;
     border-collapse: collapse;
     font-size: 0.9375rem;
     line-height: 1.35;
@@ -206,9 +223,13 @@
     font-size: 0.875rem;
     font-weight: 600;
     color: var(--ink-muted);
+    white-space: nowrap;
   }
   .pp small {
     font-size: inherit;
+  }
+  tbody tr:not(.group):hover > * {
+    background: var(--hover);
   }
   tbody th[scope='row'] {
     text-align: left;
@@ -265,31 +286,15 @@
     }
   }
   @media (max-width: 559px) {
-    .scroll {
-      padding: 0 12px 16px;
-    }
-    summary {
-      padding-inline: 18px;
-    }
     table {
       font-size: 0.875rem;
-      table-layout: fixed;
-    }
-    thead th {
-      width: 66px;
     }
     th,
     td {
-      padding: 9px 4px;
-    }
-    .pn {
-      font-size: 0.875rem;
+      padding: 9px 6px;
     }
     .pp {
-      font-size: 0.75rem;
-    }
-    .pp small {
-      display: block;
+      font-size: 0.8125rem;
     }
   }
 </style>

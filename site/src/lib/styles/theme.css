@@ -42,10 +42,10 @@
 
   /* the store's day, top to bottom of the home page: each section runs from one stop to the next,
      so the sky never jumps between sections */
-  --sky-0: #fff6ea; /* 6h, first light */
+  --sky-0: #fff4e4; /* 6h, first light */
   --sky-1: #fde7d4; /* dawn peach */
-  --sky-2: #f5f6e4; /* morning */
-  --sky-3: #fffdf8; /* noon */
+  --sky-2: #f3f5df; /* morning */
+  --sky-3: #f7f4ea; /* noon: the page's own paper, so a comanda or a card in --surface lifts off it */
   --sky-4: #fbecd3; /* golden afternoon */
   --sky-5: #1c2a33; /* dusk, always dark */
   --sky-6: #0a100d; /* night, always dark */
@@ -71,6 +71,12 @@
     var(--sky-5) 640px,
     var(--sky-6) 100%
   );
+
+  /* the same sun rises behind the counter in the hero and sets over #comecar; in Noite the hero's is a
+     lit lamp, pale enough for Duá's forest fur to read on it */
+  --sun-rise: linear-gradient(180deg, #fff0cd 0%, #fbd9a6 100%);
+  /* the shop's counter: the hero stands on it, the trial strip is cut from it. Forest in both themes */
+  --counter: #123c32;
 
   /* sections after sunset keep light text in both themes */
   --after-ink: #f7f4ea;
@@ -146,7 +152,7 @@
     --sky-0: #1d1a14;
     --sky-1: #2a2018;
     --sky-2: #16211b;
-    --sky-3: #131d18;
+    --sky-3: #0f1713;
     --sky-4: #1f1c13;
     --sunset: linear-gradient(
       180deg,
@@ -163,6 +169,9 @@
       var(--sky-5) 640px,
       var(--sky-6) 100%
     );
+
+    --sun-rise: linear-gradient(180deg, #f7f4ea 0%, #efe3c8 100%);
+    --counter: #1b4a3e;
 
     color-scheme: dark;
   }

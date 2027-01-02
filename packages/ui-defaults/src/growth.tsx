@@ -267,10 +267,13 @@ export function CouponField({
         data-part="root"
         data-applies={coupon.applies || undefined}
       >
-        <p>
-          <strong className="v-coupon-code">{coupon.code}</strong> · {coupon.label}
+        <p className="v-coupon-won" data-part="applied">
+          <TicketIcon />
+          <span>
+            <strong className="v-coupon-code">{coupon.code}</strong> {coupon.label}
+          </span>
           {coupon.applies && discountCents > 0 ? (
-            <span className="v-num"> (−{formatCents(discountCents, currency)})</span>
+            <strong className="v-coupon-off v-num">−{formatCents(discountCents, currency)}</strong>
           ) : null}
         </p>
         {!coupon.applies && coupon.reason ? (
@@ -308,6 +311,7 @@ export function CouponField({
           aria-expanded="false"
           onClick={() => setOpen(true)}
         >
+          <TicketIcon />
           Tenho um cupom de desconto
         </button>
       </div>
@@ -355,6 +359,25 @@ export function CouponField({
   );
 }
 
+function TicketIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3.5 7h17v3.2a1.9 1.9 0 0 0 0 3.6V17h-17v-3.2a1.9 1.9 0 0 0 0-3.6Z" />
+      <path d="M14.5 7.5v1.6M14.5 11.2v1.6M14.5 14.9v1.6" />
+    </svg>
+  );
+}
+
 export function SchedulePicker({
   dates,
   value,
@@ -365,7 +388,7 @@ export function SchedulePicker({
   error,
 }: SlotProps['checkout.SchedulePicker']) {
   return (
-    <fieldset className="v-fieldset v-schedule" data-vendua="schedule" data-part="root">
+    <fieldset className="v-fieldset v-form-card v-schedule" data-vendua="schedule" data-part="root">
       <legend className="v-legend">
         {required ? 'Data da encomenda' : 'Agendar pedido (opcional)'}
       </legend>
@@ -387,7 +410,13 @@ export function SchedulePicker({
           {...(timezone ? { timeZone: timezone } : {})}
         />
       )}
-      <p className="v-note" data-part="selected" role="status" aria-live="polite">
+      <p
+        className="v-schedule-day"
+        data-part="selected"
+        data-chosen={value ? true : undefined}
+        role="status"
+        aria-live="polite"
+      >
         {value ? `Encomenda para ${formatDay(value)}` : 'Escolha um dia disponível no calendário.'}
       </p>
       {error ? (
@@ -400,6 +429,8 @@ export function SchedulePicker({
 }
 
 export function Notes({ value, onChange, max }: SlotProps['checkout.Notes']) {
+  // the count matters only once the limit is near
+  const near = value.length >= max * 0.8;
   return (
     <div className="v-field" data-vendua="order-notes" data-part="root">
       <label className="v-label" htmlFor="checkout-notes">
@@ -409,15 +440,17 @@ export function Notes({ value, onChange, max }: SlotProps['checkout.Notes']) {
         id="checkout-notes"
         name="notes"
         className="v-input v-textarea"
-        rows={3}
+        rows={1}
         maxLength={max}
         placeholder="Ex.: sem granulado, tocar o interfone 2"
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
-      <p className="v-muted v-num v-counter" aria-live="polite">
-        {value.length}/{max}
-      </p>
+      {near ? (
+        <p className="v-muted v-num v-counter" aria-live="polite">
+          {value.length}/{max}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -533,7 +566,7 @@ export function PixPayment({
           data-copied={copied || undefined}
           onClick={() => void copy()}
         >
-          {copied ? 'Código copiado' : 'Copiar código Pix'}
+          {copied ? 'Código copiado!' : 'Copiar código Pix'}
         </button>
         <span className="v-sr" role="status">
           {copied ? 'Código Pix copiado' : ''}

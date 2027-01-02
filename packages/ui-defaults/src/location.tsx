@@ -219,7 +219,7 @@ export function LocationPicker({
   const osm = /openstreetmap/i.test(tiles.attribution);
 
   return (
-    <fieldset className="v-fieldset v-pin" data-part="root" data-status={status}>
+    <fieldset className="v-fieldset v-form-card v-pin" data-part="root" data-status={status}>
       <legend className="v-legend">Confirme no mapa onde entregar</legend>
       <div
         ref={box}

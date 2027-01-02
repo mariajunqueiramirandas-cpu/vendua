@@ -6,7 +6,8 @@
   // in both themes. `overlay` is for the first section, which runs up under the sticky header: its
   // content starts below it. `bleed` is for a section that ends on a phone: its drop shadow runs past the
   // bottom edge, so the section clips only sideways and paints over the next one, where the shadow fades
-  // out instead of stopping in a hard line. Two bleeding sections must not touch.
+  // out instead of stopping in a hard line. Two bleeding sections must not touch. `flush` is for a section
+  // whose picture stands on its bottom edge (the hero's counter): no padding there, and less above.
   // data-tone (+ where the sunset band turns dark) lets the header's glass follow the sky under it.
   let {
     id,
@@ -16,6 +17,7 @@
     labelledby,
     overlay = false,
     bleed = false,
+    flush = false,
     class: cls = '',
     children,
   }: {
@@ -26,6 +28,7 @@
     labelledby?: string;
     overlay?: boolean;
     bleed?: boolean;
+    flush?: boolean;
     class?: string;
     children: Snippet;
   } = $props();
@@ -36,6 +39,7 @@
   class="section {tone} {cls}"
   class:overlay
   class:bleed
+  class:flush
   style="background: {sky}"
   data-tone={tone}
   data-dark-from={sky.includes('--sunset') ? 240 : undefined}
@@ -67,6 +71,12 @@
   }
   .overlay > .inner {
     padding-top: calc(clamp(28px, 5vw, 72px) + var(--under-header));
+  }
+  .flush > .inner {
+    padding-bottom: 0;
+  }
+  .overlay.flush > .inner {
+    padding-top: calc(clamp(12px, 2.2vw, 32px) + var(--under-header));
   }
   .after {
     --ink: var(--after-ink);

@@ -36,6 +36,29 @@ export function hasLeft(storeId: string): boolean {
   }
 }
 
+/** A screen open on its own, kept across the trip to Mercado Pago (it takes the tab away and comes
+ *  back to the wizard's plain address). One trip's worth: the wizard clears it once it has opened. */
+export type Solo = 'out' | 'in';
+const soloKey = (storeId: string) => `vendua-onboarding-solo:${storeId}`;
+
+export function readSolo(storeId: string): Solo | null {
+  try {
+    const v = sessionStorage.getItem(soloKey(storeId));
+    return v === 'out' || v === 'in' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSolo(storeId: string, solo: Solo | null) {
+  try {
+    if (solo) sessionStorage.setItem(soloKey(storeId), solo);
+    else sessionStorage.removeItem(soloKey(storeId));
+  } catch {
+    /* private mode: a finished store still comes back to its finale */
+  }
+}
+
 /** Staff reset the store (Core's onboarding.resetAt): this device forgets where it stood and
  *  that it left, so the owner lands in the wizard again from the start. */
 export function forgetIfReset(storeId: string, resetAt: string | null | undefined) {

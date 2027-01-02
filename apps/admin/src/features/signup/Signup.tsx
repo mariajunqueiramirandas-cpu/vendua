@@ -1,21 +1,35 @@
-import { SignIn, X } from '@phosphor-icons/react';
+import {
+  ChatCircleDots,
+  SignIn,
+  Storefront,
+  User,
+  Wallet,
+  X,
+  type Icon,
+} from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { appPath } from '../../app/paths.ts';
 import { trackPageview } from '../../lib/analytics.ts';
 import { api, type Session } from '../../lib/api.ts';
+import { parsePhone } from '../../lib/parse.ts';
 import { resetClient } from '../../lib/persist.ts';
 import { qk } from '../../lib/query.ts';
 import { useMercadoPago } from '../../lib/mercadopago.ts';
-import { cn } from '../../ui/cn.ts';
 import { ErrorState } from '../../ui/feedback.tsx';
-import type { Pose } from '../../ui/Mascote.tsx';
 import { useKeyboard } from '../../ui/keyboard.ts';
-import { Toaster } from '../../ui/Toast.tsx';
-import { Guide } from '../onboarding/Guide.tsx';
-import { JourneyBar } from '../onboarding/Journey.tsx';
-import { CardConfirm, CardHandoff, PixPay, Welcome } from './after.tsx';
+import { BLANK, type StoreLook } from '../onboarding/draft.ts';
+import type { Spot } from '../onboarding/flow.ts';
+import { JourneyFrame } from '../onboarding/Journey.tsx';
+import { Voice } from '../onboarding/kit.tsx';
+import { MiniStore } from '../onboarding/MiniStore.tsx';
+import { GENERIC, segmentOf } from '../onboarding/segments.ts';
+import { CardConfirm, CardHandoff, PixPay, SignupSkeleton, Welcome } from './after.tsx';
+import { CodeStep, ExistingStep } from './CodeStep.tsx';
 import { cleanCode, useSignupCoupon } from './coupon.tsx';
+import { addressOf, type FlowProps, type Say } from './flow.ts';
+import { PayStep } from './PayStep.tsx';
 import { cleanReferral, useSignupReferral } from './referral.tsx';
 import {
   afterCreate,
@@ -25,29 +39,26 @@ import {
   loadDraft,
   loadToken,
   saveDraft,
+  saveToken,
   type Draft,
   type StepId,
   type Verified,
 } from './progress.ts';
-import {
-  addressOf,
-  CodeStep,
-  ExistingStep,
-  PayStep,
-  SignupSkeleton,
-  StoreStep,
-  Summary,
-  YouStep,
-  type FlowProps,
-} from './steps.tsx';
-import { appPath } from '../../app/paths.ts';
+import { StoreStep } from './StoreStep.tsx';
+import { YouStep } from './YouStep.tsx';
 
-// Self-serve signup (/comecar): four screens. The store (name, address, what it sells) → you
-// and your WhatsApp → the code → the plan and how to pay → create; then a card hand-off to
-// Mercado Pago or a Pix to pay here, and the welcome into /bem-vindo. The plan comes last, once
-// the merchant has something of theirs on screen and Core knows whether the phone may trial.
+// Self-serve signup (/comecar): four screens in the same frame as the setup that follows. The store
+// (name, address, what it sells) → you and your WhatsApp → the code → the plan and how to pay →
+// create; then a card hand-off to Mercado Pago or a Pix to pay here, and the welcome into
+// /bem-vindo. The plan comes last, once the merchant has something of theirs on screen and Core
+// knows whether the phone may trial.
 
-const QUESTIONS: StepId[] = ['loja', 'voce', 'codigo', 'pagamento'];
+const QUESTIONS: { id: StepId; label: string; Icon: Icon }[] = [
+  { id: 'loja', label: 'Nome da loja', Icon: Storefront },
+  { id: 'voce', label: 'Você', Icon: User },
+  { id: 'codigo', label: 'Código do WhatsApp', Icon: ChatCircleDots },
+  { id: 'pagamento', label: 'Seu plano', Icon: Wallet },
+];
 const AT: Partial<Record<StepId, number>> = {
   loja: 0,
   voce: 1,
@@ -57,27 +68,23 @@ const AT: Partial<Record<StepId, number>> = {
 };
 const PRE = new Set<StepId>(['loja', 'voce', 'codigo', 'existente', 'pagamento']);
 
-const LINE: Record<StepId, string> = {
-  loja: 'Oi! Eu sou o Duá. São só 4 telas para criar a sua loja.',
-  voce: 'Agora, quem manda na loja.',
-  codigo: 'Mandei o código. Pode abrir o WhatsApp, eu espero aqui.',
-  existente: 'Olha só, a gente já se conhece.',
-  pagamento: 'Última tela, prometo.',
-  cartao: 'Vou te levar ao Mercado Pago rapidinho.',
-  confirmando: 'Só um instante…',
-  pix: 'Falta só o Pix. Quando cair, eu aviso.',
-  pronto: '',
+const PLACE: Partial<Record<StepId, string>> = {
+  existente: 'Suas lojas',
+  cartao: 'Pagamento',
+  confirmando: 'Pagamento',
+  pix: 'Pagamento',
+  pronto: 'Loja criada',
 };
-const POSE: Record<StepId, Pose> = {
-  loja: 'avatar-ola',
-  voce: 'avatar-feliz',
-  codigo: 'seguranca',
-  existente: 'avatar-feliz',
-  pagamento: 'pagamento',
-  cartao: 'pagamento',
-  confirmando: 'carregando',
-  pix: 'pagamento',
-  pronto: 'sucesso',
+
+/** under the window's shelf, where the step changes nothing in the store */
+const LINE: Partial<Record<StepId, string>> = {
+  voce: 'Guardei o nome e o endereço dela. Agora falta saber de quem é.',
+  codigo: 'Ela fica aqui esperando o seu código.',
+  existente: 'Essa é a loja nova. As que você já tem continuam como estão.',
+  cartao: 'Ela abre para pedidos assim que o pagamento entrar.',
+  confirmando: 'Ela abre para pedidos assim que o pagamento entrar.',
+  pix: 'Ela abre para pedidos assim que o Pix cair.',
+  pronto: 'Agora é só deixar do seu jeito.',
 };
 
 /** Where a saved draft may pick up: never on a step whose token or code has gone. */
@@ -119,6 +126,11 @@ export default function Signup({ signedIn = false }: { signedIn?: boolean }) {
   const [d, setD] = useState<Draft>(first.current.d);
   const [notice, setNotice] = useState<string | null>(first.current.notice);
   const [praise, setPraise] = useState<string | null>(null);
+  const [dir, setDir] = useState<'fwd' | 'back'>('fwd');
+  // grows when an answer changed the store, so its light swells
+  const [spark, setSpark] = useState(0);
+  const glow = useCallback(() => setSpark((n) => n + 1), []);
+  const [lit, setLit] = useState<Spot | null>(null);
   const [devCode, setDevCode] = useState<string | null>(null);
   const [verified, setVerified] = useState<Verified | null>(() =>
     loadToken(first.current!.d.phone),
@@ -133,9 +145,13 @@ export default function Signup({ signedIn = false }: { signedIn?: boolean }) {
     setD(n);
   }, []);
   const go = useCallback(
-    (step: StepId, say: { praise?: string | null; notice?: string | null } = {}) => {
+    (step: StepId, say: Say = {}) => {
       setNotice(say.notice ?? null);
       setPraise(say.praise ?? null);
+      // (the steps after the store exists have no place in the map: always forward)
+      setDir((AT[step] ?? 9) < (AT[cur.current.step] ?? 9) ? 'back' : 'fwd');
+      setLit(null);
+      if (say.praise) setSpark((n) => n + 1);
       patch({ step });
       window.scrollTo({ top: 0 });
     },
@@ -222,41 +238,31 @@ export default function Signup({ signedIn = false }: { signedIn?: boolean }) {
   // each question counts as its own page (no answer is sent), so the CRM sees where signups stop
   useEffect(() => trackPageview(`/comecar/${step}`), [step]);
   const at = AT[step];
-  const answered = at ?? QUESTIONS.length;
-  const questions = QUESTIONS.length;
   const done = !PRE.has(step);
 
-  const props: FlowProps | null = plans.data ? { d, patch, go, notice, plans: plans.data } : null;
-  // the free days this signup starts with, once the phone is known to be eligible
-  const planTrial = plans.data?.plans.find((p) => p.id === d.planId)?.trialDays ?? 0;
-  const coupon = useSignupCoupon(d.created ? null : d.coupon, d.planId);
-  const couponDays = (d.coupon && coupon.data?.coupon.freeDays) || 0;
-  const referral = useSignupReferral(
-    d.created ? null : d.referral,
-    d.planId,
-    verified?.token ?? null,
-  );
-  const welcomeDays =
-    !couponDays && !d.byCode && referral.data?.referral.kind === 'store'
-      ? referral.data.referral.welcomeDays
-      : 0;
-  const endsAt = trialOf(d.created?.next);
-  // once created, the days left in what was granted (a coupon's or the plan's)
-  const trialDays = endsAt
-    ? Math.max(1, Math.round((Date.parse(endsAt) - Date.now()) / 86_400_000))
-    : couponDays ||
-      welcomeDays ||
-      (verified?.trialEligible && plans.data?.billing.available && !d.byCode ? planTrial : 0);
+  const props: FlowProps | null = plans.data
+    ? { d, patch, go, notice, glow, plans: plans.data }
+    : null;
+  // asked for here as well, so the plan's screen opens with them already known
+  useSignupCoupon(d.created ? null : d.coupon, d.planId);
+  useSignupReferral(d.created ? null : d.referral, d.planId, verified?.token ?? null);
+
+  const look: StoreLook = {
+    draft: { ...BLANK, name: d.created?.store.name ?? d.storeName },
+    products: [],
+    timeZone: 'America/Sao_Paulo',
+    specialDays: [],
+    url: addressOf(d.created?.store.slug ?? d.slug, plans.data?.storeDomain ?? 'vendua.com.br'),
+    examples: (segmentOf(d.segment) ?? GENERIC).examples,
+  };
 
   let body: React.ReactNode;
   if (step === 'pronto')
     body = (
       <Welcome
-        storeName={d.created?.store.name ?? d.storeName}
-        address={addressOf(
-          d.created?.store.slug ?? d.slug,
-          plans.data?.storeDomain ?? 'vendua.com.br',
-        )}
+        storeName={look.draft.name}
+        address={look.url}
+        phone={<MiniStore look={look} />}
         paid={d.created?.next.kind === 'pix' || d.created?.next.kind === 'card'}
         trialEndsAt={trialOf(d.created?.next)}
         onGo={
@@ -307,14 +313,18 @@ export default function Signup({ signedIn = false }: { signedIn?: boolean }) {
       <SignupSkeleton />
     );
   else if (step === 'loja') body = <StoreStep {...props} />;
-  else if (step === 'voce') body = <YouStep {...props} onDevCode={setDevCode} />;
+  else if (step === 'voce')
+    body = <YouStep {...props} verified={verified} onDevCode={setDevCode} />;
   else if (step === 'codigo')
-    body = <CodeStep {...props} devCode={devCode} onVerified={setVerified} />;
+    body = (
+      <CodeStep {...props} devCode={devCode} onDevCode={setDevCode} onVerified={setVerified} />
+    );
   else if (!verified)
     // the token went (another tab, cleared storage): the phone must be confirmed again
     body = (
       <YouStep
         {...props}
+        verified={null}
         notice="Confirme o WhatsApp de novo para continuar."
         onDevCode={setDevCode}
       />
@@ -325,6 +335,10 @@ export default function Signup({ signedIn = false }: { signedIn?: boolean }) {
       <PayStep
         {...props}
         verified={verified}
+        onExpired={() => {
+          saveToken(null);
+          setVerified(null);
+        }}
         onCreated={async (r) => {
           const created = { store: r.store, next: r.next };
           patch({ created, step: afterCreate(r.next) });
@@ -346,65 +360,75 @@ export default function Signup({ signedIn = false }: { signedIn?: boolean }) {
   const exit = done ? null : signedIn ? (
     <Link
       to="/"
-      className="t-label inline-flex min-h-11 items-center gap-1 rounded-md px-3 text-muted hover:bg-hover"
+      className="t-label -mr-3 inline-flex min-h-12 items-center gap-1 whitespace-nowrap rounded-md px-3 text-muted hover:bg-hover"
       aria-label="sair do cadastro e voltar ao painel"
     >
-      <X className="size-5" /> <span className="hidden sm:inline">voltar ao painel</span>
+      <X className="size-5" aria-hidden />{' '}
+      <span className="hidden sm:inline">voltar ao painel</span>
     </Link>
   ) : (
     <Link
       to="/entrar"
-      className="t-label inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-muted hover:bg-hover"
+      className="t-label -mr-3 inline-flex min-h-12 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-muted hover:bg-hover"
     >
-      <SignIn className="size-5" /> <span>já tenho loja</span>
+      <SignIn className="size-5" aria-hidden /> <span>já tenho loja</span>
     </Link>
   );
 
+  const bar = !!props && !done && plans.data !== undefined;
+  const spot: Spot | null = step === 'loja' ? (lit ?? 'name') : null;
   return (
-    <div className="min-h-dvh overflow-x-clip">
-      {step === 'pronto' ? (
-        <JourneyBar phase="loja" progress={0} status="começando" />
-      ) : (
-        <JourneyBar
-          phase="conta"
-          progress={done ? 1 : Math.max(answered, 0.35) / questions}
-          status={done ? 'loja criada' : `${answered + 1} de ${questions}`}
-          exit={exit}
-        />
-      )}
-
-      <div
-        className={cn(
-          'mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-10 px-4 pb-[calc(1rem+var(--kb,0px))] pt-8 md:px-8',
-          step !== 'pronto' && 'lg:grid-cols-[minmax(0,1fr)_360px]',
-        )}
-      >
-        <main className="mx-auto w-full max-w-xl space-y-8 lg:mx-0">
-          {step !== 'pronto' ? (
-            <Guide turn={step} pose={POSE[step]}>
-              {praise ? <strong className="mr-1">{praise}</strong> : null}
-              {LINE[step]}
-            </Guide>
-          ) : null}
-          {body}
-        </main>
-        {step !== 'pronto' ? (
-          <aside
-            className="hidden lg:sticky lg:top-24 lg:block lg:self-start"
-            aria-label="resumo da sua loja"
-          >
-            <p className="t-label mb-3 text-center text-muted">Sua loja, tomando forma</p>
-            <Summary d={d} plans={plans.data} trial={trialDays} />
-          </aside>
-        ) : null}
-      </div>
-      <Toaster />
-    </div>
+    <JourneyFrame
+      ribbon={{
+        phase: step === 'pronto' ? 'loja' : 'cadastro',
+        place: PLACE[step] ?? QUESTIONS[at ?? 0]!.label,
+        count:
+          at !== undefined && step !== 'existente' ? `${at + 1} de ${QUESTIONS.length}` : undefined,
+        parts: QUESTIONS.map((q, i) => ({
+          id: q.id,
+          fill: done || i < at! ? 1 : i === at ? 0.5 : 0,
+        })),
+        exit,
+      }}
+      map={
+        done
+          ? undefined
+          : [
+              {
+                id: 'cadastro',
+                steps: QUESTIONS.map((q, i) => ({
+                  id: q.id,
+                  label: q.label,
+                  Icon: q.Icon,
+                  state: i === at ? 'now' : i < at! ? 'done' : 'next',
+                  // the code is spent once it's confirmed: there's nothing to go back to
+                  onPick: i < at! && q.id !== 'codigo' ? () => go(q.id) : undefined,
+                })),
+              },
+            ]
+      }
+      look={look}
+      spot={spot}
+      spark={spark}
+      title={step === 'pronto' ? 'Sua loja, criada' : 'Sua loja, tomando forma'}
+      line={LINE[step] ?? (step === 'pagamento' ? 'Última tela, e ela é sua.' : undefined)}
+      strip={step !== 'pronto'}
+      bar={bar}
+      turn={step}
+      dir={dir}
+    >
+      <Voice.Provider value={{ praise, light: setLit }}>{body}</Voice.Provider>
+    </JourneyFrame>
   );
 }
 
 /** Signed in already (a second store): the person is known, only the store is new. */
 function prefill(d: Draft, s: Session | undefined): Draft {
   if (!s || d !== EMPTY) return d;
-  return { ...d, ownerName: s.user.name, email: s.user.email ?? '' };
+  return {
+    ...d,
+    ownerName: s.user.name,
+    email: s.user.email ?? '',
+    phone: parsePhone(s.user.phone),
+  };
 }

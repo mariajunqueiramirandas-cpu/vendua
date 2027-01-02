@@ -1,52 +1,52 @@
 <script lang="ts">
   import { flip } from 'svelte/animate';
   import { fade, fly } from 'svelte/transition';
-  import { CATS, HOWS, NAME, PRODUCTS, URL, type Shop } from './script';
+  import {
+    CATS,
+    NAME,
+    PRODUCTS,
+    URL,
+    daysOf,
+    howOf,
+    paysOf,
+    type PartId,
+    type Shop,
+  } from './script';
 
-  // The storefront as the customer sees it, drawn small: address, header, cover with the name,
-  // categories, product cards and the bag. Each answer fills a part (like the admin's MiniStore).
-  let { shop, reduced }: { shop: Shop; reduced: boolean } = $props();
+  // The storefront as the customer sees it, drawn small: address, header, cover with the name and the
+  // phrase, hours, categories, product cards, how to pay and the bag. `spot` marks the area the open
+  // part changes (like the admin's MiniStore).
+  let {
+    shop,
+    reduced,
+    spot = null,
+  }: { shop: Shop; reduced: boolean; spot?: PartId | null } = $props();
 
   const items = $derived(PRODUCTS.filter((p) => shop.cats.includes(p.cat)));
   const cats = $derived(CATS.filter((c) => shop.cats.includes(c.id)));
-  const badge = $derived(HOWS.find((h) => h.id === shop.how)?.badge ?? null);
   const t = $derived(reduced ? 0 : 280);
 </script>
 
-<div class="store loja-acc-{shop.accent ?? 'none'}" class:still={reduced}>
-  <div class="bar">
-    {#if shop.named}
-      <span class="url" in:fade={{ duration: t }}>{URL}</span>
-    {:else}
-      <span class="url ghost"></span>
-    {/if}
-  </div>
+<div class="store loja-acc-{shop.accent}" class:still={reduced}>
+  <div class="bar"><span class="url">{URL}</span></div>
 
   <div class="head">
-    <span class="logo">{shop.named ? 'B' : ''}</span>
-    {#if shop.named}
-      <span class="name" in:fade={{ duration: t }}>{NAME}</span>
-    {:else}
-      <span class="name ghost"></span>
-    {/if}
+    <span class="logo">B</span>
+    <span class="name">{NAME}</span>
     <span class="bag">sacola</span>
   </div>
 
-  <div class="cover" class:empty={!shop.named}>
-    {#if shop.named}
-      <p class="title" in:fly={{ y: 6, duration: t }}>{NAME}</p>
-    {:else}
-      <span class="ghost line"></span>
-      <span class="ghost line short"></span>
-    {/if}
-    {#if badge}
-      {#key badge}
-        <p class="how" in:fly={{ y: 4, duration: t }}>{badge}</p>
-      {/key}
-    {/if}
+  <div class="cover" class:spot={spot === 'cara'}>
+    <p class="title">{NAME}</p>
+    <p class="tag">{shop.tagline}</p>
   </div>
 
-  {#if cats.length}
+  <p class="when" class:spot={spot === 'atendimento'}>
+    <strong>{daysOf(shop)}</strong>
+    {#if shop.pickup || shop.delivery}<span>{howOf(shop)}</span>{/if}
+  </p>
+
+  <div class="menu" class:spot={spot === 'cardapio'}>
     <div class="cats">
       {#each cats as c, i (c.id)}
         <span
@@ -57,26 +57,25 @@
         >
       {/each}
     </div>
-  {/if}
-
-  <div class="grid">
-    {#if items.length}
+    <div class="grid">
       {#each items as p, i (p.name)}
         <div class="card" in:fly={{ y: 8, duration: t }} animate:flip={{ duration: t }}>
           <span class="photo" style="--mix: {16 + (i % 3) * 8}%"></span>
           <span class="pname">{p.name}</span>
           <span class="price">{p.price}</span>
-          <span class="add">Adicionar</span>
         </div>
+      {:else}
+        {#each [0, 1] as i (i)}<span class="card placeholder"></span>{/each}
       {/each}
-    {:else}
-      {#each [0, 1, 2, 3] as i (i)}
-        <span class="card placeholder"></span>
-      {/each}
-    {/if}
+    </div>
   </div>
 
-  <div class="foot"><span class="cta">ver sacola</span></div>
+  <div class="foot">
+    <p class="pay" class:spot={spot === 'pagamento'}>
+      {shop.pays.length ? `Pague com ${paysOf(shop)}` : 'Nenhuma forma de pagamento'}
+    </p>
+    <span class="cta">ver sacola</span>
+  </div>
 </div>
 
 <style>
@@ -92,10 +91,6 @@
     font-family: var(--font-sans);
     font-size: 3.6cqw;
     line-height: 1.3;
-  }
-  :global(.loja-acc-none) {
-    --acc: var(--ink-muted);
-    --on-acc: var(--surface);
   }
   :global(.loja-acc-caramelo) {
     --acc: #ac5e10;
@@ -123,25 +118,19 @@
       --on-acc: #24080f;
     }
   }
-  .store :is(.logo, .cover, .cat.on, .photo, .add, .cta, .how) {
+  .store :is(.logo, .cover, .cat.on, .photo, .cta) {
     transition:
       background-color var(--duration-smooth) var(--ease-soft),
       color var(--duration-smooth) var(--ease-soft),
       border-color var(--duration-smooth) var(--ease-soft);
   }
-  .still :is(.logo, .cover, .cat.on, .photo, .add, .cta, .how) {
+  .still :is(.logo, .cover, .cat.on, .photo, .cta) {
     transition: none;
   }
   @media (prefers-reduced-motion: reduce) {
-    .store :is(.logo, .cover, .cat.on, .photo, .add, .cta, .how) {
+    .store :is(.logo, .cover, .cat.on, .photo, .cta) {
       transition: none;
     }
-  }
-
-  .ghost {
-    display: block;
-    border-radius: 999px;
-    background: var(--surface-sunken);
   }
 
   .bar {
@@ -189,10 +178,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .name.ghost {
-    flex: 0 1 40%;
-    height: 3cqw;
-  }
   .bag {
     margin-left: auto;
     padding: 0.8cqw 2.6cqw;
@@ -204,7 +189,7 @@
   .cover {
     margin: 3.4cqw 4cqw 0;
     padding: 4.4cqw 4.6cqw;
-    min-height: 24cqw;
+    min-height: 27cqw;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -212,17 +197,6 @@
     border-radius: 4cqw;
     background: var(--acc);
     color: var(--on-acc);
-  }
-  .cover.empty {
-    background: var(--surface-sunken);
-  }
-  .cover .line {
-    width: 64%;
-    height: 4cqw;
-    background: var(--line-strong);
-  }
-  .cover .line.short {
-    width: 40%;
   }
   .title {
     margin: 0;
@@ -232,20 +206,38 @@
     line-height: 1.05;
     letter-spacing: -0.01em;
   }
-  .how {
-    align-self: flex-start;
+  .tag {
     margin: 0;
-    padding: 0.8cqw 2.6cqw;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--on-acc) 20%, transparent);
-    font-size: 3.1cqw;
-    font-weight: 600;
+    font-size: 3.8cqw;
+  }
+  .when {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 2cqw;
+    margin: 2.4cqw 4cqw 0;
+    padding: 1.4cqw 1.6cqw;
+    font-size: 3.3cqw;
+  }
+  .when span {
+    color: var(--ink-muted);
+  }
+  /* the area the open part changes: a ring the store's own colour can't swallow */
+  .spot {
+    border-radius: 4cqw;
+    outline: 0.9cqw solid var(--spark);
+    outline-offset: 0.5cqw;
+    box-shadow: 0 0 0 1.9cqw color-mix(in srgb, var(--ink) 55%, transparent);
+  }
+  .menu {
+    margin: 1.4cqw 2cqw 0;
+    padding-bottom: 2cqw;
   }
 
   .cats {
     display: flex;
     gap: 1.8cqw;
-    padding: 3.4cqw 4cqw 0;
+    padding: 2cqw 2cqw 0;
     overflow: hidden;
   }
   .cat {
@@ -266,7 +258,7 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 2.6cqw;
-    padding: 3.4cqw 4cqw 18cqw;
+    padding: 3cqw 2cqw 0;
   }
   .card {
     display: flex;
@@ -299,22 +291,20 @@
     font-size: 3.2cqw;
     color: var(--ink-muted);
   }
-  .add {
-    align-self: flex-start;
-    margin-top: 0.6cqw;
-    padding: 0.8cqw 2.6cqw;
-    border: 1px solid var(--acc);
-    border-radius: 999px;
-    color: var(--acc);
-    font-size: 3cqw;
-    font-weight: 600;
-  }
-
   .foot {
     position: absolute;
     inset: auto 0 0;
-    padding: 6cqw 4cqw 4cqw;
-    background: linear-gradient(transparent, var(--surface) 45%);
+    display: grid;
+    gap: 2.4cqw;
+    padding: 3cqw 4cqw 4cqw;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .pay {
+    margin: 0;
+    padding: 0.6cqw 1.6cqw;
+    font-size: 3.3cqw;
+    text-align: center;
   }
   .cta {
     display: block;

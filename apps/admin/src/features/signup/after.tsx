@@ -1,23 +1,25 @@
 import {
   ArrowRight,
   ArrowSquareOut,
+  Clock,
   CreditCard,
+  Gift,
   LockSimple,
   PixLogo,
   Storefront,
 } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError, type Account } from '../../lib/api.ts';
 import { haptic } from '../../lib/haptics.ts';
 import { qk, useMutation } from '../../lib/query.ts';
 import { Button, ButtonLink } from '../../ui/Button.tsx';
-import { Confetti } from '../../ui/Celebration.tsx';
 import { ErrorState, messageOf, Skeleton } from '../../ui/feedback.tsx';
 import { Mascote } from '../../ui/Mascote.tsx';
 import { PixCode, useIssuePix } from '../../ui/PixCode.tsx';
 import { DocumentGate, needsDocument } from '../account/DocumentGate.tsx';
 import { SCREENS } from '../onboarding/flow.ts';
+import { dayOf, LaunchHero } from '../onboarding/LaunchHero.tsx';
 import { Spinner } from '../../ui/Spinner.tsx';
 import type { Draft } from './progress.ts';
 import { platform } from '../../platform/index.ts';
@@ -33,6 +35,17 @@ function useAccount(poll: number | false) {
     refetchIntervalInBackground: false,
     staleTime: 0,
   });
+}
+
+export function SignupSkeleton() {
+  return (
+    <div className="space-y-6" role="status" aria-label="carregando">
+      <Skeleton className="h-9 w-64" />
+      <Skeleton className="h-6 w-full max-w-md" />
+      <Skeleton className="h-14 w-full" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
 }
 
 function Steps({ items }: { items: string[] }) {
@@ -96,13 +109,13 @@ export function CardHandoff({
     },
   });
   return (
-    <div className="animate-fade-up space-y-6">
+    <div className="space-y-6">
       <div className="flex items-center gap-4">
-        <span className="dua-disc grid size-24 shrink-0 place-items-center bg-spark-soft">
-          <Mascote pose="pagamento" size={88} className="w-22" />
+        <span className="dua-disc grid size-20 shrink-0 place-items-center bg-spark-soft">
+          <Mascote pose="pagamento" size={72} className="size-[4.5rem]" />
         </span>
         <div className="min-w-0">
-          <h1 className="t-title-1 md:text-[2rem] md:leading-[2.5rem]">
+          <h1 className="t-title-1 text-balance md:text-[2.25rem] md:leading-[2.625rem]">
             {auto ? 'Agora é no Mercado Pago' : 'Faltou autorizar o cartão'}
           </h1>
         </div>
@@ -192,7 +205,7 @@ export function CardConfirm({ onPaid, onLater }: { onPaid: () => void; onLater: 
   const signedOut = account.error instanceof ApiError && account.error.status === 401;
   if (signedOut)
     return (
-      <div className="animate-fade-up space-y-6">
+      <div className="space-y-6">
         <h1 className="t-title-1">Entre para ver a sua loja</h1>
         <p className="t-body-lg text-muted">
           Sua loja foi criada. Entre com o WhatsApp que você confirmou para acompanhar o pagamento.
@@ -204,7 +217,7 @@ export function CardConfirm({ onPaid, onLater }: { onPaid: () => void; onLater: 
     );
   const checkout = account.data?.subscription?.checkoutUrl;
   return (
-    <div className="animate-fade-up space-y-6" aria-live="polite">
+    <div className="space-y-6" aria-live="polite">
       <div className="flex flex-col items-center py-4 text-center">
         <span className="dua-disc grid size-40 place-items-center">
           <Mascote pose="carregando" size={144} className="w-36" />
@@ -286,9 +299,9 @@ export function PixPay({
   if (account.error && !a)
     return <ErrorState error={account.error} retry={() => void account.refetch()} />;
   return (
-    <div className="animate-fade-up space-y-6">
+    <div className="space-y-6">
       <div>
-        <h1 className="t-title-1 md:text-[2rem] md:leading-[2.5rem]">
+        <h1 className="t-title-1 text-balance md:text-[2.25rem] md:leading-[2.625rem]">
           Pague o primeiro mês com Pix
         </h1>
         <p className="t-body-lg mt-2 text-muted">
@@ -389,12 +402,15 @@ export function PixPay({
 export function Welcome({
   storeName,
   address,
+  phone,
   paid,
   trialEndsAt = null,
   onGo,
 }: {
   storeName: string;
   address: string;
+  /** the store so far, rising out of its window */
+  phone: ReactNode;
   /** false after an access-code signup (the team confirms the payment later) or a trial */
   paid: boolean;
   /** the store opened on a free trial that ends then */
@@ -403,19 +419,13 @@ export function Welcome({
 }) {
   useEffect(() => haptic.commit(), []);
   return (
-    <div className="animate-fade-up space-y-6">
-      <section className="relative overflow-visible rounded-xl bg-primary p-6 text-on-primary depth-2 md:p-10">
-        <Confetti />
-        <div className="flex flex-col gap-6 md:flex-row md:items-center">
-          <span className="dua-disc grid size-36 shrink-0 place-items-center self-center bg-[#f7f4ea] md:size-44">
-            <Mascote pose="sucesso" size={160} className="w-32 md:w-40" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="t-moment text-[2.5rem] leading-[2.75rem]">Loja criada!</h1>
-            <p className="t-body-lg mt-2 opacity-85">
-              {paid ? 'Pagamento confirmado. ' : ''}A {storeName} já tem endereço:
-            </p>
-            <p className="tnum mt-2 break-words font-display text-xl font-semibold">
+    <div className="space-y-6">
+      <LaunchHero
+        title="Loja criada!"
+        line={
+          <>
+            {paid ? 'Pagamento confirmado. ' : ''}A {storeName} já tem endereço:{' '}
+            <strong className="tnum break-words font-semibold text-on-stage lg:text-ink">
               {address.split('.').map((part, i) => (
                 <span key={i}>
                   {i ? '.' : ''}
@@ -423,47 +433,56 @@ export function Welcome({
                   <wbr />
                 </span>
               ))}
-            </p>
+            </strong>
+          </>
+        }
+        party
+        pose="sucesso"
+        phone={phone}
+        accent={null}
+      />
+      {trialEndsAt || !paid ? (
+        <p className="t-body flex items-start gap-3 rounded-lg bg-spark-soft px-4 py-3">
+          {trialEndsAt ? (
+            <Gift weight="duotone" className="mt-0.5 size-5 shrink-0" aria-hidden />
+          ) : (
+            <Clock weight="duotone" className="mt-0.5 size-5 shrink-0" aria-hidden />
+          )}
+          <span>
             {trialEndsAt ? (
-              <p className="t-body mt-3 opacity-85">
+              <>
                 Ela já pode receber pedidos. Seu teste grátis vai até{' '}
-                <strong className="whitespace-nowrap">
-                  {new Date(trialEndsAt).toLocaleDateString('pt-BR', {
-                    day: 'numeric',
-                    month: 'long',
-                  })}
-                </strong>
-                , sem cobrança.
-              </p>
-            ) : paid ? null : (
-              <p className="t-body mt-3 opacity-85">
-                Ela abre para pedidos quando a equipe da Venduá confirmar o pagamento do plano.
-              </p>
+                <strong className="whitespace-nowrap">{dayOf(trialEndsAt)}</strong>, sem cobrança.
+              </>
+            ) : (
+              'Ela abre para pedidos quando a equipe da Venduá confirmar o pagamento do plano.'
             )}
-          </div>
-        </div>
-      </section>
-      <div>
-        <p className="t-title-2">Agora, montar a loja: {SCREENS.length} telas</p>
-        <p className="t-body mt-1 text-muted">
-          Já deixei quase tudo preenchido com o que você me contou. É só conferir e ajustar.
+          </span>
         </p>
-        <ol className="mt-4 flex flex-wrap gap-2">
+      ) : null}
+      <section aria-labelledby="su-next">
+        <h2 id="su-next" className="t-title-2">
+          Agora, deixar ela do seu jeito
+        </h2>
+        <p className="t-body mt-1 text-muted">
+          São {SCREENS.length} telas curtas, e quase tudo já vai preenchido com o que você me
+          contou. Dá para parar e voltar quando quiser.
+        </p>
+        <ol className="mt-4 divide-y divide-line rounded-lg bg-surface px-4 depth-1">
           {SCREENS.map((x, i) => (
-            <li
-              key={x.id}
-              className="t-label inline-flex min-h-10 items-center gap-2 rounded-full bg-surface py-1 pl-1.5 pr-3.5 ring-1 ring-line"
-            >
-              <span className="grid size-7 place-items-center rounded-full bg-sunken">
-                <x.Icon weight="duotone" className="size-4" aria-hidden />
+            <li key={x.id} className="flex min-h-13 items-center gap-3 py-2">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-sunken">
+                <x.Icon weight="duotone" className="size-5" aria-hidden />
               </span>
-              <span className="sr-only">{i + 1}.</span>
-              {x.label}
+              <span className="min-w-0 flex-1 font-semibold">{x.label}</span>
+              <span className="tnum t-caption text-muted" aria-hidden>
+                {i + 1}
+              </span>
             </li>
           ))}
         </ol>
-      </div>
-      <Button variant="spark" size="lg" block onClick={onGo}>
+      </section>
+      <Button size="lg" block onClick={onGo}>
         montar minha loja <ArrowRight />
       </Button>
     </div>

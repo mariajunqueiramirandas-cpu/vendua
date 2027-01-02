@@ -92,7 +92,7 @@
   /* a checkout step is a change inside the page, not a page transition: the new step's form
      slides in from the side it came from and stays tappable the whole time */
   [data-vendua-page='checkout'] form[data-step][data-dir] {
-    animation: v-step-in 240ms var(--_v-vt-ease) both;
+    animation: v-step-in 300ms var(--_v-vt-ease) both;
   }
   [data-vendua-page='checkout'] form[data-step][data-dir='pop'] {
     animation-name: v-step-back;
@@ -100,13 +100,13 @@
   @keyframes v-step-in {
     from {
       opacity: 0;
-      transform: translateX(20px);
+      transform: translateX(28px);
     }
   }
   @keyframes v-step-back {
     from {
       opacity: 0;
-      transform: translateX(-20px);
+      transform: translateX(-28px);
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -253,8 +253,40 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
+  /* the foot holds the bottom edge of the sheet: the body's own padding moves into it, and a
+     short bag still ends on it */
   .v-cart[data-presentation='drawer'] .v-cart-aside {
-    position: static;
+    display: contents;
+  }
+  .v-sheet-body:has(.v-cart-foot) {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+  .v-sheet-body:has(.v-cart-foot) .v-cart,
+  .v-sheet-body:has(.v-cart-foot) .v-cart-grid {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .v-cart[data-presentation='drawer'] .v-cart-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: auto calc(-1 * var(--_v-gutter, 16px)) 0;
+    padding: 12px var(--_v-gutter, 16px) max(14px, env(safe-area-inset-bottom, 0px));
+    background: color-mix(in srgb, var(--v-color-bg, #f7f6f4) 92%, transparent);
+    -webkit-backdrop-filter: saturate(1.4) blur(16px);
+    backdrop-filter: saturate(1.4) blur(16px);
+    box-shadow:
+      0 -1px 0 color-mix(in srgb, var(--v-color-text, #1c1b1a) 9%, transparent),
+      0 -14px 28px -22px rgb(0 0 0 / 0.4);
+  }
+  .v-cart[data-presentation='drawer'] .v-summary-total,
+  .v-cart[data-presentation='drawer']
+    .v-summary:not(:has(dl > :nth-child(3), .v-progress, .v-note, .v-alert)) {
+    display: none;
   }
   html:has(.v-sheet[open]) {
     overflow: hidden;

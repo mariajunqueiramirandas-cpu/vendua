@@ -1108,7 +1108,8 @@ Three layers, in order of preference (17 — styling API):
    `--v-section-pad`, `--v-page-max`, `--v-purchase-panel-gap`,
    `--v-purchase-panel-media-ratio`, `--v-announcement-bg`, `--v-announcement-fg`,
    `--v-header-height`, `--v-focus`; since 1.25 `--v-banner-bg` / `--v-banner-fg` (the notice
-   strip over the header) and `--v-footer-bg` / `--v-footer-fg` (`sdk:footer`).
+   strip over the header) and `--v-footer-bg` / `--v-footer-fg` (`sdk:footer`); since 1.37
+   `--v-btn-lip` and `--v-btn-lip-quiet` (the tactile lower edge of primary and secondary buttons).
 
 Parts added in Kernel 1.12: `compare-at` (the struck "de" price, in the product card's and
 `sdk:purchase-panel`'s `price`), `category-description` (`sdk:catalog-grid`), and inside
@@ -1164,6 +1165,14 @@ cupom de desconto" link; the root has `data-closed` until it opens), in
 Parts added in Kernel 1.28: in `checkout.AddressForm` `street-suggestions` (the list under
 "Rua", `hidden` while closed) and `street-suggestion` (each row, `role="option"` with
 `aria-selected`).
+
+Parts added in Kernel 1.37: in `checkout.Layout` `recap` / `recap-step` (finished steps with
+`CheckoutStep.recap`); in `[data-vendua="checkout-summary"]` `peek`, `toggle` and `details`
+(collapsible mobile receipt header); in `checkout.AddressForm` `trust`, `edit-address` and
+`address-fields` (`zoneOk` indicates an in-area quote); in `checkout.DeliveryOptions`
+`option-eta` (`DeliveryOption.eta`); in `checkout.PaymentMethods` `change-notes` (banknote
+suggestions from `totalCents`); in `cart.Drawer` `extras`, `continue`, `foot` and `foot-total`
+(pinned bag footer); and in `[data-vendua="modifier-picker"]` `group-state`.
 
 `vendua check` (`no-v-namespace`) allows exactly those; any other `.v-*` or
 `[data-vendua]` selector in store CSS fails. Slot overrides stay available but are

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { cn } from '../../ui/cn.ts';
 import type { Spot } from './flow.ts';
 
@@ -21,9 +21,9 @@ export const glowOf = (accent: string | null) =>
 
 /**
  * The shop window from 1200 px: a rounded window cut into the paper beside the questions, as tall
- * as the screen, with the store standing lit on a shelf inside it. The light is the store's own
- * colour and swells once whenever an answer changed the store; one line under the shelf says where
- * the open question's answer lands.
+ * as the screen, under the store's own awning, with the store standing lit on a shelf inside it. The
+ * light is the store's colour and swells once whenever an answer changed the store; one line under
+ * the shelf says where the open question's answer lands.
  */
 export function Vitrine({
   phone,
@@ -50,7 +50,12 @@ export function Vitrine({
         className="relative flex h-full flex-col overflow-hidden rounded-xl text-on-stage depth-2"
         style={{ background: 'linear-gradient(180deg, var(--stage) 0%, var(--stage-deep) 100%)' }}
       >
-        <p className="t-label relative z-10 flex items-center gap-2 px-7 pt-6">
+        <span
+          aria-hidden
+          className="awning block h-9 shrink-0 [--awning-w:28px]"
+          style={{ '--awning': accent ?? 'var(--chart)' } as CSSProperties}
+        />
+        <p className="t-label relative z-10 flex items-center gap-2 px-7 pt-4">
           <span aria-hidden className="animate-pulse-dot size-2 rounded-full bg-spark" />
           {title}
         </p>
@@ -72,7 +77,7 @@ export function Vitrine({
         <div aria-hidden className="relative mx-6 h-px bg-stage-line">
           <span className="absolute left-1/2 top-0 h-5 w-52 -translate-x-1/2 -translate-y-1/2 rounded-[50%] bg-black/40 blur-md" />
         </div>
-        <p className="t-body relative mx-auto max-w-72 text-balance px-6 pb-7 pt-5 text-center text-on-stage-muted">
+        <p className="t-body relative mx-auto min-h-[5.75rem] max-w-80 text-balance px-6 pb-6 pt-5 text-center text-on-stage-muted">
           {line}
         </p>
       </div>

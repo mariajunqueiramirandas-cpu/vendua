@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { SlotProps } from '@vendua/kernel';
 import {
   adjustmentKind,
@@ -20,6 +20,8 @@ import {
 // conventions (name/phone/neighborhood/street/number, radios, "Continuar").
 
 export function CheckoutLayout({ steps, current, onStep, children }: SlotProps['checkout.Layout']) {
+  const at = steps.findIndex((s) => s.id === current);
+  const answered = steps.slice(0, Math.max(0, at)).filter((s) => s.recap);
   return (
     <div className="v-checkout" data-part="root">
       <ol className="v-steps" data-part="steps" aria-label="Etapas do pedido">
@@ -43,6 +45,31 @@ export function CheckoutLayout({ steps, current, onStep, children }: SlotProps['
           </li>
         ))}
       </ol>
+      {answered.length ? (
+        <ul className="v-recap" data-part="recap" aria-label="O que você já informou">
+          {answered.map((s) => (
+            <li key={s.id}>
+              <button
+                type="button"
+                className="v-recap-row"
+                data-part="recap-step"
+                data-step={s.id}
+                onClick={() => onStep(s.id)}
+              >
+                <span className="v-recap-text">
+                  <span className="v-recap-title">{s.recap!.title}</span>{' '}
+                  {s.recap!.detail ? (
+                    <span className="v-recap-detail v-num">{s.recap!.detail}</span>
+                  ) : null}
+                </span>{' '}
+                <span className="v-recap-edit">
+                  Alterar<span className="v-sr"> {s.label}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="v-checkout-body" data-part="body">
         {children}
       </div>
@@ -63,11 +90,16 @@ export function CheckoutSummary({
   const count = cart.items.reduce((n, i) => n + i.qty, 0);
   const manualQuote =
     cart.delivery?.mode === 'delivery' && cart.deliveryPolicy === 'pickup_or_quote';
+  // phones at checkout: the slip stays folded over the form, its total always in sight (CSS
+  // folds it only there; everywhere else it is simply open and the toggle isn't shown)
+  const [open, setOpen] = useState(false);
+  const foldId = useId();
   return (
     <section
       className="v-summary"
       data-vendua="checkout-summary"
       data-part="root"
+      data-open={open || undefined}
       aria-label="Resumo do pedido"
     >
       <header className="v-summary-head" data-part="head">
@@ -75,99 +107,126 @@ export function CheckoutSummary({
         <span className="v-muted v-num">
           {count} {plural(count, vocabulary.itemSingular, vocabulary.itemPlural)}
         </span>
-      </header>
-      <ul className="v-summary-lines" data-part="lines">
-        {cart.items.map((i) => (
-          <li key={i.id} className="v-summary-line">
-            <span>
-              <span className="v-summary-qty v-num">{i.qty}×</span> {i.name}
-              {i.modifiers.length || i.combo?.length ? (
-                <span className="v-muted v-line-mods"> — {lineSummary(i, currency)}</span>
-              ) : null}
-              {i.note ? (
-                <span className="v-line-note" data-part="item-note">
-                  <span className="v-sr">Observação: </span>
-                  {i.note}
-                </span>
-              ) : null}
-            </span>
-            <span className="v-num">{formatCents(i.lineTotalCents, currency)}</span>
-          </li>
-        ))}
-      </ul>
-      <dl className="v-summary-totals" data-part="totals">
-        <div>
-          <dt>Subtotal</dt>
-          <dd className="v-num" data-vendua="subtotal">
-            {formatCents(t.subtotalCents, currency)}
-          </dd>
-        </div>
-        {cart.delivery?.mode === 'delivery' && cart.deliveryPolicy !== 'pickup_only' ? (
-          <div>
-            <dt>
-              {cart.vehicle === 'car'
-                ? 'Entrega de carro'
-                : cart.vehicle === 'moto'
-                  ? 'Entrega de moto'
-                  : 'Entrega'}
-              {cart.delivery.neighborhood ? ` · ${cart.delivery.neighborhood}` : ''}
-            </dt>
-            <dd className="v-num" data-vendua="delivery-fee">
-              {manualQuote
-                ? 'A cotar'
-                : t.deliveryFeeCents > 0
-                  ? formatCents(t.deliveryFeeCents, currency)
-                  : 'grátis'}
-            </dd>
-          </div>
-        ) : null}
-        {t.discountCents ? (
-          <div data-part="discount">
-            <dt>Desconto{cart.coupon ? ` · ${cart.coupon.code}` : ''}</dt>
-            <dd className="v-num" data-vendua="discount">
-              −{formatCents(t.discountCents, currency)}
-            </dd>
-          </div>
-        ) : null}
-        {adjustKind ? (
-          <div data-part="payment-adjustment" data-kind={adjustKind}>
-            <dt>
-              {adjustKind === 'discount' ? 'Desconto' : 'Acréscimo'}
-              {paymentLabel ? ` · ${paymentLabel}` : ' do pagamento'}
-            </dt>
-            <dd className="v-num" data-vendua="payment-adjustment">
-              {adjustKind === 'discount' ? '−' : '+'}
-              {formatCents(Math.abs(adjustment), currency)}
-            </dd>
-          </div>
-        ) : null}
-        <div className="v-summary-total">
-          <dt>{manualQuote ? 'Total sem frete' : 'Total'}</dt>
-          <dd className="v-num" data-vendua="total">
-            {formatCents(t.totalCents, currency)}
-          </dd>
-        </div>
-      </dl>
-      {cart.delivery?.mode === 'delivery' &&
-      t.freeDeliveryRemainingCents != null &&
-      t.freeDeliveryThresholdCents != null ? (
-        t.freeDeliveryRemainingCents > 0 ? (
-          <div className="v-progress" data-part="free-delivery" role="status">
-            <p>
-              Faltam {formatCents(t.freeDeliveryRemainingCents, currency)} para{' '}
-              <strong>entrega grátis</strong>.
-            </p>
-            <progress
-              max={t.freeDeliveryThresholdCents}
-              value={t.freeDeliveryThresholdCents - t.freeDeliveryRemainingCents}
+        <span className="v-summary-peek v-num" data-part="peek">
+          <span key={t.totalCents}>{formatCents(t.totalCents, currency)}</span>
+        </span>
+        <button
+          type="button"
+          className="v-summary-toggle"
+          data-part="toggle"
+          aria-expanded={open}
+          aria-controls={foldId}
+          aria-label={open ? 'Recolher o pedido' : 'Ver o pedido completo'}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+            <path
+              d="m5 7.5 5 5 5-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             />
-          </div>
-        ) : (
-          <p className="v-note" data-part="free-delivery" role="status">
-            Você ganhou entrega grátis!
-          </p>
-        )
-      ) : null}
+          </svg>
+        </button>
+      </header>
+      <div className="v-summary-fold" id={foldId} data-part="details">
+        <div className="v-summary-sheet">
+          <ul className="v-summary-lines" data-part="lines">
+            {cart.items.map((i) => (
+              <li key={i.id} className="v-summary-line">
+                <span>
+                  <span className="v-summary-qty v-num">{i.qty}×</span> {i.name}
+                  {i.modifiers.length || i.combo?.length ? (
+                    <span className="v-muted v-line-mods"> — {lineSummary(i, currency)}</span>
+                  ) : null}
+                  {i.note ? (
+                    <span className="v-line-note" data-part="item-note">
+                      <span className="v-sr">Observação: </span>
+                      {i.note}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="v-num">{formatCents(i.lineTotalCents, currency)}</span>
+              </li>
+            ))}
+          </ul>
+          <dl className="v-summary-totals" data-part="totals">
+            <div>
+              <dt>Subtotal</dt>
+              <dd className="v-num" data-vendua="subtotal">
+                {formatCents(t.subtotalCents, currency)}
+              </dd>
+            </div>
+            {cart.delivery?.mode === 'delivery' && cart.deliveryPolicy !== 'pickup_only' ? (
+              <div>
+                <dt>
+                  {cart.vehicle === 'car'
+                    ? 'Entrega de carro'
+                    : cart.vehicle === 'moto'
+                      ? 'Entrega de moto'
+                      : 'Entrega'}
+                  {cart.delivery.neighborhood ? ` · ${cart.delivery.neighborhood}` : ''}
+                </dt>
+                <dd className="v-num" data-vendua="delivery-fee">
+                  {manualQuote
+                    ? 'A cotar'
+                    : t.deliveryFeeCents > 0
+                      ? formatCents(t.deliveryFeeCents, currency)
+                      : 'grátis'}
+                </dd>
+              </div>
+            ) : null}
+            {t.discountCents ? (
+              <div data-part="discount">
+                <dt>Desconto{cart.coupon ? ` · ${cart.coupon.code}` : ''}</dt>
+                <dd className="v-num" data-vendua="discount">
+                  −{formatCents(t.discountCents, currency)}
+                </dd>
+              </div>
+            ) : null}
+            {adjustKind ? (
+              <div data-part="payment-adjustment" data-kind={adjustKind}>
+                <dt>
+                  {adjustKind === 'discount' ? 'Desconto' : 'Acréscimo'}
+                  {paymentLabel ? ` · ${paymentLabel}` : ' do pagamento'}
+                </dt>
+                <dd className="v-num" data-vendua="payment-adjustment">
+                  {adjustKind === 'discount' ? '−' : '+'}
+                  {formatCents(Math.abs(adjustment), currency)}
+                </dd>
+              </div>
+            ) : null}
+            <div className="v-summary-total">
+              <dt>{manualQuote ? 'Total sem frete' : 'Total'}</dt>
+              <dd className="v-num" data-vendua="total">
+                {formatCents(t.totalCents, currency)}
+              </dd>
+            </div>
+          </dl>
+          {cart.delivery?.mode === 'delivery' &&
+          t.freeDeliveryRemainingCents != null &&
+          t.freeDeliveryThresholdCents != null ? (
+            t.freeDeliveryRemainingCents > 0 ? (
+              <div className="v-progress" data-part="free-delivery" role="status">
+                <p>
+                  Faltam {formatCents(t.freeDeliveryRemainingCents, currency)} para{' '}
+                  <strong>entrega grátis</strong>.
+                </p>
+                <progress
+                  max={t.freeDeliveryThresholdCents}
+                  value={t.freeDeliveryThresholdCents - t.freeDeliveryRemainingCents}
+                />
+              </div>
+            ) : (
+              <p className="v-note" data-part="free-delivery" role="status">
+                Você ganhou entrega grátis!
+              </p>
+            )
+          ) : null}
+        </div>
+      </div>
       {showMinOrder && t.belowMinOrder ? (
         <p className="v-alert" role="status" data-part="min-order">
           Faltam {formatCents(t.remainingMinOrderCents, currency)} para o pedido mínimo de{' '}
@@ -326,6 +385,7 @@ export function AddressForm({
   onLocate,
   locateStatus,
   zoneHint,
+  zoneOk,
   savedAddresses,
   savedAddressId,
   onPickAddress,
@@ -338,8 +398,13 @@ export function AddressForm({
     errors[k] ? { 'aria-invalid': true as const, 'aria-describedby': `checkout-${k}-error` } : {};
   if (part === 'customer') {
     return (
-      <fieldset className="v-fieldset" data-part="root">
+      <fieldset className="v-fieldset v-form-card" data-part="root">
         <legend className="v-legend">Seus dados</legend>
+        {nameOnly ? null : (
+          <p className="v-form-lead v-muted" data-part="trust">
+            Sem criar conta e sem senha.
+          </p>
+        )}
         <Field id="checkout-name" label={nameOnly ? 'Seu nome' : 'Nome'} error={err('name')}>
           <input
             id="checkout-name"
@@ -384,58 +449,17 @@ export function AddressForm({
       </fieldset>
     );
   }
-  return (
-    <fieldset className="v-fieldset" data-part="root">
-      <legend className="v-legend">Endereço de entrega</legend>
-      {savedAddresses?.length && onPickAddress ? (
-        <div
-          className="v-options v-saved-addresses"
-          role="radiogroup"
-          aria-label="Endereços salvos neste aparelho"
-          data-part="saved-addresses"
-        >
-          {savedAddresses.map((a) => (
-            <label
-              key={a.id}
-              className="v-option"
-              data-part="saved-address"
-              data-selected={savedAddressId === a.id || undefined}
-            >
-              <input
-                type="radio"
-                name="saved-address"
-                value={a.id}
-                checked={savedAddressId === a.id}
-                onChange={() => onPickAddress(a.id)}
-              />
-              <span className="v-option-label">{a.label}</span>
-              {a.detail ? <span className="v-option-detail v-muted">{a.detail}</span> : null}
-            </label>
-          ))}
-          <label
-            className="v-option"
-            data-part="saved-address"
-            data-selected={savedAddressId == null || undefined}
-          >
-            <input
-              type="radio"
-              name="saved-address"
-              value=""
-              checked={savedAddressId == null}
-              onChange={() => onPickAddress(null)}
-            />
-            <span className="v-option-label">Outro endereço</span>
-          </label>
-        </div>
-      ) : null}
+  const fields = (
+    <>
       {onLocate ? (
         <div className="v-locate" data-part="locate">
           <button
             type="button"
-            className="v-btn v-btn-ghost"
+            className="v-btn v-btn-ghost v-btn-block"
             onClick={onLocate}
             disabled={locateStatus === 'pending'}
           >
+            <TargetIcon />
             {locateStatus === 'pending' ? 'Localizando…' : 'Usar minha localização'}
           </button>
           {locateStatus === 'denied' ? (
@@ -453,52 +477,57 @@ export function AddressForm({
           ) : null}
         </div>
       ) : null}
-      {onCep ? (
-        <Field id="checkout-cep" label="CEP" error={err('cep')}>
+      <div className="v-field-row" data-cep={onCep ? true : undefined}>
+        {onCep ? (
+          <Field id="checkout-cep" label="CEP" error={err('cep')}>
+            <input
+              id="checkout-cep"
+              name="cep"
+              className="v-input v-input-short v-num"
+              inputMode="numeric"
+              autoComplete="postal-code"
+              maxLength={9}
+              placeholder="00000-000"
+              value={value.cep ?? ''}
+              onChange={(e) => {
+                const cep = maskCep(e.target.value);
+                onChange({ cep });
+                if (isValidCep(cep)) onCep(digitsOf(cep));
+              }}
+              aria-busy={cepStatus === 'pending' || undefined}
+              aria-describedby="checkout-cep-status"
+            />
+          </Field>
+        ) : null}
+        <Field id="checkout-neighborhood" label="Bairro" error={err('neighborhood')}>
           <input
-            id="checkout-cep"
-            name="cep"
-            className="v-input v-input-short"
-            inputMode="numeric"
-            autoComplete="postal-code"
-            maxLength={9}
-            placeholder="00000-000"
-            value={value.cep ?? ''}
-            onChange={(e) => {
-              const cep = maskCep(e.target.value);
-              onChange({ cep });
-              if (isValidCep(cep)) onCep(digitsOf(cep));
-            }}
-            aria-describedby="checkout-cep-status"
+            id="checkout-neighborhood"
+            name="neighborhood"
+            className="v-input"
+            list="checkout-neighborhoods"
+            maxLength={80}
+            value={value.neighborhood}
+            onChange={(e) => onChange({ neighborhood: e.target.value })}
+            {...aria('neighborhood')}
           />
-          <span id="checkout-cep-status" className="v-muted" role="status">
-            {cepStatus === 'pending'
-              ? 'Buscando endereço…'
-              : cepStatus === 'not_found'
-                ? 'CEP não encontrado — preencha à mão.'
-                : cepStatus === 'unavailable'
-                  ? 'Busca de CEP indisponível — preencha à mão.'
-                  : ''}
-          </span>
+          <datalist id="checkout-neighborhoods">
+            {neighborhoods.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
         </Field>
+      </div>
+      {onCep ? (
+        <p id="checkout-cep-status" className="v-cep-status v-muted" role="status">
+          {cepStatus === 'pending'
+            ? 'Buscando endereço…'
+            : cepStatus === 'not_found'
+              ? 'CEP não encontrado — preencha à mão.'
+              : cepStatus === 'unavailable'
+                ? 'Busca de CEP indisponível — preencha à mão.'
+                : ''}
+        </p>
       ) : null}
-      <Field id="checkout-neighborhood" label="Bairro" error={err('neighborhood')}>
-        <input
-          id="checkout-neighborhood"
-          name="neighborhood"
-          className="v-input"
-          list="checkout-neighborhoods"
-          maxLength={80}
-          value={value.neighborhood}
-          onChange={(e) => onChange({ neighborhood: e.target.value })}
-          {...aria('neighborhood')}
-        />
-        <datalist id="checkout-neighborhoods">
-          {neighborhoods.map((n) => (
-            <option key={n} value={n} />
-          ))}
-        </datalist>
-      </Field>
       <div className="v-field-row">
         <Field id="checkout-street" label="Rua" error={err('street')}>
           <StreetInput
@@ -513,7 +542,7 @@ export function AddressForm({
           <input
             id="checkout-number"
             name="number"
-            className="v-input v-input-short"
+            className="v-input v-input-short v-num"
             inputMode="numeric"
             maxLength={10}
             value={value.number}
@@ -529,6 +558,7 @@ export function AddressForm({
           className="v-input"
           autoComplete="address-line2"
           maxLength={80}
+          placeholder="Apto, bloco, casa dos fundos"
           value={value.complement}
           onChange={(e) => onChange({ complement: e.target.value })}
         />
@@ -549,12 +579,133 @@ export function AddressForm({
           />
         </Field>
       ) : null}
+    </>
+  );
+  return (
+    <fieldset className="v-fieldset v-form-card" data-part="root">
+      <legend className="v-legend">Endereço de entrega</legend>
+      {savedAddresses?.length && onPickAddress ? (
+        <SavedAddresses
+          addresses={savedAddresses}
+          selected={savedAddressId ?? null}
+          onPick={onPickAddress}
+          invalid={Object.keys(errors).length > 0}
+        >
+          {fields}
+        </SavedAddresses>
+      ) : (
+        fields
+      )}
       {zoneHint ? (
-        <p className="v-note" data-part="zone" role="status">
+        <p
+          className="v-zone"
+          data-part="zone"
+          data-tone={zoneOk === false ? 'out' : 'ok'}
+          role="status"
+        >
           {zoneHint}
         </p>
       ) : null}
     </fieldset>
+  );
+}
+
+/** The addresses this device remembers, one tap each. A chosen one is complete, so its fields
+ *  fold away until the shopper asks for them, types another, or something in them is refused. */
+function SavedAddresses({
+  addresses,
+  selected,
+  onPick,
+  invalid,
+  children,
+}: {
+  addresses: { id: string; label: string; detail?: string }[];
+  selected: string | null;
+  onPick: (id: string | null) => void;
+  invalid: boolean;
+  children: ReactNode;
+}) {
+  const [editing, setEditing] = useState(selected === null || invalid);
+  const box = useRef<HTMLDivElement>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (invalid || selected === null) setEditing(true);
+  }, [invalid, selected]);
+  useEffect(() => {
+    if (!editing || !asked.current) return;
+    asked.current = false;
+    box.current?.querySelector<HTMLElement>('input')?.focus();
+  }, [editing]);
+  const pick = (id: string | null) => {
+    setEditing(id === null);
+    onPick(id);
+  };
+  const row = (id: string | null, label: string, detail?: string) => (
+    <label
+      key={id ?? 'new'}
+      className="v-option"
+      data-part="saved-address"
+      data-selected={selected === id || undefined}
+    >
+      <input
+        type="radio"
+        name="saved-address"
+        value={id ?? ''}
+        checked={selected === id}
+        onChange={() => pick(id)}
+      />
+      <OptionIcon kind={id === null ? 'address_new' : 'address'} />
+      <span className="v-option-label">{label}</span>
+      {detail ? <span className="v-option-detail v-muted">{detail}</span> : null}
+    </label>
+  );
+  return (
+    <>
+      <div
+        className="v-options v-saved-addresses"
+        role="radiogroup"
+        aria-label="Endereços salvos neste aparelho"
+        data-part="saved-addresses"
+      >
+        {addresses.map((a) => row(a.id, a.label, a.detail))}
+        {row(null, 'Outro endereço')}
+      </div>
+      {editing ? null : (
+        <button
+          type="button"
+          className="v-link-btn v-address-edit"
+          data-part="edit-address"
+          onClick={() => {
+            asked.current = true;
+            setEditing(true);
+          }}
+        >
+          Editar este endereço
+        </button>
+      )}
+      <div ref={box} className="v-address-fields" data-part="address-fields" hidden={!editing}>
+        {children}
+      </div>
+    </>
+  );
+}
+
+function TargetIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="6.5" />
+      <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+      <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
+    </svg>
   );
 }
 
@@ -565,13 +716,17 @@ export function DeliveryOptions({
 }: SlotProps['checkout.DeliveryOptions']) {
   // Kernel 1.22 — at a table the order goes to the table: one option, already chosen
   const atTable = options.length > 0 && options.every((o) => o.mode === 'dine_in');
+  // two short answers sit side by side; a long line (a quote's terms) needs the full width
+  const split = options.length === 2 && options.every((o) => (o.detail?.length ?? 0) <= 48);
+  const note = options.find((o) => o.mode === selected)?.note;
   return (
     <fieldset className="v-fieldset" data-part="root" data-mode={atTable ? 'dine_in' : undefined}>
       <legend className="v-legend">
         {atTable ? 'Seu pedido vai para' : 'Como você quer receber?'}
       </legend>
       <div
-        className="v-options"
+        className="v-options v-modes"
+        data-layout={split ? 'split' : undefined}
         role="radiogroup"
         aria-label={atTable ? 'Mesa' : 'Entrega ou retirada'}
       >
@@ -594,14 +749,19 @@ export function DeliveryOptions({
             <OptionIcon kind={o.mode} />
             <span className="v-option-label">{o.label}</span>
             {o.detail ? <span className="v-option-detail v-muted">{o.detail}</span> : null}
-            {o.note && o.mode === selected ? (
-              <span className="v-option-note" data-part="option-note">
-                {o.note}
+            {o.eta ? (
+              <span className="v-option-eta v-num" data-part="option-eta">
+                {o.eta}
               </span>
             ) : null}
           </label>
         ))}
       </div>
+      {note ? (
+        <p className="v-option-note" data-part="option-note" role="status">
+          {note}
+        </p>
+      ) : null}
     </fieldset>
   );
 }
@@ -613,6 +773,7 @@ export function PaymentMethods({
   changeForCents,
   onChangeFor,
   changeForError,
+  totalCents,
   currency = 'BRL',
 }: SlotProps['checkout.PaymentMethods']) {
   return (
@@ -664,6 +825,7 @@ export function PaymentMethods({
           onChange={onChangeFor}
           error={changeForError}
           currency={currency}
+          {...(totalCents !== undefined ? { totalCents } : {})}
         />
       ) : null}
     </fieldset>
@@ -727,6 +889,13 @@ const OPTION_GLYPHS: Record<string, ReactNode> = {
       <path d="M21.5 11.5h-4a2 2 0 0 0 0 4h4" />
     </>
   ),
+  address: (
+    <>
+      <path d="M12 21.2s6.8-6.1 6.8-11.2a6.8 6.8 0 0 0-13.6 0c0 5.1 6.8 11.2 6.8 11.2Z" />
+      <circle cx="12" cy="10" r="2.4" />
+    </>
+  ),
+  address_new: <path d="M12 5.5v13M5.5 12h13" />,
 };
 const GLYPH_OF: Record<string, string> = {
   card_online: 'card',
@@ -769,18 +938,31 @@ function amountCents(text: string): number | null {
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
+/** The notes a shopper is likely to hand over for this total: the next ten, fifty and hundred,
+ *  then a R$ 200. Only a shortcut for typing: Core still checks the amount. */
+function likelyNotes(totalCents: number): number[] {
+  const up = (note: number) => Math.ceil(totalCents / note) * note;
+  return [...new Set([up(1000), up(5000), up(10_000), 20_000])]
+    .filter((c) => c > totalCents)
+    .sort((a, b) => a - b)
+    .slice(0, 3);
+}
+
 // Kernel 1.17 — whether it covers the total is Core's call (INVALID_CHANGE comes back as `error`)
 function CashChange({
   cents,
   onChange,
   error,
   currency,
+  totalCents,
 }: {
   cents: number | null;
   onChange: (cents: number | null) => void;
   error: string | undefined;
   currency: string;
+  totalCents?: number;
 }) {
+  const notes = totalCents && currency === 'BRL' ? likelyNotes(totalCents) : [];
   const [text, setText] = useState(() => (cents ? formatCentsParts(cents, currency).amount : ''));
   const [none, setNone] = useState(false);
   const { symbol, symbolFirst } = formatCentsParts(0, currency);
@@ -790,6 +972,25 @@ function CashChange({
       <p className="v-change-title" id="v-change-title">
         Precisa de troco?
       </p>
+      {notes.length ? (
+        <div className="v-change-notes" data-part="change-notes">
+          {notes.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className="v-chip v-num"
+              aria-pressed={!none && cents === c}
+              onClick={() => {
+                setNone(false);
+                setText(formatCentsParts(c, currency).amount);
+                onChange(c);
+              }}
+            >
+              {formatCents(c, currency).replace(/,00$/, '')}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="v-field" data-invalid={invalid || undefined}>
         <label className="v-label" htmlFor="v-change-for">
           Troco para

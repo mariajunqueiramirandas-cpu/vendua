@@ -27,15 +27,17 @@ cd storefronts/quero-pudim && bun run dev
 
 The seed makes one store, Quero Pudim, deliberately blank (no hours, delivery, Pix or menu),
 with Vinícius, phone `(22) 98179-5040`, as its owner. A blank store opens Início straight into
-`/bem-vindo`, the onboarding (`features/onboarding`): four screens, one per part of the store (a cara,
-atendimento, pagamento for the owner, cardápio), each with its questions as sections, good answers
-already filled in and one "Continuar" that saves the lot (`screens.tsx`), then the finale. The store
-assembles as it goes, as a card above the screen on phones (`StoreCard`) and in a window beside it
-from 1200 px (`Vitrine`). Core keeps where it stopped (`GET/PATCH /admin/v1/onboarding`); re-seed to
-reset and run it again. `/bem-vindo?passo=atendimento` opens one screen and goes back where it came
-from (the old step names, `?passo=horarios`, land on the screen that asks them: `flow.ts`). What's
-left is one list, `features/setup/SetupCard.tsx`, on the finale and at the top of Início. Signup
-(`/comecar`) is four screens too, with the plan on the last one. CI and fleet runs need a menu and the canary
+`/bem-vindo`, the onboarding (`features/onboarding`): five focused screens across four parts of the
+store (`cara`, `horarios`, `entrega`, `pagamento` for the owner, `cardapio`), each with good
+answers already filled in and one "continuar" that saves the lot, then the finale. Signup
+(`/comecar`) and `/bem-vindo` share one frame (`JourneyFrame`): the store takes shape under its
+striped awning as a compact sticky strip on phones (`StoreStrip`, tap "ver loja" for the
+interactive `MiniStore` sheet) and in a lit shop window beside the question from 1200 px
+(`Vitrine`). Core keeps where it stopped (`GET/PATCH /admin/v1/onboarding`); re-seed to reset and
+run it again. `/bem-vindo?passo=horarios` (or legacy aliases like `?passo=atendimento`) opens one
+screen and returns where it came from (`flow.ts`). What's left is one list,
+`features/setup/SetupCard.tsx`, on the finale and at the top of Início. Signup (`/comecar`) is four
+screens too, with the plan on the last one. CI and fleet runs need a menu and the canary
 tenants instead: `cd packages/core && bun run seed:fixtures`. `bun scripts/demo-orders.ts` needs a menu
 first (finish the onboarding), then places a few live orders.
 

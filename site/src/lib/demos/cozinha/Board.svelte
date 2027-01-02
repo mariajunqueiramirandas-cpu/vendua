@@ -317,9 +317,9 @@
 
 <style>
   /* the demo frame centres its content at its own size, so the tablet takes the stage's width
-     itself: the page column on phones, the hub's 7/12 column from 900 px */
+     itself (Demos.svelte's .stage is the container) */
   .kds {
-    width: min(720px, calc(100vw - 2 * var(--gutter)));
+    width: min(720px, 100cqi);
     container: kds / inline-size;
   }
   .board {
@@ -710,21 +710,6 @@
     line-height: 1.5;
     text-align: center;
     color: var(--ink);
-  }
-
-  @media (min-width: 900px) {
-    .kds {
-      width: min(
-        720px,
-        calc(
-          (
-              min(100vw, var(--wrap) + 2 * var(--gutter)) - 2 * var(--gutter) -
-                clamp(24px, 4vw, 56px)
-            ) *
-            7 / 12 - 8px
-        )
-      );
-    }
   }
 
   .live .status {

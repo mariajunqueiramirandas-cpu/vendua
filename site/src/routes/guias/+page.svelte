@@ -63,7 +63,7 @@
     </section>
   </div>
 
-  <Closing title="Quando quiser, a sua loja fica pronta em cerca de uma hora." />
+  <Closing title="Quando quiser, a sua loja fica pronta pelo celular." />
 </main>
 <Footer />
 

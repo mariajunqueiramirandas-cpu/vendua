@@ -1,56 +1,69 @@
-// The onboarding's words, from the admin's own wizard (apps/admin/src/features/onboarding):
-// Duá's line per step (flow.ts LINE), the question on its screen (steps.tsx, steps-more.tsx) and the
-// praise it says after an answer (each step's `next(...)`). Same order as the wizard: nome → cores →
-// como → produtos → pronto.
+// The onboarding's words, from the admin's own setup (apps/admin/src/features/onboarding): its four
+// parts in order (flow.ts CHAPTERS; Atendimento is two short screens there, one here), their titles and
+// hints, the praise Duá says on the way out, and what a store of sweets starts with (segments.ts).
 
-export type StepId = 'nome' | 'cores' | 'como' | 'produtos' | 'pronto';
+export type PartId = 'cara' | 'atendimento' | 'pagamento' | 'cardapio';
+export type StepId = PartId | 'pronto';
 export type Accent = 'caramelo' | 'floresta' | 'vinho';
-export type How = 'retirada' | 'entrega' | 'ambos';
+export type Days = 'sab' | 'todos' | 'tdom';
+export type Pay = 'pix' | 'card' | 'cash' | 'meal';
 export type Cat = 'inteiros' | 'fatias' | 'encomendas';
 
 export const NAME = 'Bolos da Nena';
 export const URL = 'bolosdanena.vendua.com.br';
 
-export const STEPS: Record<StepId, { line: string; question: string; hint?: string }> = {
-  nome: {
-    line: 'O mais importante: o nome!',
-    question: 'Como se chama a sua loja?',
-    hint: 'Esse é o nome que seus clientes vão ver.',
+export const PARTS: { id: PartId; label: string; title: string; hint: string }[] = [
+  {
+    id: 'cara',
+    label: 'A cara da loja',
+    title: 'A cara da loja',
+    hint: 'A cor e uma frase: é o que o cliente vê primeiro.',
   },
-  cores: {
-    line: 'Que tal as cores da loja?',
-    question: 'Escolha a cor da loja',
-    hint: 'Ela vai nos botões e nos detalhes.',
+  {
+    id: 'atendimento',
+    label: 'Atendimento',
+    title: 'Como você atende',
+    hint: 'Já deixei o que costuma funcionar para lojas como a sua. Confira e ajuste.',
   },
-  como: { line: 'Como o pedido chega até o cliente?', question: 'Como o cliente recebe?' },
-  produtos: {
-    line: 'A parte mais gostosa: o cardápio!',
-    question: 'O que você vende?',
+  {
+    id: 'pagamento',
+    label: 'Pagamento',
+    title: 'Como você recebe',
+    hint: 'Marque o que você aceita: o site só mostra essas opções.',
+  },
+  {
+    id: 'cardapio',
+    label: 'Cardápio',
+    title: 'Seu cardápio',
     hint: 'Toque no que entra no cardápio.',
   },
-  pronto: { line: 'Olha só o que a gente fez juntos!', question: 'Sua loja está no ar!' },
-};
-
-// the admin's colour presets (appearance/Colors.tsx PRESETS), three of them
-export const ACCENTS: { id: Accent; label: string }[] = [
-  { id: 'caramelo', label: 'caramelo' },
-  { id: 'floresta', label: 'floresta' },
-  { id: 'vinho', label: 'vinho' },
 ];
 
-export const HOWS: { id: How; label: string; praise: string; badge: string }[] = [
-  { id: 'retirada', label: 'Retirada', praise: 'Retirada, anotado!', badge: 'Retirada' },
-  { id: 'entrega', label: 'Entrega', praise: 'Entrega, anotado!', badge: 'Entrega' },
-  {
-    id: 'ambos',
-    label: 'Os dois',
-    praise: 'Retirada e entrega, que capricho!',
-    badge: 'Entrega e retirada',
-  },
+type Opt<T> = { id: T; label: string };
+
+// the admin's colour presets (appearance/Colors.tsx PRESETS), three of them
+export const ACCENTS: Opt<Accent>[] = [
+  { id: 'floresta', label: 'floresta' },
+  { id: 'caramelo', label: 'caramelo' },
+  { id: 'vinho', label: 'vinho' },
+];
+export const TAGLINES = ['Feito com carinho', 'Doce que abraça', 'Sobremesa de vó'];
+/** `short` is how the storefront says it */
+export const DAYS: (Opt<Days> & { short: string })[] = [
+  { id: 'sab', label: 'Segunda a sábado', short: 'Seg a sáb' },
+  { id: 'todos', label: 'Todos os dias', short: 'Todo dia' },
+  { id: 'tdom', label: 'Terça a domingo', short: 'Ter a dom' },
+];
+export const HOURS = '10h às 19h';
+export const PAYS: (Opt<Pay> & { short: string })[] = [
+  { id: 'pix', label: 'Pix', short: 'Pix' },
+  { id: 'card', label: 'Cartão na entrega', short: 'cartão' },
+  { id: 'cash', label: 'Dinheiro', short: 'dinheiro' },
+  { id: 'meal', label: 'Vale-refeição', short: 'vale' },
 ];
 
 // the store's real menu (scripts/assets.ts MENU), a few from each category
-export const CATS: { id: Cat; label: string }[] = [
+export const CATS: Opt<Cat>[] = [
   { id: 'inteiros', label: 'Bolos inteiros' },
   { id: 'fatias', label: 'Fatias do dia' },
   { id: 'encomendas', label: 'Encomendas' },
@@ -66,16 +79,40 @@ export const PRODUCTS: { cat: Cat; name: string; price: string }[] = [
 ];
 
 export interface Shop {
-  named: boolean;
-  accent: Accent | null;
-  how: How | null;
+  accent: Accent;
+  tagline: string;
+  days: Days;
+  pickup: boolean;
+  delivery: boolean;
+  pays: Pay[];
   cats: Cat[];
 }
 
-export const EMPTY: Shop = { named: false, accent: null, how: null, cats: [] };
+/** what the setup opens with: nothing starts blank */
+export const START: Shop = {
+  accent: 'floresta',
+  tagline: 'Feito com carinho',
+  days: 'sab',
+  pickup: true,
+  delivery: true,
+  pays: ['pix', 'card', 'cash'],
+  cats: ['inteiros'],
+};
 export const DONE: Shop = {
-  named: true,
+  ...START,
   accent: 'caramelo',
-  how: 'ambos',
+  tagline: 'Sobremesa de vó',
   cats: ['inteiros', 'fatias', 'encomendas'],
 };
+
+export const howOf = (s: Shop) =>
+  s.pickup && s.delivery ? 'Entrega e retirada' : s.delivery ? 'Entrega' : 'Retirada';
+export const daysOf = (s: Shop) => `${DAYS.find((d) => d.id === s.days)!.short}, ${HOURS}`;
+export const paysOf = (s: Shop) =>
+  PAYS.filter((p) => s.pays.includes(p.id))
+    .map((p) => p.short)
+    .join(', ');
+export const catsOf = (s: Shop) =>
+  CATS.filter((c) => s.cats.includes(c.id))
+    .map((c) => c.label)
+    .join(', ');

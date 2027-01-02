@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -53,7 +53,7 @@ import {
   PAYMENT_METHOD_LABEL,
   PAYMENT_METHOD_ORDER,
 } from '../rules/orders.ts';
-import { digitsOf, isValidCep, isValidPhone } from '../rules/phone.ts';
+import { digitsOf, isValidCep, isValidPhone, maskPhone } from '../rules/phone.ts';
 import { usePageTitle } from '../head.ts';
 import { preloadMpDevice } from '../mp-device.ts';
 import { currentTable, setTable, tableName, useTableSession } from '../table.ts';
@@ -328,7 +328,7 @@ export function CheckoutPage() {
   const [locateStatus, setLocateStatus] = useState<
     'idle' | 'pending' | 'located' | 'denied' | 'out_of_zone'
   >('idle');
-  const [zoneHint, setZoneHint] = useState<string | undefined>();
+  const [zoneHint, setZoneHint] = useState<{ text: string; ok: boolean } | undefined>();
   const [notes, setNotes] = useState(() => restored?.notes ?? '');
   const [scheduledFor, setScheduledFor] = useState<string | undefined>(
     () => restored?.scheduledFor ?? undefined,
@@ -411,6 +411,14 @@ export function CheckoutPage() {
   const [changeFor, setChangeFor] = useState<number | null>(() => restored?.changeFor ?? null);
   const [changeError, setChangeError] = useState<string | undefined>();
   const [errors, setErrors] = useState<Partial<Record<keyof CustomerDraft, string>>>({});
+  const formRef = useRef<HTMLFormElement>(null);
+  // a refused "Continuar" takes the shopper to the first field to fix, which may be off screen
+  const toFirstError = useRef(false);
+  useEffect(() => {
+    if (!toFirstError.current) return;
+    toFirstError.current = false;
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [errors]);
   const [deliveryIssue, setDeliveryIssue] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const submitting = useRef(false);
@@ -665,6 +673,14 @@ export function CheckoutPage() {
     (quoteUnavailable
       ? 'Indisponível agora'
       : 'A loja informa o valor do frete para você revisar e pagar.');
+  // an encomenda goes on its date, so minutes would mislead
+  const showEta = !encomenda && !scheduledFor;
+  const deliveryEta =
+    showEta && deliveryOk && !manualQuote && !byDistance
+      ? deliveryWords(summary, currency)?.eta
+      : undefined;
+  const pickupEta =
+    showEta && pickupOk && summary.pickup ? `~${summary.pickup.prepMinutes} min` : undefined;
   const options: DeliveryOption[] = atTable
     ? [
         {
@@ -684,6 +700,7 @@ export function CheckoutPage() {
                   : deliveryDetail
                     ? { detail: deliveryDetail }
                     : {}),
+                ...(deliveryEta ? { eta: deliveryEta } : {}),
                 disabled: !deliveryOk,
               },
             ]
@@ -693,6 +710,7 @@ export function CheckoutPage() {
           label: 'Retirada',
           detail: store?.pickup?.address ?? store?.address ?? 'na loja',
           ...(store?.pickup?.instructions ? { note: store.pickup.instructions } : {}),
+          ...(pickupEta ? { eta: pickupEta } : {}),
           disabled: !pickupOk,
         },
       ];
@@ -887,6 +905,15 @@ export function CheckoutPage() {
     setPinStatus(pin ? 'confirmed' : 'idle');
   };
 
+  // a CEP or a picked street leaves the number to type: move there, unless the shopper has
+  // already gone to another field
+  const askNumber = (from: string, filled: { street: boolean; number: boolean }) => {
+    if (!filled.street || filled.number) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement?.id === from) document.getElementById('checkout-number')?.focus();
+    });
+  };
+
   const pickStreet = (id: string) => {
     const s = places[Number(id)];
     if (!s) return;
@@ -900,6 +927,7 @@ export function CheckoutPage() {
     if (s.city) setCepPlace((c) => c ?? { city: s.city, state: s.state });
     picked.current = s.precision;
     if (byDistance) setMapAt({ center: { lat: s.lat, lng: s.lng }, precision: s.precision });
+    askNumber('checkout-street', { street: true, number: !!(s.number || draft.number.trim()) });
   };
 
   const onCep = async (cep: string) => {
@@ -907,27 +935,25 @@ export function CheckoutPage() {
     if (!r) return;
     const a = r.address;
     setCepPlace({ city: a.city, state: a.state });
-    // under distance pricing the pin, not the bairro, decides the fee
-    if (byDistance || manualQuote) {
-      setDraft((d) => ({
-        ...d,
-        street: d.street.trim() ? d.street : (a.street ?? ''),
-        neighborhood: d.neighborhood.trim() ? d.neighborhood : (a.neighborhood ?? ''),
-      }));
-      return;
-    }
     setDraft((d) => ({
       ...d,
       street: d.street.trim() ? d.street : (a.street ?? ''),
       neighborhood: d.neighborhood.trim() ? d.neighborhood : (a.neighborhood ?? ''),
     }));
-    setZoneHint(
-      r.zone.eligible
+    askNumber('checkout-cep', {
+      street: !!(draft.street.trim() || a.street),
+      number: !!draft.number.trim(),
+    });
+    // under distance pricing the pin, not the bairro, decides the fee
+    if (byDistance || manualQuote) return;
+    setZoneHint({
+      ok: r.zone.eligible,
+      text: r.zone.eligible
         ? `Entrega para ${a.neighborhood ?? 'esse CEP'}: ${
             (r.zone.feeCents ?? 0) > 0 ? money(r.zone.feeCents!) : 'grátis'
           }${r.zone.etaMin != null ? ` · ${r.zone.etaMin}–${r.zone.etaMax} min` : ''}`
         : `${a.neighborhood ?? 'Esse CEP'} fica fora da área de entrega${pickupOk ? ' — retirada continua disponível' : ''}.`,
-    );
+    });
   };
 
   const onLocate = () => {
@@ -947,11 +973,12 @@ export function CheckoutPage() {
           }
           setCoords(c);
           setLocateStatus('located');
-          setZoneHint(
-            `Entrega${r.distanceKm != null ? ` a ${r.distanceKm.toLocaleString(LOCALE)} km` : ''}: ${
+          setZoneHint({
+            ok: true,
+            text: `Entrega${r.distanceKm != null ? ` a ${r.distanceKm.toLocaleString(LOCALE)} km` : ''}: ${
               (r.feeCents ?? 0) > 0 ? money(r.feeCents!) : 'grátis'
             }`,
-          );
+          });
         } catch {
           setLocateStatus('idle');
         }
@@ -995,6 +1022,7 @@ export function CheckoutPage() {
   const advance = async () => {
     if (step === 'entrega' && noHandover) return;
     const e = validate(step, draft, deliveryMode, coords !== null);
+    toFirstError.current = Object.keys(e).length > 0;
     setErrors(e);
     const needPin = step === 'entrega' && deliveryMode === 'delivery' && !!byDistance && !coords;
     if (needPin)
@@ -1158,15 +1186,52 @@ export function CheckoutPage() {
       ? (atTable && TABLE_COPY[error.code]) || errorCopy(error.code)
       : null;
   const labelOf = (id: StepId) => (atTable && id === 'entrega' ? 'Mesa' : LABEL[id]);
-  const steps: CheckoutStep[] = ORDER.map((id) => ({ id, label: labelOf(id), done: done.has(id) }));
+  // what each finished step holds, so the next ones can show it beside the form. The fee is
+  // Core's, and only while the cart still is for this very address
+  const delivered = cart.delivery && deliveryAreaKey(cart.delivery) === selectedArea;
+  const recapOf = (id: StepId): CheckoutStep['recap'] => {
+    if (id === 'dados')
+      return {
+        title: draft.name.trim(),
+        ...(atTable ? {} : { detail: maskPhone(draft.phone) }),
+      };
+    if (id !== 'entrega') return undefined;
+    if (atTable) return { title: tableName(table!.label) };
+    if (mode === 'pickup') {
+      const where = store?.pickup?.address ?? store?.address;
+      return { title: 'Retirada na loja', ...(where ? { detail: where } : {}) };
+    }
+    const fee = manualQuote
+      ? 'Frete a cotar'
+      : delivered
+        ? cart.totals.deliveryFeeCents > 0
+          ? `Entrega ${money(cart.totals.deliveryFeeCents)}`
+          : 'Entrega grátis'
+        : 'Entrega';
+    return { title: addressLabel(addressOf(draft)).label, detail: fee };
+  };
+  const steps: CheckoutStep[] = ORDER.map((id) => {
+    const recap = done.has(id) ? recapOf(id) : undefined;
+    return { id, label: labelOf(id), done: done.has(id), ...(recap?.title ? { recap } : {}) };
+  });
 
   return (
     <main id="main" className="v-page" data-vendua-page="checkout">
       <h1 className="v-page-title">Finalizar pedido</h1>
       <div className="v-checkout-grid">
+        {/* first in the document: phones show it folded above the form, wide screens beside it */}
+        <Slot
+          name="checkout.Summary"
+          cart={pricedTotals ? { ...cart, totals: pricedTotals } : cart}
+          currency={currency}
+          vocabulary={vocabulary}
+          showMinOrder={!storeLoading && !separateMinimums}
+          {...(pricedTotals && payLabel ? { paymentLabel: payLabel } : {})}
+        />
         <Slot name="checkout.Layout" steps={steps} current={step} onStep={(id) => setStep(id)}>
           <form
             key={step}
+            ref={formRef}
             noValidate
             data-step={step}
             data-dir={stepDir.current}
@@ -1267,7 +1332,9 @@ export function CheckoutPage() {
                               : 'idle'
                     }
                     {...(canLocate && !byDistance ? { onLocate, locateStatus } : {})}
-                    {...(zoneHint && !byDistance && !manualQuote ? { zoneHint } : {})}
+                    {...(zoneHint && !byDistance && !manualQuote
+                      ? { zoneHint: zoneHint.text, zoneOk: zoneHint.ok }
+                      : {})}
                     {...(saved.length
                       ? {
                           savedAddresses: saved.map((a, i) => ({
@@ -1346,6 +1413,11 @@ export function CheckoutPage() {
                       <span>Sinal hoje, por Pix</span>
                       <strong>{money(sinalTotals.depositCents)}</strong>
                     </p>
+                    <span
+                      className="v-sinal-split"
+                      aria-hidden="true"
+                      style={{ '--_v-share': `${cart.sinal.percent}%` } as CSSProperties}
+                    />
                     <p className="v-sinal-row v-muted">
                       <span>
                         Restante, por Pix antes do dia ou{' '}
@@ -1373,6 +1445,9 @@ export function CheckoutPage() {
                     setChangeError(undefined);
                   }}
                   currency={currency}
+                  {...(pricing || manualQuote
+                    ? {}
+                    : { totalCents: (pricedTotals ?? cart.totals).totalCents })}
                   {...(methods.some((m) => m.id === 'cash')
                     ? {
                         changeForCents: changeFor,
@@ -1458,20 +1533,36 @@ export function CheckoutPage() {
                   }
                   aria-busy={pending || undefined}
                 >
-                  {pending
-                    ? 'Enviando…'
-                    : manualQuote
-                      ? 'Solicitar cotação'
-                      : sinalNow && sinalTotals?.depositCents && !pricing
-                        ? `Confirmar · sinal de ${money(sinalTotals.depositCents)}`
-                        : `${pay === 'card_online' ? 'Ir para o pagamento' : 'Confirmar pedido'}${
-                            pricing ? '' : ` · ${money((pricedTotals ?? cart.totals).totalCents)}`
-                          }`}
+                  {pending ? (
+                    'Enviando…'
+                  ) : manualQuote ? (
+                    'Solicitar cotação'
+                  ) : (
+                    <>
+                      {sinalNow && sinalTotals?.depositCents && !pricing
+                        ? 'Confirmar'
+                        : pay === 'card_online'
+                          ? 'Ir para o pagamento'
+                          : 'Confirmar pedido'}
+                      {pricing ? null : (
+                        <>
+                          <span className="v-btn-sep"> · </span>
+                          <span className="v-btn-total">
+                            {sinalNow && sinalTotals?.depositCents
+                              ? `sinal de ${money(sinalTotals.depositCents)}`
+                              : money((pricedTotals ?? cart.totals).totalCents)}
+                          </span>
+                        </>
+                      )}
+                    </>
+                  )}
                 </button>
               ) : (
                 <button
                   type="submit"
                   className="v-btn v-btn-accent"
+                  data-next=""
+                  aria-busy={syncing || undefined}
                   disabled={syncing || (step === 'entrega' && noHandover)}
                 >
                   Continuar
@@ -1501,14 +1592,6 @@ export function CheckoutPage() {
             ) : null}
           </form>
         </Slot>
-        <Slot
-          name="checkout.Summary"
-          cart={pricedTotals ? { ...cart, totals: pricedTotals } : cart}
-          currency={currency}
-          vocabulary={vocabulary}
-          showMinOrder={!storeLoading && !separateMinimums}
-          {...(pricedTotals && payLabel ? { paymentLabel: payLabel } : {})}
-        />
       </div>
     </main>
   );

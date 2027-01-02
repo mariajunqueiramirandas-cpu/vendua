@@ -1,4 +1,6 @@
 import { useId, type ReactNode } from 'react';
+import { cn } from '../../ui/cn.ts';
+import type { SegmentId } from './segments.ts';
 
 // The storefront's stand-in art (storefronts/_template/sections/_shared/DishArt.tsx), redrawn here
 // because the admin can't import a storefront: the onboarding's phone wears the same cover print
@@ -113,6 +115,78 @@ export function DishGlyph({ dish, className }: { dish: Dish; className?: string 
         strokeLinejoin="round"
       >
         {DRAWINGS[dish]}
+      </g>
+    </svg>
+  );
+}
+
+// what each kind of store sells, in the same hand. These four dishes exist only here: the storefront
+// has no such stand-in, so the preview never draws them
+const KINDS: Record<SegmentId, ReactNode> = {
+  doces: DRAWINGS.flan,
+  salgados: (
+    <>
+      <path d="M32 10c4 9 17 18 17 30 0 8.5-7.5 14-17 14s-17-5.5-17-14c0-12 13-21 17-30Z" />
+      <path d="M25 37l1.2 1.2M35 31l1.2 1.2M39 43l1.2 1.2M29 47l1.2 1.2M32 39l1.2 1.2" />
+    </>
+  ),
+  pizzaria: DRAWINGS.pizza,
+  lanches: DRAWINGS.burger,
+  marmitas: DRAWINGS.bowl,
+  acai: DRAWINGS.pop,
+  padaria: (
+    <>
+      <path d="M11 41c0-10.5 9-18 21-18s21 7.5 21 18c0 5.5-3.5 9-8.5 9h-25c-5 0-8.5-3.5-8.5-9Z" />
+      <path d="M21 30.5l5 8M31 27l5 8.5M41 29l4.5 8" />
+    </>
+  ),
+  japonesa: (
+    <>
+      <path d="M10 36c4-11 13-17 24-17 10 0 17 6 20 15-6 3.5-12-.5-18 .5S19 41 10 36Z" />
+      <path d="M14 38v5c0 5 3 8 8 8h20c5 0 8-3 8-8v-7.5" />
+      <path d="M25 22l6 11.5M36 19.5l6 14" />
+    </>
+  ),
+  bebidas: (
+    <>
+      <path d="M27 9h10v8c0 4.5 6 7 6 14v20a4 4 0 0 1-4 4H25a4 4 0 0 1-4-4V31c0-7 6-9.5 6-14Z" />
+      <path d="M27 14h10M21 34h22M21 46h22" />
+    </>
+  ),
+  artesanato: DRAWINGS.box,
+  outro: DRAWINGS.cloche,
+};
+
+/** What a kind of store sells, in the theme's ink; chosen, it gets its lime highlight. */
+export function KindGlyph({
+  kind,
+  on,
+  className,
+}: {
+  kind: SegmentId;
+  on: boolean;
+  className?: string;
+}) {
+  return (
+    <svg viewBox="0 0 64 64" aria-hidden focusable="false" className={className}>
+      <circle
+        cx="40"
+        cy="27"
+        r="14"
+        className={cn(
+          'fill-spark transition-opacity duration-(--duration-quick)',
+          // on a dark ground the lime sits behind light lines: kept low so they still read
+          on ? 'opacity-100 noite:opacity-35' : 'opacity-0',
+        )}
+      />
+      <g
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {KINDS[kind]}
       </g>
     </svg>
   );

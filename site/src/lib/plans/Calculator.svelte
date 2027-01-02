@@ -24,17 +24,29 @@
   const low = $derived(commission(sales, APP_OWN_DELIVERY_BPS));
   const high = $derived(commission(sales, APP_DELIVERY_BPS));
   const scale = $derived(Math.max(high, plan));
-  const pct = (c: number) => `${((c / scale) * 100).toFixed(2)}%`;
 
-  const result = $derived(
+  // the money that stays, large; the line under it says what it is, or why there's none
+  const gain = $derived(
+    high <= plan
+      ? null
+      : low >= plan
+        ? `${brl(low - plan)} a ${brl(high - plan)}`
+        : `até ${brl(high - plan)}`,
+  );
+  const line = $derived(
     !sales
       ? 'Digite quanto a loja vende num mês.'
       : low >= plan
-        ? `${brl(low - plan)} a ${brl(high - plan)} a mais por mês no seu bolso.`
+        ? `a mais por mês no seu bolso, com o ${bandeira.short} no lugar da comissão.`
         : high > plan
-          ? `Até ${brl(high - plan)} a mais por mês no seu bolso, se o app faz a entrega. Com entrega própria, a comissão (${brl(low)}) fica abaixo do ${bandeira.short}.`
+          ? `a mais por mês no seu bolso, se o app faz a entrega. Com entrega própria, a comissão (${brl(low)}) fica abaixo do ${bandeira.short}.`
           : `Vendendo ${brl(sales)} por mês, a comissão do app fica abaixo dos ${brl(plan)} do ${bandeira.short}.`,
   );
+  const bars = $derived([
+    { id: 'high', name: 'Comissão com entrega do app', note: '23% das vendas', c: high },
+    { id: 'low', name: 'Comissão com entrega própria', note: '12% das vendas', c: low },
+    { id: 'plan', name: bandeira.name, note: 'o plano do mês, e só', c: plan },
+  ]);
 
   // keep the dots as you type, and the caret where it was among the digits
   function onInput(e: Event & { currentTarget: HTMLInputElement }) {
@@ -52,8 +64,8 @@
 <div class="calc">
   <div class="ask">
     <h3 class="t-title-1" id="calc-t">
-      {#if live}<label for="vendas">Quanto você vende por mês?</label>{:else}Quanto você vende por
-        mês?{/if}
+      {#if live}<label for="vendas">Quanto você vende por mês num app?</label>{:else}Quanto você
+        vende por mês num app?{/if}
     </h3>
     {#if live}
       <div class="field">
@@ -83,32 +95,25 @@
     {/if}
   </div>
 
-  <div class="answer">
-    <div class="side app">
-      <p class="who">Num app de entrega, só de comissão</p>
-      <p class="figs tnum">
-        <span class="fig"><b>{brl(low)}</b><small>12%, entrega própria</small></span>
-        <span class="to">a</span>
-        <span class="fig"><b>{brl(high)}</b><small>23%, entrega do app</small></span>
-      </p>
-      <div class="bar" aria-hidden="true">
-        <i class="seg own" style="width: {pct(low)}"></i>
-        <i class="seg more" style="width: {pct(high - low)}"></i>
-      </div>
-    </div>
-
-    <div class="side us">
-      <p class="who">No {bandeira.name}</p>
-      <p class="figs tnum">
-        <span class="fig"><b>{brl(plan)}</b><small>por mês, sem comissão</small></span>
-      </p>
-      <div class="bar" aria-hidden="true">
-        <i class="seg plan" style="width: {pct(plan)}"></i>
-      </div>
-    </div>
-
-    <p class="result tnum" aria-live="polite">{result}</p>
+  <div class="gain tnum" aria-live="polite">
+    {#if gain}<p class="big">{gain}</p>{/if}
+    <p class="line">{line}</p>
   </div>
+
+  <!-- one scale for the three: the plan's bar is as short as it really is next to the commission -->
+  <ul class="bars tnum" role="list">
+    {#each bars as b (b.id)}
+      <li>
+        <span class="who"><b>{b.name}</b> <small>{b.note}</small></span>
+        <span class="track">
+          <span class="bar" aria-hidden="true"
+            ><i class={b.id} style="--p: {(b.c / scale).toFixed(4)}"></i></span
+          >
+          <strong>{brl(b.c)}</strong>
+        </span>
+      </li>
+    {/each}
+  </ul>
 
   <p class="fonte" id="calc-fonte">
     Comissões do iFood publicadas em blog-parceiros.ifood.com.br/taxas-ifood (atualizado em
@@ -118,21 +123,17 @@
 </div>
 
 <style>
+  p {
+    margin: 0;
+  }
   .calc {
     display: grid;
-    gap: 22px 48px;
-    padding: clamp(22px, 4vw, 40px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    padding: 24px 20px;
     border-radius: var(--radius-xl);
     background: var(--surface);
-    box-shadow: var(--shadow-e2);
-  }
-  @media (min-width: 900px) {
-    .calc {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    }
-    .fonte {
-      grid-column: 1 / -1;
-    }
+    box-shadow: var(--shadow-e2), var(--highlight);
   }
   .ask {
     display: grid;
@@ -141,14 +142,7 @@
     min-width: 0;
   }
   h3 {
-    max-width: 14ch;
-  }
-  @media (max-width: 559px) {
-    h3 {
-      max-width: none;
-      font-size: 1.375rem;
-      line-height: 1.75rem;
-    }
+    max-width: 18ch;
   }
   label {
     cursor: pointer;
@@ -157,7 +151,7 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
-    max-width: 320px;
+    max-width: 340px;
     padding: 10px 16px;
     border-radius: var(--radius-md);
     background: var(--surface-sunken);
@@ -168,7 +162,7 @@
   }
   .cur {
     font: 600 1.375rem/1 var(--font-display);
-    color: var(--ink-muted);
+    color: color-mix(in srgb, var(--ink) 50%, var(--ink-muted));
   }
   input {
     flex: 1;
@@ -220,126 +214,111 @@
     font: 600 1.25rem/1.3 var(--font-display);
   }
 
-  .answer {
+  .gain {
     display: grid;
-    gap: 18px;
+    align-content: end;
+    gap: 10px;
     min-width: 0;
   }
-  .side {
-    display: grid;
-    gap: 8px;
+  .big {
+    font: 700 clamp(2rem, 1.1rem + 4vw, 3.75rem) / 1 var(--font-display);
+    letter-spacing: -0.05em;
+    text-wrap: balance;
   }
-  .who {
-    font-size: 0.9375rem;
-    font-weight: 600;
+  .line {
+    max-width: 44ch;
+    font-size: 1.0625rem;
+    line-height: 1.5;
     color: color-mix(in srgb, var(--ink) 50%, var(--ink-muted));
   }
-  .figs {
+
+  /* the values share one column as wide as the longest, so every bar is drawn on the same scale and no
+     value leaves the card */
+  .bars {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 16px 10px;
+    margin: 0;
+    padding: 20px 0 0;
+    border-top: 1px solid var(--line-strong);
+    list-style: none;
+  }
+  .bars li {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    row-gap: 6px;
+  }
+  .who {
+    grid-column: 1 / -1;
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 4px 14px;
+    align-items: baseline;
+    gap: 0 8px;
+    line-height: 1.35;
   }
-  .fig {
-    display: grid;
+  .who b {
+    font-weight: 650;
   }
-  .fig b {
-    font: 700 1.75rem/1.1 var(--font-display);
-    letter-spacing: -0.02em;
+  .who small {
+    font-size: 0.875rem;
+    color: color-mix(in srgb, var(--ink) 50%, var(--ink-muted));
   }
-  .fig small {
-    font-size: 0.8125rem;
-    color: var(--ink-muted);
-  }
-  .to {
-    padding-top: 0.45em;
-    color: var(--ink-muted);
+  .track {
+    display: contents;
   }
   .bar {
-    display: flex;
-    height: 12px;
-    border-radius: 999px;
-    background: var(--surface-sunken);
-    overflow: hidden;
+    min-width: 0;
   }
-  .seg {
-    height: 100%;
+  .bar i {
+    display: block;
+    width: max(6px, calc(100% * var(--p)));
+    height: 30px;
+    border-radius: 0 5px 5px 0;
+    background: var(--warning);
     transition: width var(--duration-smooth) var(--ease-soft);
   }
-  .own {
-    background: var(--warning);
-  }
-  .more {
-    background: color-mix(in srgb, var(--warning) 40%, transparent);
-  }
-  .plan {
+  .bar .plan {
     background: var(--success);
-    border-radius: 999px;
   }
-  .result {
-    padding-top: 16px;
-    border-top: 2px dashed var(--line-strong);
-    font: 600 1.25rem/1.35 var(--font-display);
-    letter-spacing: -0.01em;
+  .track strong {
+    font: 700 1.1875rem/1 var(--font-display);
+    letter-spacing: -0.02em;
+    text-align: right;
+    white-space: nowrap;
   }
+
   .fonte {
     max-width: 92ch;
     font-size: 0.8125rem;
-    line-height: 1.45;
+    line-height: 1.5;
     color: var(--ink-muted);
   }
-  @media (prefers-reduced-motion: reduce) {
-    .seg {
-      transition: none;
-    }
-  }
-  @media (max-width: 559px) {
+  @media (min-width: 900px) {
     .calc {
-      gap: 14px;
-      padding: 16px 16px 18px;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: 36px 56px;
+      padding: 44px;
     }
-    .ask {
-      gap: 12px;
-    }
-    .answer {
-      gap: 12px;
-    }
-    .side {
-      gap: 6px;
-    }
-    .fig b {
-      font-size: 1.5rem;
-    }
-    .result {
-      padding-top: 12px;
-      font-size: 1.125rem;
-    }
+    .bars,
     .fonte {
-      font-size: 0.75rem;
-    }
-    /* the plan's side is one number: label and price share a line */
-    .us {
-      grid-template-columns: 1fr auto;
-      align-items: end;
-    }
-    .us .who {
-      align-self: center;
-    }
-    .us .fig {
-      justify-items: end;
-      text-align: right;
-    }
-    .us .bar {
       grid-column: 1 / -1;
     }
-    .bar {
-      height: 8px;
+    .bars {
+      grid-template-columns: 17rem minmax(0, 1fr) auto;
+      gap: 12px 24px;
+      padding-top: 32px;
     }
-    .field {
-      padding-block: 8px;
+    .who {
+      grid-column: auto;
+      display: grid;
     }
-    input {
-      font-size: 1.75rem;
+    .bar i {
+      height: 44px;
+    }
+    .track strong {
+      font-size: 1.5rem;
     }
   }
 </style>

@@ -1,26 +1,25 @@
 <script lang="ts">
   import CallMe from '$lib/components/CallMe.svelte';
-  import Dua, { type Pose } from '$lib/components/Dua.svelte';
+  import Dua from '$lib/components/Dua.svelte';
   import Section from '$lib/components/Section.svelte';
   import Start from '$lib/components/Start.svelte';
   import { site } from '$lib/content';
+  import { PARTS } from '$lib/demos/loja/script';
   import { plans } from '$lib/plans/live.svelte';
 
-  const steps: { pose: Pose; title: string; text: string }[] = [
+  // the same steps are the home's HowTo in +page.svelte: keep the two in step
+  const steps = [
     {
-      pose: 'avatar-ola',
-      title: 'Você conta como vende',
-      text: 'O que sai da sua cozinha, onde você entrega e como recebe. Do seu jeito, com as suas palavras.',
+      title: 'Você faz um cadastro rápido',
+      text: 'O nome da loja, o que você vende, o seu WhatsApp e o plano. O endereço já sai com o nome da loja.',
     },
     {
-      pose: 'personalizar',
-      title: 'O Duá monta a loja com você',
-      text: 'São 8 perguntinhas, uma de cada vez, e a loja vai se montando do lado. Em cerca de uma hora ela está no ar.',
+      title: 'O Duá já deixa a loja encaminhada',
+      text: 'Cada parte abre com sugestões para o que você vende, como horários e formas de pagamento. Você confere, troca o que quiser e vê a loja mudar na hora.',
     },
     {
-      pose: 'sucesso',
       title: 'Chega o primeiro pedido',
-      text: 'O celular apita, você aceita direto da notificação e começa a preparar. Daí em diante a loja anda com você.',
+      text: 'O celular toca, você aceita direto da notificação e começa a preparar. Daí em diante a loja anda com você.',
     },
   ];
 
@@ -40,50 +39,65 @@
       ? `${t}; ${names(paid).replace(/^No/, 'no')}, paga o primeiro mês.`
       : `${t}.`;
   };
-  const faq: { q: string; a: string }[] = $derived([
+  const faq: { name: string; items: { q: string; a: string }[] }[] = $derived([
     {
-      q: 'Já posso criar a minha loja?',
-      a: `Pode, o cadastro está aberto. Você escolhe o plano, dá o nome da loja e confirma o seu WhatsApp. ${start()}${pangolim.available ? '' : ` O ${pangolim.short} ainda não está aberto para assinatura.`}`,
+      name: 'Antes de começar',
+      items: [
+        {
+          q: 'Já posso criar a minha loja?',
+          a: `Pode, o cadastro está aberto. Você escolhe o plano, dá o nome da loja e confirma o seu WhatsApp. ${start()}${pangolim.available ? '' : ` O ${pangolim.short} ainda não está aberto para assinatura.`}`,
+        },
+        {
+          q: 'Preciso entender de tecnologia?',
+          a: 'Não. Se você usa o WhatsApp, dá conta. O Duá já deixa a loja com sugestões para o que você vende, e você só confere. No dia a dia é chegou pedido, você aceita.',
+        },
+        {
+          q: 'Posso mudar a loja depois?',
+          a: 'Quando quiser. Em Aparência você mexe na página da loja e nas cores, e vê exatamente como vai ficar antes de publicar. Se uma cor ficar difícil de ler, o app avisa.',
+        },
+        {
+          q: 'Tem fidelidade ou multa para cancelar?',
+          a: 'Não. Você cancela quando quiser, em Conta e plano, sem multa e sem ligar para ninguém. O plano vale até o fim do mês que você já pagou.',
+        },
+      ],
     },
     {
-      q: 'O que é o Duá?',
-      a: `É o vendedor com IA no WhatsApp da sua loja: atende os seus clientes e fecha o pedido com eles, sempre com os preços e os horários da loja. É o mesmo Duá que monta a loja com você e que você encontra no app. Para o cliente, ele se apresenta como assistente virtual da sua loja, nunca como uma pessoa. Vem no ${bandeira.short}, com ${bandeira.conversations} conversas por mês${bandeira.trial && bandeira.trialConversations ? ` (${bandeira.trialConversations} durante o teste)` : ''}, e no ${pangolim.short}, com ${pangolim.conversations}. Cada cliente que fala com o Duá conta uma conversa a cada 24 horas.`,
+      name: 'Pedidos e dinheiro',
+      items: [
+        {
+          q: 'A Venduá cobra alguma coisa por pedido?',
+          a: 'Não. A Venduá cobra só o plano do mês, venda a loja 10 ou 1.000 pedidos. O Mercado Pago desconta a taxa dele de cada pagamento online, como em qualquer maquininha; Pix com chave e dinheiro na entrega não passam por ele.',
+        },
+        {
+          q: 'Quais formas de pagamento dá para aceitar?',
+          a: 'Pix e cartão de crédito online pelo Mercado Pago; cartão na sua maquininha, dinheiro, vale-refeição e até formas próprias da região na entrega ou na retirada. Você escolhe o que vale em cada modo. No PDV, a equipe registra crédito, débito, vale, Pix e dinheiro, inclusive pagamentos divididos.',
+        },
+        {
+          q: 'O Pix cai onde?',
+          a: 'Direto na sua conta do Mercado Pago quando ele está conectado. Sem ele, o cliente paga na sua chave Pix e você confere no banco antes de marcar como pago.',
+        },
+        {
+          q: 'Meus clientes precisam baixar app ou criar conta?',
+          a: 'Não. Eles abrem o link da sua loja no navegador, escolhem e pagam, sem cadastro e sem senha. Depois acompanham o pedido pela mesma página.',
+        },
+      ],
     },
     {
-      q: 'Tem fidelidade ou multa para cancelar?',
-      a: 'Não. Você cancela quando quiser, em Conta e plano, sem multa e sem ligar para ninguém. O plano vale até o fim do mês que você já pagou.',
-    },
-    {
-      q: 'A Venduá cobra alguma coisa por pedido?',
-      a: 'Não. A Venduá cobra só o plano do mês, venda a loja 10 ou 1.000 pedidos. O Mercado Pago desconta a taxa dele de cada pagamento online, como em qualquer maquininha; Pix com chave e dinheiro na entrega não passam por ele.',
-    },
-    {
-      q: 'Preciso entender de tecnologia?',
-      a: 'Não. Se você usa o WhatsApp, dá conta. O Duá pergunta uma coisa de cada vez, e no dia a dia é chegou pedido, você aceita.',
-    },
-    {
-      q: 'Meus clientes precisam baixar app ou criar conta?',
-      a: 'Não. Eles abrem o link da sua loja no navegador, escolhem e pagam, sem cadastro e sem senha. Depois acompanham o pedido pela mesma página.',
-    },
-    {
-      q: 'Quais formas de pagamento dá para aceitar?',
-      a: 'Pix e cartão de crédito online pelo Mercado Pago; cartão na sua maquininha, dinheiro, vale-refeição e até formas próprias da região na entrega ou na retirada. Você escolhe o que vale em cada modo. No PDV, a equipe registra crédito, débito, vale, Pix e dinheiro, inclusive pagamentos divididos.',
-    },
-    {
-      q: 'O Pix cai onde?',
-      a: 'Direto na sua conta do Mercado Pago quando ele está conectado. Sem ele, o cliente paga na sua chave Pix e você confere no banco antes de marcar como pago.',
-    },
-    {
-      q: 'Funciona no meu celular?',
-      a: 'Funciona no Android e no iPhone. O app instala pelo navegador, sem loja de aplicativos, e abre mesmo sem internet com os últimos dados. Na cozinha, a tela fica ligada.',
-    },
-    {
-      q: 'Posso mudar a loja depois?',
-      a: 'Quando quiser. Em Aparência você mexe na página da loja e nas cores, e vê exatamente como vai ficar antes de publicar. Se uma cor ficar difícil de ler, o app avisa.',
-    },
-    {
-      q: 'Dá pra ter mais gente cuidando?',
-      a: 'Dá. Você chama a sua equipe e escolhe o papel de cada um: dono, gerente ou atendente. E o app guarda quem fez o quê.',
+      name: 'No dia a dia',
+      items: [
+        {
+          q: 'O que é o Duá?',
+          a: `É o vendedor com IA no WhatsApp da sua loja: atende os seus clientes e fecha o pedido com eles, sempre com os preços e os horários da loja. É o mesmo Duá que monta a loja com você e que você encontra no app. Para o cliente, ele se apresenta como assistente virtual da sua loja, nunca como uma pessoa. Vem no ${bandeira.short}, com ${bandeira.conversations} conversas por mês${bandeira.trial && bandeira.trialConversations ? ` (${bandeira.trialConversations} durante o teste)` : ''}, e no ${pangolim.short}, com ${pangolim.conversations}. Cada cliente que fala com o Duá conta uma conversa a cada 24 horas.`,
+        },
+        {
+          q: 'Funciona no meu celular?',
+          a: 'Funciona no Android e no iPhone. O app instala pelo navegador, sem loja de aplicativos, e abre mesmo sem internet com os últimos dados. Na cozinha, a tela fica ligada.',
+        },
+        {
+          q: 'Dá pra ter mais gente cuidando?',
+          a: 'Dá. Você chama a sua equipe e escolhe o papel de cada um: dono, gerente ou atendente. E o app guarda quem fez o quê.',
+        },
+      ],
     },
   ]);
 </script>
@@ -96,67 +110,73 @@
   </div>
   <div class="stars" aria-hidden="true"><i></i><i></i><i></i></div>
 
-  <!-- 1 · how it starts -->
-  <header class="head">
+  <!-- how it starts -->
+  <div class="head">
     <h2 id="comecar-t" class="t-display">Três passos até o primeiro pedido.</h2>
     <p class="t-lede">
-      Sem reunião e sem planilha. Você responde umas perguntas no celular e a loja fica pronta.
+      Sem reunião e sem planilha. Dá para fazer tudo pelo celular, parar no meio e continuar depois.
     </p>
-  </header>
+  </div>
 
   <ol class="steps" role="list">
-    {#each steps as s, i (s.pose)}
-      <li class="step" class:first-order={i === steps.length - 1}>
-        <span class="lamp">
-          <Dua pose={s.pose} size={200} class="step-dua" />
-        </span>
+    {#each steps as s, i (s.title)}
+      <li>
         <span class="num tnum" aria-hidden="true">{i + 1}</span>
         <div class="step-copy">
           <h3 class="t-title-2"><span class="sr-only">Passo {i + 1}: </span>{s.title}</h3>
           <p>{s.text}</p>
         </div>
+        {#if i === 0}
+          <p class="address" aria-hidden="true"><b>seunome</b>.vendua.com.br</p>
+        {:else if i === 1}
+          <ul class="parts" role="list" aria-label="As quatro partes da loja">
+            {#each PARTS as p (p.id)}<li>{p.label}</li>{/each}
+          </ul>
+        {:else}
+          <span class="lamp"><Dua pose="sucesso" size={150} /></span>
+        {/if}
       </li>
     {/each}
   </ol>
 
-  <!-- 2 · questions -->
+  <!-- questions -->
   <div class="faq" id="perguntas">
-    <div class="faq-head">
-      <span class="lamp faq-lamp"><Dua pose="avatar-pensando" size={120} class="step-dua" /></span>
-      <h3 class="t-title-1">Perguntas de quem faz</h3>
-      <p>O que as doceiras, as marmitarias e as padarias mais perguntam pra gente.</p>
-    </div>
-    <div class="faq-list">
-      {#each faq as f (f.q)}
-        <details>
-          <summary>
-            <span>{f.q}</span>
-            <i class="plus" aria-hidden="true"></i>
-          </summary>
-          <p class="answer">{f.a}</p>
-        </details>
-      {/each}
-    </div>
+    <h3 class="t-display">Perguntas de quem faz</h3>
+    {#each faq as g (g.name)}
+      <div class="group">
+        <h4>{g.name}</h4>
+        <div>
+          {#each g.items as f (f.q)}
+            <details>
+              <summary>
+                <span>{f.q}</span>
+                <i class="plus" aria-hidden="true"></i>
+              </summary>
+              <p class="answer">{f.a}</p>
+            </details>
+          {/each}
+        </div>
+      </div>
+    {/each}
   </div>
 
-  <!-- 3 · good night -->
+  <!-- good night: the sun set above, the moon is up, and Duá is in for the day -->
   <div class="close">
+    <span class="lamp moon"><Dua pose="carinho" size={220} /></span>
     <p class="moment t-display">A próxima loja no ar pode ser a sua.</p>
-    <div class="cta">
-      <Start tone="after" />
-      <p class="plans tnum">
-        {bandeira.short} por {bandeira.price}/mês{bandeira.trial ? `, com ${bandeira.trial}` : ''}.
-        Também tem o {mirim.short}, por {mirim.price}/mês{#if pangolim.available}, e o {pangolim.short},
-          por {pangolim.price}/mês{/if}.
-      </p>
-      <CallMe />
-      <p class="follow">
-        Acompanhe no Instagram:
-        <a href={site.instagram.url} rel="noopener" target="_blank"
-          >{site.instagram.handle}<span class="sr-only"> (abre em nova aba)</span></a
-        >
-      </p>
-    </div>
+    <Start tone="after" />
+    <p class="plans tnum">
+      {bandeira.short} por {bandeira.price}/mês{bandeira.trial ? `, com ${bandeira.trial}` : ''}.
+      Também tem o {mirim.short}, por {mirim.price}/mês{#if pangolim.available}, e o {pangolim.short},
+        por {pangolim.price}/mês{/if}.
+    </p>
+    <CallMe />
+    <p class="follow">
+      Acompanhe no Instagram:
+      <a href={site.instagram.url} rel="noopener" target="_blank"
+        >{site.instagram.handle}<span class="sr-only"> (abre em nova aba)</span></a
+      >
+    </p>
   </div>
 </Section>
 
@@ -278,48 +298,77 @@
     }
   }
 
-  /* ── 1 · how it starts ───────────────────────────────────────────── */
+  /* ── how it starts ───────────────────────────────────────────────── */
   .head {
     display: grid;
     gap: 14px;
-    max-width: 640px;
+    max-width: 42rem;
+    /* below the band, where the sky is always dark */
     padding-top: calc(272px - clamp(64px, 9vw, 128px));
-  }
-  .head .t-lede {
-    margin-top: 4px;
   }
 
   .steps {
-    --lamp: 88px;
-    --path: color-mix(in srgb, var(--after-ink) 30%, transparent);
-    position: relative;
-    display: grid;
-    gap: 28px;
-    margin: clamp(32px, 5vw, 56px) 0 0;
+    margin: clamp(36px, 5vw, 64px) 0 0;
     padding: 0;
     list-style: none;
   }
-  .step {
-    position: relative;
+  .steps > li {
     display: grid;
-    grid-template-columns: var(--lamp) minmax(0, 1fr);
-    column-gap: 20px;
-    align-items: start;
+    grid-template-columns: 3rem minmax(0, 1fr);
+    gap: 18px 12px;
+    padding-block: 26px;
+    border-top: 1px solid var(--after-line);
   }
-  /* the path between the lamps: dotted, like the order's journey in the app */
-  .step:not(:last-child)::after {
-    content: '';
-    position: absolute;
-    left: calc(var(--lamp) / 2 - 1px);
-    top: calc(var(--lamp) + 8px);
-    height: calc(100% - var(--lamp) + 28px - 16px);
-    border-left: 2px dotted var(--path);
+  .num {
+    font: 600 2.5rem/1 var(--font-display);
+    letter-spacing: -0.04em;
+    color: var(--after-muted);
+  }
+  /* the first order is the moment the store comes alive: the only lime in the steps */
+  .steps > li:last-child .num {
+    color: var(--spark);
+  }
+  .step-copy {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+  .step-copy p {
+    max-width: 46ch;
+    color: var(--ink-muted);
+  }
+  .steps > li > :nth-child(3) {
+    grid-column: 2;
+  }
+  .address {
+    color: var(--after-muted);
+    font: 600 1.125rem/1.3 var(--font-display);
+    letter-spacing: -0.01em;
+  }
+  .address b {
+    font-weight: 600;
+    color: var(--after-ink);
+  }
+  .parts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .parts li {
+    padding-top: 9px;
+    border-top: 4px solid var(--success);
+    border-radius: 2px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.3;
   }
   .lamp {
-    position: relative;
     display: grid;
     place-items: center;
-    width: var(--lamp);
+    width: 116px;
     aspect-ratio: 1;
     border-radius: 50%;
     /* a lit kitchen window in the dark: the only warm light in the section, so Duá's forest green reads */
@@ -328,128 +377,53 @@
       var(--after-ink) 0 55%,
       color-mix(in srgb, var(--after-ink) 88%, var(--after-muted)) 100%
     );
-    box-shadow:
-      0 0 0 6px color-mix(in srgb, var(--after-ink) 6%, transparent),
-      0 0 48px color-mix(in srgb, var(--after-ink) 16%, transparent);
+    box-shadow: 0 0 56px color-mix(in srgb, var(--after-ink) 16%, transparent);
   }
-  .lamp :global(.step-dua) {
-    width: 86%;
-  }
-  .num {
-    position: absolute;
-    top: -2px;
-    left: calc(var(--lamp) - 30px);
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    background: var(--sky-5);
-    box-shadow: 0 0 0 1.5px var(--after-line);
-    font: 600 15px/1 var(--font-display);
-    color: var(--after-ink);
-  }
-  /* the first order is the moment the store comes alive: the only lime in the steps */
-  .first-order .num {
-    background: var(--spark);
-    color: var(--on-spark);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--spark) 22%, transparent);
-  }
-  .step-copy {
-    display: grid;
-    gap: 6px;
-    min-width: 0;
-    padding-top: 8px;
-  }
-  .step-copy p {
-    color: var(--ink-muted);
-    max-width: 36ch;
-  }
-
-  @media (max-width: 399px) {
-    .steps {
-      --lamp: 72px;
-    }
-    .step {
-      column-gap: 16px;
-    }
-    .num {
-      left: calc(var(--lamp) - 24px);
-      width: 28px;
-      height: 28px;
-      font-size: 14px;
-    }
+  .lamp :global(.dua) {
+    width: 84%;
   }
 
   @media (min-width: 900px) {
-    .steps {
-      --lamp: clamp(120px, 11vw, 150px);
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: clamp(28px, 4vw, 56px);
-    }
-    .step {
-      grid-template-columns: 1fr;
-      grid-template-rows: auto auto;
-      justify-items: center;
-      text-align: center;
-      row-gap: 20px;
-      align-items: start;
-    }
-    .step:not(:last-child)::after {
-      left: calc(50% + var(--lamp) / 2 + 12px);
-      top: calc(var(--lamp) / 2);
-      width: calc(100% - var(--lamp) - 24px + clamp(28px, 4vw, 56px));
-      height: 0;
-      border-left: 0;
-      border-top: 2px dotted var(--path);
+    .steps > li {
+      grid-template-columns: 6.5rem minmax(0, 1fr) minmax(0, 22rem);
+      align-items: center;
+      gap: 40px;
+      padding-block: 34px;
     }
     .num {
-      top: 6px;
-      left: calc(50% + var(--lamp) / 2 - 40px);
-      width: 36px;
-      height: 36px;
-      font-size: 16px;
+      font-size: 4.5rem;
     }
-    .step-copy {
-      justify-items: center;
-      padding-top: 0;
+    .steps > li > :nth-child(3) {
+      grid-column: 3;
+    }
+    .address {
+      font-size: 1.5rem;
+    }
+    .lamp {
+      width: 132px;
     }
   }
 
-  /* ── 2 · questions ───────────────────────────────────────────────── */
+  /* ── questions ───────────────────────────────────────────────────── */
   .faq {
     display: grid;
-    gap: 28px;
-    margin-top: clamp(48px, 6vw, 72px);
-    padding-top: clamp(40px, 5vw, 56px);
-    border-top: 1px solid var(--after-line);
-    scroll-margin-top: 88px;
+    gap: clamp(36px, 5vw, 56px);
+    margin-top: clamp(64px, 9vw, 120px);
   }
-  .faq-head {
+  .group {
     display: grid;
-    gap: 10px;
-    align-content: start;
+    gap: 10px 48px;
   }
-  .faq-lamp {
-    display: none;
+  h4 {
+    font: 600 1.125rem/1.4 var(--font-display);
+    color: var(--after-muted);
   }
-  .faq-head p {
-    max-width: 34ch;
-    color: var(--ink-muted);
-  }
-  @media (min-width: 1000px) {
-    .faq {
-      grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
-      gap: 64px;
+  @media (min-width: 900px) {
+    .group {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 8fr);
     }
-    .faq-head {
-      position: sticky;
-      top: 104px;
-    }
-    .faq-lamp {
-      display: grid;
-      width: 120px;
-      margin-bottom: 14px;
+    h4 {
+      padding-top: 19px;
     }
   }
 
@@ -465,10 +439,10 @@
     justify-content: space-between;
     gap: 16px;
     min-height: 64px;
-    padding: 14px 4px;
+    padding: 16px 4px;
     cursor: pointer;
     list-style: none;
-    font: 600 1.125rem/1.35 var(--font-display);
+    font: 600 1.1875rem/1.35 var(--font-display);
     letter-spacing: -0.01em;
     color: var(--after-ink);
     border-radius: 8px;
@@ -534,26 +508,30 @@
     }
   }
 
-  /* ── 3 · good night ──────────────────────────────────────────────── */
+  /* ── good night ──────────────────────────────────────────────────── */
   .close {
     display: grid;
     justify-items: center;
+    gap: 16px;
+    margin-top: clamp(80px, 11vw, 150px);
     text-align: center;
-    margin-top: clamp(56px, 7vw, 88px);
-    padding-bottom: clamp(8px, 2vw, 24px);
+  }
+  .moon {
+    width: clamp(190px, 22vw, 260px);
+    box-shadow:
+      0 0 0 14px color-mix(in srgb, var(--after-ink) 4%, transparent),
+      0 0 110px color-mix(in srgb, var(--after-ink) 20%, transparent);
   }
   .moment {
-    max-width: 16ch;
+    max-width: 15ch;
+    margin-block: 24px 12px;
+    font-size: clamp(2.25rem, 1.4rem + 3.6vw, 4.25rem);
+    letter-spacing: -0.04em;
     color: var(--after-ink);
     text-wrap: balance;
   }
-  .cta {
-    display: grid;
-    justify-items: center;
-    gap: 14px;
-    margin-top: 36px;
-  }
   .plans {
+    max-width: 46ch;
     font-size: 15px;
     color: var(--after-ink);
   }

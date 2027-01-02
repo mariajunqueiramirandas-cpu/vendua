@@ -458,4 +458,145 @@ describe('slot defaults', () => {
     // the mic waits for the browser (no MediaRecorder on the server)
     expect(html).not.toContain('data-part="mic"');
   });
+
+  test('Kernel 1.37: the checkout recaps the steps behind, each one a way back', () => {
+    const C = SLOT_DEFAULTS['checkout.Layout'];
+    const steps = [
+      {
+        id: 'dados' as const,
+        label: 'Seus dados',
+        done: true,
+        recap: { title: 'Maria', detail: '(22) 99999-0000' },
+      },
+      { id: 'entrega' as const, label: 'Entrega', done: true, recap: { title: 'Rua A, 1' } },
+      { id: 'pagamento' as const, label: 'Pagamento', done: false },
+    ];
+    const at = (current: 'dados' | 'entrega' | 'pagamento') =>
+      renderToStaticMarkup(
+        <C steps={steps} current={current} onStep={() => {}}>
+          <p>form</p>
+        </C>,
+      );
+    const rows = (html: string) => html.match(/data-part="recap-step"/g)?.length ?? 0;
+    expect(rows(at('dados'))).toBe(0);
+    expect(rows(at('entrega'))).toBe(1);
+    expect(rows(at('pagamento'))).toBe(2);
+    expect(tags(at('entrega'))).toContain('Maria (22) 99999-0000 Alterar Seus dados');
+    // a Kernel that sends no recap shows the steps alone
+    const plain = steps.map(({ id, label, done }) => ({ id, label, done }));
+    expect(
+      renderToStaticMarkup(
+        <C steps={plain} current="pagamento" onStep={() => {}}>
+          <p>form</p>
+        </C>,
+      ),
+    ).not.toContain('data-part="recap"');
+  });
+
+  test('the order slip folds with its total in sight and one element per conformance hook', () => {
+    const C = SLOT_DEFAULTS['checkout.Summary'];
+    const html = renderToStaticMarkup(<C {...SLOT_FIXTURES['checkout.Summary']} />);
+    const toggle = html.match(/<button[^>]*data-part="toggle"[^>]*>/)![0];
+    expect(toggle).toContain('aria-expanded="false"');
+    const controls = toggle.match(/aria-controls="([^"]+)"/)![1]!;
+    expect(html).toContain(`id="${controls}"`);
+    expect(tags(html.match(/data-part="peek".*?<\/span><\/span>/)![0])).toMatch(/R\$\s47,00/);
+    expect(html.match(/data-vendua="total"/g)).toHaveLength(1);
+  });
+
+  test('the bag keeps checkout and its total in a foot, after everything else', () => {
+    const C = SLOT_DEFAULTS['cart.Drawer'];
+    const html = renderToStaticMarkup(
+      <C {...SLOT_FIXTURES['cart.Drawer']} checkout={<button type="button">Ir</button>} />,
+    );
+    const foot = html.slice(html.indexOf('data-part="foot"'));
+    expect(tags(foot)).toMatch(/Total\s*R\$\s47,00Ir/);
+    expect(foot).not.toContain('data-part="continue"');
+  });
+
+  test('cash suggests only notes above the total, and none before Core prices it', () => {
+    const C = SLOT_DEFAULTS['checkout.PaymentMethods'];
+    const fx = SLOT_FIXTURES['checkout.PaymentMethods'];
+    const notes = (totalCents?: number, currency = 'BRL') => {
+      const html = renderToStaticMarkup(
+        <C
+          {...fx}
+          selected="cash"
+          currency={currency}
+          changeForCents={null}
+          onChangeFor={() => {}}
+          {...(totalCents === undefined ? {} : { totalCents })}
+        />,
+      );
+      return [...html.matchAll(/class="v-chip[^>]*>([^<]+)</g)].map((m) =>
+        m[1]!.replace(/\s/g, ' '),
+      );
+    };
+    expect(notes(7715)).toEqual(['R$ 80', 'R$ 100', 'R$ 200']);
+    expect(notes(5000)).toEqual(['R$ 100', 'R$ 200']);
+    expect(notes(3100)).toEqual(['R$ 40', 'R$ 50', 'R$ 100']);
+    expect(notes()).toEqual([]);
+    expect(notes(7715, 'USD')).toEqual([]);
+  });
+
+  test('a required option group says when it is done', () => {
+    const C = SLOT_DEFAULTS['catalog.ModifierPicker'];
+    const fx = SLOT_FIXTURES['catalog.ModifierPicker'];
+    const groups = [
+      {
+        id: 'g',
+        name: 'Tamanho',
+        required: true,
+        minSelect: 1,
+        maxSelect: 1,
+        modifiers: [{ id: 'm', name: 'Grande', priceDeltaCents: 0, status: 'active' }],
+      },
+    ];
+    const html = (value: Record<string, string[]>) =>
+      tags(renderToStaticMarkup(<C {...fx} groups={groups} value={value} errors={{}} />));
+    expect(html({})).toContain('Tamanho Obrigatório');
+    expect(html({ g: ['m'] })).toContain('Tamanho Pronto');
+    expect(html({ g: ['m'] })).not.toContain('Obrigatório');
+  });
+
+  test('a chosen saved address folds its fields; a refused one shows them', () => {
+    const C = SLOT_DEFAULTS['checkout.AddressForm'];
+    const fx = SLOT_FIXTURES['checkout.AddressForm'];
+    const html = (over: object) =>
+      renderToStaticMarkup(
+        <C
+          {...fx}
+          part="address"
+          errors={{}}
+          savedAddresses={[{ id: '0', label: 'Rua A, 10 — Centro' }]}
+          savedAddressId="0"
+          onPickAddress={() => {}}
+          {...over}
+        />,
+      );
+    const fields = (h: string) => h.match(/<div[^>]*data-part="address-fields"[^>]*>/)![0];
+    expect(fields(html({}))).toContain('hidden');
+    expect(fields(html({ savedAddressId: null }))).not.toContain('hidden');
+    expect(fields(html({ errors: { number: 'Informe o número.' } }))).not.toContain('hidden');
+  });
+
+  test('the timeline says the day once, then only the hour', () => {
+    const C = SLOT_DEFAULTS['order.Timeline'];
+    const at = (iso: string, to: string) => ({ at: iso, from: null, to, actor: 'x', meta: {} });
+    const html = tags(
+      renderToStaticMarkup(
+        <C
+          timeZone="America/Sao_Paulo"
+          events={[
+            at('2026-09-26T15:00:00Z', 'placed'),
+            at('2026-09-26T15:05:00Z', 'preparing'),
+            at('2026-09-27T15:00:00Z', 'delivered'),
+          ]}
+        />,
+      ),
+    );
+    expect(html.match(/26 de set/g)).toHaveLength(1);
+    expect(html).toContain('12:05');
+    expect(html).toContain('27 de set');
+  });
 });

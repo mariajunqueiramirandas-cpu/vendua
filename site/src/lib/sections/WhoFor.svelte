@@ -3,31 +3,35 @@
   import Section from '$lib/components/Section.svelte';
   import { nicheFor, niches } from '$lib/pages';
 
+  // The display case: four kitchens on the top shelf, each with how its orders work; the others on the
+  // shelf below, drawing and name. Every kind of shop is linked once (the e2e counts them).
   const kinds: { art: Kind; name: string; how: string }[] = [
     {
       art: 'bolo',
       name: 'Doces e bolos',
-      how: 'Encomenda com data marcada, direto no seu calendário.',
+      how: 'O cliente escolhe a data, e a encomenda entra no seu calendário com sabor, tamanho e pagamento.',
     },
     {
       art: 'marmita',
       name: 'Marmitas',
-      how: 'O cardápio muda sozinho do almoço para a janta.',
+      how: 'O cardápio muda sozinho do almoço para a janta, e o estoque desconta a cada pedido.',
     },
     {
       art: 'burger',
       name: 'Hambúrgueres',
-      how: 'Adicionais e combos: o pedido chega montado.',
+      how: 'Ponto da carne, bacon a mais, batata do combo: o pedido chega montado e já somado.',
     },
     {
       art: 'pao',
       name: 'Pães e fornadas',
-      how: 'Acabou a fornada? O cliente entra na lista de espera.',
+      how: 'Acabou a fornada, quem queria entra na lista de espera. Saiu outra, a loja avisa.',
     },
   ];
-  // the other kinds of shop get a line under the tiles: four drawings are a glance, nine a catalogue
   const more = niches.filter((n) => !kinds.some((k) => k.art === n.kind));
-  const name = (label: string) => label.replace(/^Para /, '');
+  const name = (label: string) => {
+    const s = label.replace(/^Para /, '');
+    return s[0]!.toUpperCase() + s.slice(1);
+  };
 </script>
 
 <Section
@@ -36,122 +40,148 @@
   sky="linear-gradient(180deg, var(--sky-1), var(--sky-2))"
   labelledby="para-quem-t"
 >
-  <header class="head">
+  <div class="head">
     <h2 id="para-quem-t" class="t-display">Feito pra quem faz.</h2>
-    <p class="t-lede lede">
-      Bolo, marmita, hambúrguer, pão. Cada negócio vende de um jeito, e a sua loja acompanha o seu.
+    <p class="t-lede">
+      Bolo tem data, marmita tem hora, hambúrguer tem adicional. A sua loja vende do jeito que a sua
+      cozinha trabalha.
     </p>
-  </header>
+  </div>
 
-  <ul class="tiles" role="list">
+  <ul class="shelf top" role="list">
     {#each kinds as k (k.art)}
-      <li class="tile">
-        <KindArt kind={k.art} />
+      <li>
+        <div class="stand"><KindArt kind={k.art} /></div>
         <h3 class="t-title-2"><a href={nicheFor(k.art).path}>{k.name}</a></h3>
-        <p class="how">{k.how}</p>
+        <p>{k.how}</p>
       </li>
     {/each}
   </ul>
+
   {#if more.length}
-    <p class="more">
-      Também tem página para
-      {#each more as n, i (n.path)}{i === 0 ? ' ' : i === more.length - 1 ? ' e ' : ', '}<a
-          href={n.path}>{name(n.label)}</a
-        >{/each}.
-    </p>
+    <ul class="shelf low" role="list" aria-label="Outras cozinhas">
+      {#each more as n (n.path)}
+        <li>
+          <div class="stand"><KindArt kind={n.kind} /></div>
+          <a href={n.path}>{name(n.label)}</a>
+        </li>
+      {/each}
+    </ul>
   {/if}
 </Section>
 
 <style>
   .head {
     display: grid;
-    gap: 16px;
-    max-width: 40rem;
+    gap: 14px;
+  }
+  @media (min-width: 900px) {
+    .head {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: end;
+      gap: 48px;
+    }
   }
 
-  .head,
-  .tiles {
-    /* body copy at 7:1 on the morning sky; plain --ink-muted sits near 5.8:1 */
-    --body: color-mix(in srgb, var(--ink) 50%, var(--ink-muted));
-  }
-  .lede {
-    color: var(--body);
-  }
-
-  /* two by two on phones, one row of four on wide screens: a glance, not a chapter */
-  .tiles {
+  .shelf {
+    --board: color-mix(in srgb, var(--ink) 82%, var(--sky-1));
     list-style: none;
-    margin: clamp(28px, 4vw, 48px) 0 0;
+    display: grid;
+    margin: 0;
     padding: 0;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 28px 16px;
   }
-  .tile {
+  .shelf li {
     position: relative;
-    display: grid;
-    align-content: start;
-    row-gap: 6px;
-    color: var(--ink);
   }
-  .tile :global(svg) {
-    width: 84px;
+  /* a drawing standing on its stretch of board; neighbours touch, so the board runs on */
+  .stand {
+    display: grid;
+    justify-items: start;
+    border-bottom: 5px solid var(--board);
+  }
+  .stand :global(svg) {
     height: auto;
-    margin-bottom: 2px;
+    /* the drawings leave ~6% of air under them */
+    margin-bottom: -5px;
     transition: translate var(--duration-smooth) var(--ease-soft);
   }
-  /* each kind has its own page: the name is the link, and the whole tile is its hit area */
-  .tile a {
+  li:hover .stand :global(svg) {
+    translate: 0 -4px;
+  }
+  a {
     text-decoration-line: underline;
-    text-decoration-color: color-mix(in srgb, var(--ink) 28%, transparent);
+    text-decoration-color: color-mix(in srgb, var(--ink) 30%, transparent);
     text-decoration-thickness: 2px;
     text-underline-offset: 5px;
     border-radius: 4px;
   }
-  .tile a::after {
+  /* the whole stretch of shelf opens the page */
+  a::after {
     content: '';
     position: absolute;
-    inset: -8px;
-    border-radius: var(--radius-md);
+    inset: 0;
+    border-radius: var(--radius-sm);
   }
-  .tile:hover a {
+  li:hover a {
     text-decoration-color: currentColor;
   }
-  .tile:hover :global(svg) {
-    translate: 0 -4px;
+
+  .top {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 32px;
+    margin-top: clamp(28px, 4vw, 52px);
   }
-  .more {
-    margin-top: clamp(24px, 3vw, 36px);
-    color: var(--body);
-    max-width: 44rem;
+  .top .stand :global(svg) {
+    width: min(78%, 190px);
   }
-  .more a {
-    color: var(--ink);
-    font-weight: 600;
-    text-decoration-line: underline;
-    text-decoration-color: color-mix(in srgb, var(--ink) 28%, transparent);
-    text-decoration-thickness: 2px;
-    text-underline-offset: 4px;
+  .top h3 {
+    margin-top: 16px;
+    padding-right: 12px;
   }
-  .more a:hover {
-    text-decoration-color: currentColor;
-  }
-  .how {
-    color: var(--body);
+  .top p {
+    margin-top: 6px;
+    padding-right: 14px;
+    max-width: 30ch;
     font-size: 0.9375rem;
     line-height: 1.5;
-    max-width: 28ch;
+    /* body copy at 7:1 on the morning sky; plain --ink-muted sits near 5.8:1 */
+    color: color-mix(in srgb, var(--ink) 50%, var(--ink-muted));
   }
+
+  .low {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 20px;
+    margin-top: 40px;
+  }
+  .low .stand {
+    border-bottom-width: 3px;
+  }
+  .low .stand :global(svg) {
+    width: 76px;
+    margin-bottom: -3px;
+  }
+  .low a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-right: 8px;
+    font-weight: 600;
+  }
+
   @media (min-width: 900px) {
-    .tiles {
+    .top {
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 40px;
     }
-    .tile :global(svg) {
-      width: 136px;
-    }
-    .how {
+    .top p {
       font-size: 1rem;
+      padding-right: 20px;
+    }
+    .low {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      margin-top: 56px;
+    }
+    .low .stand :global(svg) {
+      width: 92px;
     }
   }
 </style>
