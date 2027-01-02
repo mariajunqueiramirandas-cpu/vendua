@@ -6,10 +6,14 @@
 -- the built-ins. Re-runnable.
 
 alter table pdv_payments drop constraint if exists pdv_payments_method_check;
+-- not valid: every existing row already satisfied the stricter built-in check; avoids scanning
+-- pdv_payments under an ACCESS EXCLUSIVE lock
 alter table pdv_payments add constraint pdv_payments_method_check
   check (method in ('cash', 'pix', 'credit', 'debit', 'voucher')
-         or method ~ '^custom_[a-z0-9]{10}$');
+         or method ~ '^custom_[a-z0-9]{10}$') not valid;
 
-alter table pdv_payments
-  add column if not exists label text
-    check (label is null or char_length(label) between 1 and 40);
+alter table pdv_payments add column if not exists label text;
+alter table pdv_payments drop constraint if exists pdv_payments_label_check;
+-- not valid: the column is new (all null), so there is nothing to scan under the table's lock
+alter table pdv_payments add constraint pdv_payments_label_check
+  check (label is null or char_length(label) between 1 and 40) not valid;

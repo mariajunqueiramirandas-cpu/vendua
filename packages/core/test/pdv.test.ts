@@ -1518,7 +1518,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('admin: pdv (db)', () => {
       lines: [{ productId: burger, qty: 1 }],
       mode: 'here',
       quotedTotalCents: 1000,
-      payments: [{ method: 'custom_unknown00', amountCents: 1000 }],
+      payments: [{ method: 'custom_unknown000', amountCents: 1000 }],
     });
     expect(unknown.status).toBe(422);
     expect(unknown.body.error.code).toBe('INVALID_PAYMENT_METHOD');
@@ -1601,7 +1601,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('admin: pdv (db)', () => {
       scheduledFor: tomorrow,
       quotedTotalCents: 1000,
       payments: [],
-      payLater: { method: 'custom_unknown00' },
+      payLater: { method: 'custom_unknown000' },
     });
     expect(laterUnknown.status).toBe(422);
     expect(laterUnknown.body.error.code).toBe('INVALID_PAYMENT_METHOD');
