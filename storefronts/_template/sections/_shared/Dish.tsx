@@ -241,7 +241,12 @@ export function DishRow({ product: p, category, labels }: DishProps) {
   const label = useLinkLabel(p, shown, d, diets, labels);
   return (
     // the Kernel scrolls a #produto-<slug> link here and marks it data-target for a moment
-    <li id={productAnchor(p.slug)} className="dish" data-soldout={d.card.soldOut || undefined}>
+    <li
+      id={productAnchor(p.slug)}
+      className="dish"
+      data-soldout={d.card.soldOut || undefined}
+      data-inbag={d.inBag > 0 || undefined}
+    >
       <ProductLink product={p} asChild>
         <a className="dish-link" aria-label={label}>
           <span className="dish-text">
@@ -273,7 +278,11 @@ export function DishCard({ product: p, category, labels }: DishProps) {
   const diets = dietaryBadges(p).map((badge) => badge.label);
   const label = useLinkLabel(p, shown, d, diets, labels);
   return (
-    <li className="dish-card" data-soldout={d.card.soldOut || undefined}>
+    <li
+      className="dish-card"
+      data-soldout={d.card.soldOut || undefined}
+      data-inbag={d.inBag > 0 || undefined}
+    >
       <ProductLink product={p} asChild>
         <a className="dish-card-link" aria-label={label}>
           <Media
@@ -283,10 +292,12 @@ export function DishCard({ product: p, category, labels }: DishProps) {
             labels={labels}
             sizes="(min-width: 768px) 176px, 148px"
           />
-          <span className="dish-name">{p.name}</span>
-          <span className="dish-foot">
-            <DishPrice shown={shown} />
-            <Tags p={p} card={d.card} shown={shown} diets={diets} labels={labels} />
+          <span className="dish-card-text">
+            <span className="dish-name">{p.name}</span>
+            <span className="dish-foot">
+              <DishPrice shown={shown} />
+              <Tags p={p} card={d.card} shown={shown} diets={diets} labels={labels} />
+            </span>
           </span>
         </a>
       </ProductLink>

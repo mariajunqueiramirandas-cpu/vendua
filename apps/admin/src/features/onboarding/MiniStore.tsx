@@ -3,31 +3,17 @@ import {
   Motorcycle,
   ShoppingBag,
   Storefront,
+  Timer,
   WhatsappLogo,
 } from '@phosphor-icons/react';
-import { localNow, todayHours } from '@vendua/kernel/rules';
-import type { SpecialDay } from '../../lib/api.ts';
-import { hhmm, money } from '../../lib/format.ts';
+import { useState } from 'react';
+import { money } from '../../lib/format.ts';
+import { haptic } from '../../lib/haptics.ts';
+import { mediaUrl } from '../../lib/media.ts';
 import { cn } from '../../ui/cn.ts';
 import { DishGlyph, DishPrint, dishOf, type Dish } from './dishes.tsx';
+import { methodWords, statusOf, type StoreLook } from './draft.ts';
 import type { Spot } from './flow.ts';
-import type { WeekModel } from '../../ui/TimeRangeField.tsx';
-import { fromWeek } from '../../ui/TimeRangeField.tsx';
-import { mediaUrl } from '../../lib/media.ts';
-
-export interface Draft {
-  name: string;
-  tagline: string;
-  logoUrl: string | null;
-  week: WeekModel;
-  pickup: boolean;
-  delivery: boolean;
-  /** the store's main colour (appearance tokens), null until chosen */
-  accent: string | null;
-  onAccent: string | null;
-}
-
-type Item = { id: string; name: string; priceCents: number; imageUrl: string | null };
 
 // imitates the storefront's own front (storefronts/_template menu-hero), so it keeps the
 // storefront's colours rather than the admin's theme (the README's one exception to tokens)
@@ -40,68 +26,46 @@ const halo = (on: boolean, round = 'rounded-[8px]') =>
 
 const MIXED: Dish[] = ['flan', 'bowl', 'burger', 'cup'];
 
-const minutes = (t: string) => {
-  const [h, m] = t.split(':').map(Number);
-  return (h ?? 0) * 60 + (m ?? 0);
-};
-
 /**
  * The store assembling itself, as the customer will see it: name → the sign, logo → the app
  * icon, colour → the cover and the bag, phrase and hours → the lines under the name, products →
  * the menu. Signup shows it too, before the store exists, so the same phone carries the journey.
+ *
+ * `interactive` (the preview sheet): the whole menu scrolls and a tap puts a dish in the bag, so
+ * the merchant gets to be their own first customer. It counts items and never adds up money.
  */
 export function MiniStore({
-  draft,
-  products,
-  whatsapp,
-  timeZone,
-  specialDays,
-  url,
-  examples,
+  look,
   spot = null,
+  interactive,
   className,
 }: {
-  draft: Draft;
-  products: Item[];
-  whatsapp: boolean;
-  /** the store's: "today" is its day, not the phone's */
-  timeZone: string;
-  specialDays: SpecialDay[];
-  /** shown in the address bar, without https:// */
-  url?: string | undefined;
-  /** sketched dishes until real ones exist (from what the store sells) */
-  examples?: readonly string[] | undefined;
+  look: StoreLook;
   /** the part the open question changes */
   spot?: Spot | null | undefined;
+  interactive?: boolean;
   /** the phone's width (it keeps its proportions) */
   className?: string | undefined;
 }) {
-  const anyHours = draft.week.some((d) => d.length);
-  const today = anyHours
-    ? todayHours({ timezone: timeZone, windows: fromWeek(draft.week), specialDays }).windows
-    : [];
-  const now = localNow(timeZone).minutes;
-  const openNow = today.find((w) => {
-    const o = minutes(w.open);
-    const c = minutes(w.close);
-    return now >= o && (c <= o || now < c);
-  });
-  const status = !anyHours
-    ? null
-    : openNow
-      ? { open: true, label: 'Aberto agora', when: `até ${hhmm(openNow.close)}` }
-      : today.length
-        ? {
-            open: false,
-            label: 'Hoje',
-            when: today.map((h) => `${hhmm(h.open)}–${hhmm(h.close)}`).join(', '),
-          }
-        : { open: false, label: 'Fechado hoje', when: '' };
+  const { draft, products, timeZone, specialDays, url, examples } = look;
+  const [bag, setBag] = useState(0);
+  const status = statusOf(draft.week, timeZone, specialDays);
   const accent = draft.accent ?? INK;
   const onAccent = draft.onAccent ?? PAPER;
   const name = draft.name.trim();
   // four sketched dishes from what the store sells (a store of unknown kind gets a mixed menu)
-  const ex = examples?.length ? examples : [''];
+  const ex = examples.length ? examples : [''];
+  const typing = draft.adding?.name.trim() ? draft.adding : null;
+  const menu: { id: string; name: string; priceCents: number | null; imageUrl: string | null }[] = [
+    ...(typing ? [{ id: 'adding', ...typing }] : []),
+    // while the menu is being filled, the newest first: the one just added is the one looked for
+    ...(spot === 'products' ? [...products].reverse() : products),
+  ].slice(0, interactive ? 40 : 4);
+  const ways = methodWords(draft.methods);
+  const pick = () => {
+    haptic.tick();
+    setBag((n) => n + 1);
+  };
   const ghosts = Array.from({ length: 4 }, (_, i) => {
     const dish = dishOf(ex[i % ex.length]!);
     return { label: ex[i] ?? '', dish: dish === 'cloche' ? MIXED[i]! : dish };
@@ -125,11 +89,16 @@ export function MiniStore({
           />
           <p className="tnum mt-6 flex max-w-full min-w-0 items-center gap-1 truncate rounded-full bg-[#123c32]/[0.06] px-3 py-1 text-[10.5px] text-[#4f6a5e]">
             <LockSimple weight="bold" className="size-2.5 shrink-0" aria-hidden />
-            <span className="truncate">{url ?? 'sua-loja.vendua.com.br'}</span>
+            <span className="truncate">{url}</span>
           </p>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-hidden">
+        <div
+          className={cn(
+            'min-h-0 flex-1',
+            interactive ? 'overflow-y-auto overscroll-contain pb-24' : 'overflow-hidden',
+          )}
+        >
           {/* the cover: the store's colour with its dishes printed on it */}
           <div
             className={cn(
@@ -238,6 +207,11 @@ export function MiniStore({
                     <Storefront aria-hidden className="size-3" /> retirada
                   </span>
                 ) : null}
+                {draft.prep && (draft.delivery || draft.pickup) ? (
+                  <span className="tnum inline-flex items-center gap-1">
+                    <Timer aria-hidden className="size-3" /> {draft.prep} min
+                  </span>
+                ) : null}
               </p>
             </div>
 
@@ -250,60 +224,95 @@ export function MiniStore({
                 halo(spot === 'products', 'rounded-[12px]'),
               )}
             >
-              {products.length
-                ? products.slice(0, 4).map((p) => (
-                    <div
-                      key={p.id}
-                      className="animate-fade-up overflow-hidden rounded-[12px] bg-[#fffdf8] shadow-[0_1px_2px_rgb(18_60_50/0.08),0_4px_12px_rgb(18_60_50/0.06)]"
-                    >
-                      <div className="aspect-[4/3] bg-[#efe9d8]">
-                        {p.imageUrl ? (
-                          <img
-                            src={mediaUrl(p.imageUrl)}
-                            alt=""
-                            className="size-full object-cover"
-                          />
-                        ) : (
-                          <span className="grid size-full place-items-center">
-                            <DishGlyph dish={dishOf(p.name)} className="h-4/5" />
+              {menu.length
+                ? menu.map((p) => {
+                    const body = (
+                      <>
+                        <span className="block aspect-[4/3] bg-[#efe9d8]">
+                          {p.imageUrl ? (
+                            <img
+                              src={mediaUrl(p.imageUrl)}
+                              alt=""
+                              className="size-full object-cover"
+                            />
+                          ) : (
+                            <span className="grid size-full place-items-center">
+                              <DishGlyph dish={dishOf(p.name)} className="h-4/5" />
+                            </span>
+                          )}
+                        </span>
+                        <span className="block px-2 pb-2 pt-1.5">
+                          <span className="block truncate text-[10.5px] font-semibold leading-[14px]">
+                            {p.name}
                           </span>
-                        )}
+                          <span className="tnum block text-[10.5px] leading-[14px] text-[#4f6a5e]">
+                            {p.priceCents === null ? 'preço…' : money(p.priceCents)}
+                          </span>
+                        </span>
+                      </>
+                    );
+                    const cls =
+                      'animate-fade-up block overflow-hidden rounded-[12px] bg-[#fffdf8] text-left shadow-[0_1px_2px_rgb(18_60_50/0.08),0_4px_12px_rgb(18_60_50/0.06)]';
+                    return interactive ? (
+                      <button key={p.id} type="button" onClick={pick} className={cn('press', cls)}>
+                        {body}
+                      </button>
+                    ) : (
+                      <div key={p.id} className={cls}>
+                        {body}
                       </div>
-                      <div className="px-2 pb-2 pt-1.5">
-                        <p className="truncate text-[10.5px] font-semibold leading-[14px]">
-                          {p.name}
-                        </p>
-                        <p className="tnum text-[10.5px] leading-[14px] text-[#4f6a5e]">
-                          {money(p.priceCents)}
-                        </p>
+                    );
+                  })
+                : ghosts.map(({ label, dish }, i) => {
+                    const body = (
+                      <>
+                        <span className="grid aspect-[4/3] place-items-center bg-[#efe9d8]/70">
+                          <DishGlyph
+                            dish={dish}
+                            className={cn('h-4/5', label ? 'opacity-80' : 'opacity-35')}
+                          />
+                        </span>
+                        <span className="block px-2 py-1.5 text-[10.5px] leading-[14px] text-[#4f6a5e]">
+                          {label ? (
+                            <span className="block truncate">{label}</span>
+                          ) : (
+                            <span
+                              aria-hidden
+                              className="my-[3px] block h-2 w-2/3 rounded bg-[#123c32]/[0.08]"
+                            />
+                          )}
+                        </span>
+                      </>
+                    );
+                    const cls =
+                      'animate-fade-up block overflow-hidden rounded-[12px] border border-dashed border-[#123c32]/25 text-left';
+                    return interactive && label ? (
+                      <button
+                        // a new kind of store lays its own dishes on the counter
+                        key={`${i}${label}`}
+                        type="button"
+                        onClick={pick}
+                        className={cn('press', cls)}
+                      >
+                        {body}
+                      </button>
+                    ) : (
+                      <div key={`${i}${label}`} className={cls}>
+                        {body}
                       </div>
-                    </div>
-                  ))
-                : ghosts.map(({ label, dish }, i) => (
-                    <div
-                      key={i}
-                      aria-hidden
-                      className="overflow-hidden rounded-[12px] border border-dashed border-[#123c32]/20"
-                    >
-                      <div className="grid aspect-[4/3] place-items-center bg-[#efe9d8]/60">
-                        <DishGlyph dish={dish} className="h-4/5 opacity-45" />
-                      </div>
-                      <p className="truncate px-2 py-1.5 text-[10.5px] leading-[14px] text-[#4f6a5e]">
-                        {label || ' '}
-                      </p>
-                    </div>
-                  ))}
+                    );
+                  })}
             </div>
           </div>
         </div>
 
         {/* the WhatsApp button stores float over the menu */}
-        {whatsapp || spot === 'whatsapp' ? (
+        {draft.whatsapp || spot === 'whatsapp' ? (
           <span
             aria-hidden
             className={cn(
               'animate-pop absolute bottom-[60px] right-3.5 grid size-9 place-items-center rounded-full',
-              whatsapp
+              draft.whatsapp
                 ? 'bg-[#1f7a4d] text-white shadow-[0_6px_14px_-4px_rgb(18_60_50/0.5)]'
                 : 'border-[1.5px] border-dashed border-[#123c32]/35 bg-[#f7f4ea] text-[#123c32]/45',
               halo(spot === 'whatsapp', 'rounded-full'),
@@ -313,8 +322,21 @@ export function MiniStore({
           </span>
         ) : null}
 
-        <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-[#f7f4ea] from-60% to-transparent px-3 pb-3 pt-5">
+        <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-[#f7f4ea] from-70% to-transparent px-3 pb-3 pt-5">
+          {spot === 'pay' && ways.length ? (
+            <p className="mb-2 flex flex-wrap justify-center gap-1 text-[10px] font-semibold leading-[14px]">
+              {ways.map((w) => (
+                <span
+                  key={w}
+                  className="animate-fade-up rounded-full bg-[#fffdf8] px-2 py-0.5 shadow-[0_0_0_1px_rgb(18_60_50/0.16)]"
+                >
+                  {w}
+                </span>
+              ))}
+            </p>
+          ) : null}
           <p
+            role={interactive ? 'status' : undefined}
             className={cn(
               'flex items-center justify-center gap-1.5 rounded-full py-2.5 text-[11.5px] font-semibold transition-[background-color,box-shadow] duration-(--duration-smooth)',
               (spot === 'pay' || spot === 'color') && HALO,
@@ -322,6 +344,15 @@ export function MiniStore({
             style={{ background: accent, color: onAccent }}
           >
             <ShoppingBag aria-hidden weight="bold" className="size-3.5" /> Ver sacola
+            {bag ? (
+              <span
+                key={bag}
+                className="animate-pop tnum grid min-w-4 place-items-center rounded-full px-1 text-[10px] leading-4"
+                style={{ background: onAccent, color: accent }}
+              >
+                {bag}
+              </span>
+            ) : null}
           </p>
         </div>
       </div>

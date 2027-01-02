@@ -3,6 +3,22 @@
 Semver, per docs/architecture/11-backward-compatibility.md: minors and patches
 never need a storefront edit; a major only ships with a Contract major.
 
+## 1.37.0
+
+Checkout, bag and tactile button rework — additive; no storefront edit, no new runtime export.
+
+- `CheckoutStep` gains optional `recap?: { title: string; detail?: string }` so finished steps
+  show a compact editable summary line above the active step.
+- `DeliveryOption` gains optional `eta?: string` (shown on delivery/pickup cards);
+  `checkout.AddressForm` gains optional `zoneOk?: boolean` (delivery-area confirmation state);
+  `checkout.PaymentMethods` gains optional `totalCents?: number` (banknote change suggestions
+  above the order total).
+- Styling API gains `--v-btn-lip` and `--v-btn-lip-quiet` for the tactile button edge, plus
+  `data-part` hooks for the collapsible mobile order summary (`peek`, `toggle`, `details`),
+  confirmed-step recap (`recap`, `recap-step`), saved-address form toggle (`edit-address`,
+  `address-fields`), banknote chips (`change-notes`), pinned bag footer (`foot`, `foot-total`),
+  and modifier requirement pill (`group-state`).
+
 ## 1.36.0
 
 Merchandising rails — additive; existing templates keep their automatic rail.

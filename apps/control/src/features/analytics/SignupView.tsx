@@ -18,6 +18,8 @@ const SETUP: Record<string, string> = {
   cara: 'a cara da loja',
   importar: 'importar cardápio',
   atendimento: 'atendimento',
+  horarios: 'WhatsApp e horários',
+  entrega: 'retirada e entrega',
   pagamento: 'pagamento',
   cardapio: 'cardápio',
   pronto: 'pronto',
@@ -74,7 +76,7 @@ export function SignupView({ days }: { days: AnalyticsDays }) {
         <Panel title="configuração da loja" aside="telas do Duá depois do cadastro">
           <FunnelBars
             steps={r.setup
-              .filter((x) => x.visitors > 0 || x.step === 'oi' || x.step === 'pronto')
+              .filter((x) => x.visitors > 0 || x.step === 'cara' || x.step === 'pronto')
               .map((x) => ({ label: SETUP[x.step] ?? x.step, value: x.visitors }))}
           />
         </Panel>

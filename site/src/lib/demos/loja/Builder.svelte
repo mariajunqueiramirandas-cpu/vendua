@@ -1,202 +1,297 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { fly } from 'svelte/transition';
   import Dua, { type Pose } from '$lib/components/Dua.svelte';
   import Phone from '$lib/components/Phone.svelte';
-  import { clock } from '../clock';
   import Store from './Store.svelte';
   import {
     ACCENTS,
     CATS,
+    DAYS,
     DONE,
-    EMPTY,
-    HOWS,
-    NAME,
-    STEPS,
+    HOURS,
+    PARTS,
+    PAYS,
+    START,
+    TAGLINES,
     URL,
-    type Accent,
-    type Cat,
-    type How,
+    catsOf,
+    daysOf,
+    howOf,
+    paysOf,
+    type PartId,
     type Shop,
     type StepId,
   } from './script';
 
-  // The admin's onboarding in miniature: Duá asks one question at a time, the visitor answers with a
-  // chip, and the store beside it fills in. Still (no JS) it is the finished store and Duá's last line.
+  // The admin's setup in miniature: four parts, each opening with suggestions already filled in, and
+  // the store beside them changing with every tap. The parts at the top go back and forth, as in the
+  // admin. Still (no JS) it is the finished store with what each part decided.
   let { live, reduced }: { live: boolean; reduced: boolean } = $props();
 
   const POSE: Record<StepId, Pose> = {
-    nome: 'loja',
-    cores: 'personalizar',
-    como: 'entrega',
-    produtos: 'catalogo',
+    cara: 'personalizar',
+    atendimento: 'entrega',
+    pagamento: 'pagamento',
+    cardapio: 'catalogo',
     pronto: 'publicar',
   };
 
   let step = $state<StepId>('pronto');
-  let praise = $state<string | null>('Cardápio no ar!');
-  let typing = $state(false);
-  let shop = $state<Shop>({ ...DONE, cats: [...DONE.cats] });
-
-  const c = clock(() => reduced);
-  onDestroy(c.stop);
+  let praise = $state('Cardápio no ar!');
+  let shop = $state<Shop>(structuredClone(DONE));
+  /** the furthest part reached: the ones before it are done */
+  let seen = $state(4);
+  let root: HTMLDivElement;
 
   $effect(() => {
     if (!live) return;
     untrack(() => {
-      step = 'nome';
-      praise = 'Oi, Nena! Meu nome é Duá.';
-      shop = { ...EMPTY, cats: [] };
+      step = 'cara';
+      praise = 'Oi, Nena! Eu sou o Duá.';
+      shop = structuredClone(START);
+      seen = 0;
     });
   });
 
-  // Duá "types" for a beat before each new question, like the admin's Guide
-  async function ask(next: StepId, said: string) {
-    praise = said;
-    step = next;
-    typing = true;
-    await c.wait(560);
-    typing = false;
+  const at = $derived(PARTS.findIndex((p) => p.id === step));
+  const part = $derived(PARTS[at]);
+  const ok = $derived(
+    step === 'pagamento' ? shop.pays.length > 0 : step === 'cardapio' ? shop.cats.length > 0 : true,
+  );
+  const t = $derived(reduced ? 0 : 240);
+
+  async function next() {
+    praise = {
+      cara: 'Ficou a sua cara!',
+      atendimento:
+        shop.pickup && shop.delivery
+          ? 'Retirada e entrega, que capricho!'
+          : 'Agora o cliente sabe quando te achar.',
+      pagamento: shop.pays.includes('pix') ? 'O Pix cai direto na sua conta.' : 'Combinado!',
+      cardapio: 'Cardápio no ar!',
+    }[step as PartId];
+    const nextPart = PARTS.at(at + 1);
+    const to: StepId = nextPart ? nextPart.id : 'pronto';
+    step = to;
+    seen = Math.max(
+      seen,
+      PARTS.findIndex((p) => p.id === to),
+    );
+    if (to !== 'pronto') return;
+    seen = PARTS.length;
+    // the button just pressed is gone: the keyboard goes on from "recomeçar"
+    await tick();
+    root.closest('figure')?.querySelector<HTMLElement>('.restart')?.focus({ preventScroll: true });
+  }
+  function back(id: PartId) {
+    step = id;
+    praise = 'Pode mudar à vontade.';
+  }
+  function flip<T>(list: T[], id: T) {
+    return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
   }
 
-  const name = () => {
-    shop.named = true;
-    void ask('cores', `${NAME}… que nome bonito!`);
-  };
-  const color = (a: Accent) => (shop.accent = a);
-  const how = (h: How, said: string) => {
-    shop.how = h;
-    void ask('produtos', said);
-  };
-  const toggle = (id: Cat) =>
-    (shop.cats = shop.cats.includes(id) ? shop.cats.filter((x) => x !== id) : [...shop.cats, id]);
+  /** one of the two always stays on: a store nobody can receive from isn't a choice */
+  function flipHow(id: 'pickup' | 'delivery') {
+    if (shop[id] && !shop[id === 'pickup' ? 'delivery' : 'pickup'])
+      praise = 'Deixe pelo menos uma das duas.';
+    else shop[id] = !shop[id];
+  }
 
-  const s = $derived(STEPS[step]);
-  const t = $derived(reduced ? 0 : 240);
+  const summary = $derived<Record<PartId, string>>({
+    cara: `${shop.tagline}, cor ${shop.accent}`,
+    atendimento: `${daysOf(shop)}. ${howOf(shop)}`,
+    pagamento: paysOf(shop),
+    cardapio: catsOf(shop),
+  });
 </script>
 
-<div class="box">
-  <div class="loja" class:still={reduced}>
-    <div class="guide">
-      <div class="turn">
-        <span class="disc" aria-hidden="true">
-          {#key step}
-            <Dua pose={POSE[step]} size={68} eager={step === 'pronto'} />
-          {/key}
-        </span>
-        <div class="said" aria-live="polite">
-          {#if typing}
-            <p class="bubble" aria-hidden="true">
-              <span class="bars"><span></span><span></span></span>
-            </p>
-          {:else}
-            <p class="bubble" in:fly={{ y: 4, duration: t }}>
-              {#if praise}<strong>{praise}</strong>{/if}
-              {s.line}
-            </p>
-            <p class="q" class:big={step === 'pronto'} in:fly={{ y: 4, duration: t }}>
-              {s.question}
-            </p>
-          {/if}
+{#snippet chip(label: string, on: boolean, pick: () => void, accent?: string)}
+  <button type="button" class="chip" aria-pressed={on} onclick={pick}
+    >{#if accent}<span class="dot loja-acc-{accent}" aria-hidden="true"></span>{/if}{label}</button
+  >
+{/snippet}
+
+<div class="loja" bind:this={root}>
+  <div class="guide">
+    {#if live}
+      <div class="parts" role="group" aria-label="partes da loja">
+        {#each PARTS as p, i (p.id)}
+          <button
+            type="button"
+            class:done={i < seen || step === 'pronto'}
+            aria-current={step === p.id ? 'step' : undefined}
+            disabled={i > seen}
+            onclick={() => back(p.id)}><i aria-hidden="true"></i><span>{p.label}</span></button
+          >
+        {/each}
+      </div>
+    {/if}
+
+    <div class="turn" aria-live="polite">
+      <span class="disc" aria-hidden="true">
+        {#key step}<Dua pose={POSE[step]} size={62} eager={step === 'pronto'} />{/key}
+      </span>
+      {#key step}
+        <p class="bubble" in:fly={{ y: 4, duration: t }}>
+          <strong>{praise}</strong>
+          {part ? part.hint : 'Agora é só contar para todo mundo.'}
+        </p>
+      {/key}
+    </div>
+
+    <p class="q">{part ? part.title : 'Sua loja está no ar!'}</p>
+
+    {#if step === 'cara'}
+      <div class="ask">
+        <p class="lbl" id="loja-cor">Cor da loja</p>
+        <div class="chips" role="group" aria-labelledby="loja-cor">
+          {#each ACCENTS as a (a.id)}
+            {@render chip(a.label, shop.accent === a.id, () => (shop.accent = a.id), a.id)}
+          {/each}
+        </div>
+        <p class="lbl" id="loja-frase">Uma frase</p>
+        <div class="chips" role="group" aria-labelledby="loja-frase">
+          {#each TAGLINES as x (x)}
+            {@render chip(x, shop.tagline === x, () => (shop.tagline = x))}
+          {/each}
         </div>
       </div>
-
-      <div class="ask" class:wait={typing}>
-        {#if s.hint}<p class="hint">{s.hint}</p>{/if}
-
-        {#if step === 'pronto'}
-          <p class="addr">{URL}</p>
-        {:else if live}
-          <div class="answers">
-            {#if step === 'nome'}
-              <div class="chips">
-                <button type="button" class="chip" disabled={typing} onclick={name}>{NAME}</button>
-              </div>
-            {:else if step === 'cores'}
-              <div class="chips" role="group" aria-label="cores">
-                {#each ACCENTS as a (a.id)}
-                  <button
-                    type="button"
-                    class="chip"
-                    aria-pressed={shop.accent === a.id}
-                    disabled={typing}
-                    onclick={() => color(a.id)}
-                  >
-                    <span class="dot loja-acc-{a.id}" aria-hidden="true"></span>{a.label}
-                  </button>
-                {/each}
-              </div>
-              <button
-                type="button"
-                class="go"
-                disabled={typing || !shop.accent}
-                onclick={() => void ask('como', 'Que combinação!')}>Continuar</button
-              >
-            {:else if step === 'como'}
-              <div class="chips">
-                {#each HOWS as h (h.id)}
-                  <button
-                    type="button"
-                    class="chip"
-                    disabled={typing}
-                    onclick={() => how(h.id, h.praise)}>{h.label}</button
-                  >
-                {/each}
-              </div>
-            {:else if step === 'produtos'}
-              <div class="chips" role="group" aria-label="o que entra no cardápio">
-                {#each CATS as k (k.id)}
-                  <button
-                    type="button"
-                    class="chip"
-                    aria-pressed={shop.cats.includes(k.id)}
-                    disabled={typing}
-                    onclick={() => toggle(k.id)}>{k.label}</button
-                  >
-                {/each}
-              </div>
-              <button
-                type="button"
-                class="go"
-                disabled={typing || !shop.cats.length}
-                onclick={() => void ask('pronto', 'Cardápio no ar!')}>Terminei</button
-              >
-            {/if}
-          </div>
-        {/if}
+    {:else if step === 'atendimento'}
+      <div class="ask">
+        <p class="lbl" id="loja-dias">Quando abre, das {HOURS}</p>
+        <div class="chips" role="group" aria-labelledby="loja-dias">
+          {#each DAYS as d (d.id)}
+            {@render chip(d.label, shop.days === d.id, () => (shop.days = d.id))}
+          {/each}
+        </div>
+        <p class="lbl" id="loja-como">Como o cliente recebe</p>
+        <div class="chips" role="group" aria-labelledby="loja-como">
+          {@render chip('Retirada', shop.pickup, () => flipHow('pickup'))}
+          {@render chip('Entrega', shop.delivery, () => flipHow('delivery'))}
+        </div>
       </div>
-    </div>
+    {:else if step === 'pagamento'}
+      <div class="ask">
+        <div class="chips" role="group" aria-label="formas de pagamento">
+          {#each PAYS as p (p.id)}
+            {@render chip(
+              p.label,
+              shop.pays.includes(p.id),
+              () => (shop.pays = flip(shop.pays, p.id)),
+            )}
+          {/each}
+        </div>
+      </div>
+    {:else if step === 'cardapio'}
+      <div class="ask">
+        <div class="chips" role="group" aria-label="o que entra no cardápio">
+          {#each CATS as k (k.id)}
+            {@render chip(
+              k.label,
+              shop.cats.includes(k.id),
+              () => (shop.cats = flip(shop.cats, k.id)),
+            )}
+          {/each}
+        </div>
+      </div>
+    {:else}
+      <p class="addr">{URL}</p>
+      <dl>
+        {#each PARTS as p (p.id)}
+          <div>
+            <dt>{p.label}</dt>
+            <dd>{summary[p.id]}</dd>
+          </div>
+        {/each}
+      </dl>
+    {/if}
 
-    <div class="device">
-      <Phone width={320} label="A loja Bolos da Nena, como o cliente vê no celular">
-        <Store {shop} {reduced} />
-      </Phone>
-    </div>
+    {#if part}
+      <button type="button" class="go" disabled={!ok} onclick={next}
+        >{at === PARTS.length - 1 ? 'Terminei' : 'Continuar'}</button
+      >
+    {/if}
+  </div>
+
+  <div class="device">
+    <Phone width={270} label="A loja Bolos da Nena, como o cliente vê no celular">
+      <Store {shop} {reduced} spot={part?.id ?? null} />
+    </Phone>
   </div>
 </div>
 
 <style>
-  /* The frame around it shrinks to fit its content, so no container query here (a container has
-     no intrinsic width): the guide and the phone wrap onto two rows when they don't fit side by side. */
-  .box {
-    max-width: 660px;
-    text-align: start;
-  }
   .loja {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    align-items: center;
-    gap: 20px 32px;
+    align-items: flex-start;
+    gap: 24px 36px;
+    width: min(100%, 720px);
+    text-align: start;
   }
   .guide {
-    flex: 1 1 250px;
-    max-width: 420px;
-    min-height: 290px;
+    flex: 1 1 240px;
+    min-width: 0;
     display: grid;
     align-content: start;
+    justify-items: start;
     gap: 14px;
   }
+  @media (min-width: 560px) {
+    /* the tallest part's height, so the store beside it never moves */
+    .guide {
+      min-height: 420px;
+    }
+  }
+  p,
+  dl,
+  dd {
+    margin: 0;
+  }
+
+  /* the four parts: where you are, what's done, and the way back */
+  .parts {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: 4px;
+    width: 100%;
+  }
+  .parts button {
+    display: grid;
+    align-content: start;
+    gap: 7px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 0;
+    border: 0;
+    background: none;
+    color: var(--ink-muted);
+    font: 600 0.75rem/1.25 var(--font-sans);
+    text-align: left;
+    cursor: pointer;
+  }
+  .parts button:disabled {
+    cursor: default;
+  }
+  .parts i {
+    height: 5px;
+    border-radius: 999px;
+    background: var(--line-strong);
+    transition: background var(--duration-quick) var(--ease-soft);
+  }
+  .parts .done i {
+    background: var(--success);
+  }
+  .parts [aria-current] {
+    color: var(--ink);
+  }
+  .parts [aria-current] i {
+    background: var(--primary);
+  }
+
   .turn {
     display: flex;
     align-items: flex-start;
@@ -206,14 +301,11 @@
     flex: none;
     display: grid;
     place-items: center;
-    width: 52px;
-    height: 52px;
-    border-radius: var(--radius-md);
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
     background: var(--spark-soft);
     overflow: hidden;
-  }
-  .disc :global(.dua) {
-    width: 50px;
   }
   /* forest green on a lit disc: cream at night, like the chat demo and the admin */
   @media (prefers-color-scheme: dark) {
@@ -221,87 +313,51 @@
       background: var(--after-ink);
     }
   }
-  .said {
-    min-width: 0;
-    flex: 1;
-    display: grid;
-    gap: 10px;
-  }
   .bubble {
-    margin: 0;
-    min-height: 48px;
+    min-height: 60px;
     padding: 10px 14px;
     border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 4px;
-    background: var(--surface);
-    box-shadow: var(--shadow-e1);
+    background: var(--surface-sunken);
     color: var(--ink);
+    font-size: 0.9375rem;
+    line-height: 1.45;
   }
   .bubble strong {
-    margin-right: 4px;
-  }
-  .bars {
-    display: grid;
-    gap: 8px;
-    padding: 4px 0;
-  }
-  .bars span {
     display: block;
-    height: 10px;
-    border-radius: 999px;
-    background: var(--surface-sunken);
-  }
-  .bars span + span {
-    width: 60%;
   }
   .q {
-    margin: 0;
-    font-family: var(--font-display);
-    font-weight: 600;
-    font-size: 1.25rem;
-    line-height: 1.25;
-    color: var(--ink);
-  }
-  .q.big {
-    font-size: 1.6rem;
+    font: 600 1.5rem/1.2 var(--font-display);
+    letter-spacing: -0.02em;
   }
   .ask {
     display: grid;
-    gap: 12px;
-    transition: opacity var(--duration-quick) var(--ease-soft);
+    gap: 10px;
   }
-  .ask.wait {
-    opacity: 0;
+  .lbl {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--ink) 50%, var(--ink-muted));
   }
-  .still .ask {
-    transition: none;
+  .lbl ~ .lbl {
+    margin-top: 4px;
   }
-  .hint {
-    margin: 0;
-    color: var(--ink-muted);
-    font-size: 0.9375rem;
-  }
-  /* the chips and the button share one row of chips (fewer lines, so the phone below moves less) */
-  .answers {
+  .chips {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
   }
-  .chips {
-    display: contents;
-  }
   .chip,
   .go {
-    min-height: 44px;
-    padding: 0 16px;
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    min-height: 44px;
+    padding: 0 15px;
     border: 1px solid var(--line-strong);
     border-radius: 999px;
     background: var(--surface);
     color: var(--ink);
-    font: inherit;
-    font-weight: 600;
+    font: 600 0.9375rem/1 var(--font-sans);
     cursor: pointer;
     transition:
       background var(--duration-quick) var(--ease-soft),
@@ -316,7 +372,9 @@
     background: var(--spark-soft);
   }
   .go {
+    padding-inline: 22px;
     border-color: transparent;
+    border-radius: var(--radius-md);
     background: var(--primary);
     color: var(--on-primary);
   }
@@ -327,59 +385,51 @@
     opacity: 0.45;
     cursor: default;
   }
-  .chip:focus-visible,
-  .go:focus-visible {
+  button:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
+    box-shadow: none;
   }
   .dot {
-    width: 20px;
-    height: 20px;
-    margin-left: -6px;
+    width: 18px;
+    height: 18px;
+    margin-left: -5px;
     border-radius: 50%;
     background: var(--acc);
-    box-shadow: 0 0 0 2px var(--surface);
   }
+
   .addr {
-    justify-self: start;
-    margin: 0;
-    padding: 10px 16px;
+    max-width: 100%;
+    padding: 9px 16px;
     border-radius: 999px;
-    background: var(--surface);
-    box-shadow: var(--shadow-e1);
+    background: var(--spark-soft);
     font-weight: 600;
     overflow-wrap: anywhere;
   }
-  .ask {
-    padding-left: 64px;
+  dl {
+    width: 100%;
+    font-size: 0.9375rem;
+    line-height: 1.45;
   }
+  dl div {
+    padding-block: 9px;
+    border-top: 1px solid var(--line);
+  }
+  dt {
+    font-weight: 600;
+  }
+  dd {
+    color: color-mix(in srgb, var(--ink) 50%, var(--ink-muted));
+  }
+
   .device {
     flex: none;
     width: 270px;
     max-width: 100%;
   }
-  @media (min-width: 560px) {
-    .disc {
-      width: 64px;
-      height: 64px;
-    }
-    .disc :global(.dua) {
-      width: 62px;
-    }
-    .ask {
-      padding-left: 76px;
-    }
-  }
   @media (max-width: 559px) {
     .device {
-      width: 228px;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .ask,
-    .chip,
-    .go {
-      transition: none;
+      width: 236px;
     }
   }
 </style>

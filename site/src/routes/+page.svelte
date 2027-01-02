@@ -39,15 +39,15 @@
       acceptedAnswer: { '@type': 'Answer', text: f.a },
     })),
   };
+  // the same three steps as Night.svelte
   const howToSchema = {
     '@type': 'HowTo',
     name: 'Como criar uma loja na Venduá',
     description:
-      'Responda como a sua loja vende, deixe o Duá montar a página com você e comece a receber pedidos.',
-    totalTime: 'PT1H',
+      'Faça o cadastro, confira as 4 partes que o Duá já deixa encaminhadas e comece a receber pedidos.',
     step: [
-      'Você conta como vende: o que sai da sua cozinha, onde entrega e como recebe.',
-      'O Duá monta a loja com você em 8 perguntas, com a página aparecendo ao lado.',
+      'Você faz um cadastro rápido: o nome da loja, o que você vende, o seu WhatsApp e o plano.',
+      'O Duá já deixa a loja encaminhada em 4 partes (a cara da loja, atendimento, pagamento e cardápio), com sugestões para o que você vende. Você confere e vê a loja mudar na hora.',
       'O primeiro pedido chega no celular e você aceita direto da notificação.',
     ].map((text, i) => ({ '@type': 'HowToStep', position: i + 1, text, url: abs('/#comecar') })),
   };

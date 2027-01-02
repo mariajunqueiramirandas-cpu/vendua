@@ -5,7 +5,9 @@ import { api, ApiError } from '../../lib/api.ts';
 import { money } from '../../lib/format.ts';
 import { qk } from '../../lib/query.ts';
 import { Button } from '../../ui/Button.tsx';
+import { cn } from '../../ui/cn.ts';
 import { Field, TextInput } from '../../ui/fields.tsx';
+import { THUMB } from '../onboarding/kit.tsx';
 
 // A signup coupon (ADR 0042): free days and/or a discount on the first paid months, made by the
 // Venduá team. The draft keeps the code; Core says what it gives on the chosen plan, and checks it
@@ -95,7 +97,7 @@ export function CouponField({
           type="button"
           variant="ghost"
           size="sm"
-          className="-my-1 -mr-2 shrink-0"
+          className={cn('-my-1 -mr-2 shrink-0', THUMB)}
           aria-label={`tirar o cupom ${code}`}
           onClick={() => {
             onChange(null);
@@ -115,11 +117,10 @@ export function CouponField({
       <Button
         type="button"
         variant="ghost"
-        size="sm"
-        className="-mx-3.5 self-start"
+        className="-ml-3.5 px-3.5! text-muted"
+        icon={<Ticket />}
         onClick={() => setEditing(true)}
       >
-        <Ticket className="size-4" aria-hidden />
         tenho um cupom
       </Button>
     );
@@ -130,7 +131,7 @@ export function CouponField({
     if (c.length >= 3) onChange(c);
   };
   return (
-    <Field label="Cupom" htmlFor="su-coupon" error={refused}>
+    <Field label="Cupom" htmlFor="su-coupon" error={refused} className="w-full">
       <div className="flex gap-2">
         <TextInput
           id="su-coupon"

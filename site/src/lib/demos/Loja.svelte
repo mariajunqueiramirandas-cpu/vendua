@@ -4,7 +4,7 @@
 </script>
 
 <DemoFrame
-  label="Simulação: o Duá monta a loja Bolos da Nena"
+  label="Simulação: a loja Bolos da Nena montada em 4 partes, com o Duá"
   note="Exemplo: na sua loja, é o seu nome, as suas cores e o seu cardápio."
 >
   {#snippet children({ live, reduced })}

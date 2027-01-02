@@ -1,18 +1,3 @@
-import {
-  Basket,
-  Bread,
-  BowlFood,
-  Cake,
-  Fish,
-  ForkKnife,
-  Hamburger,
-  Package,
-  IceCream,
-  Pizza,
-  Wine,
-  type Icon,
-} from '@phosphor-icons/react';
-
 // What a store sells. Asked once (signup, or the onboarding for stores born elsewhere) and kept
 // by Core (store_settings.segment); the ids are Core's list. It only tunes suggestions: the
 // hours a store of that kind usually keeps, its first category, example products and phrases.
@@ -35,7 +20,8 @@ export type HoursPreset = 'todos' | 'sab' | 'semana' | 'fim' | 'tdom';
 export interface Segment {
   id: SegmentId;
   label: string;
-  Icon: Icon;
+  /** the label on a small tile, when the whole one doesn't fit */
+  short?: string;
   /** Duá's reaction to the choice */
   praise: string;
   /** the first category the menu gets */
@@ -50,7 +36,6 @@ export const SEGMENTS: Segment[] = [
   {
     id: 'doces',
     label: 'Doces e bolos',
-    Icon: Cake,
     praise: 'Hmm, doce!',
     category: 'Doces',
     examples: ['Pudim de leite', 'Bolo de cenoura', 'Brigadeiro gourmet'],
@@ -65,7 +50,6 @@ export const SEGMENTS: Segment[] = [
   {
     id: 'salgados',
     label: 'Salgados',
-    Icon: Basket,
     praise: 'Salgadinho quentinho, que delícia!',
     category: 'Salgados',
     examples: ['Coxinha de frango', 'Kibe', 'Empada de palmito'],
@@ -75,7 +59,6 @@ export const SEGMENTS: Segment[] = [
   {
     id: 'pizzaria',
     label: 'Pizzaria',
-    Icon: Pizza,
     praise: 'Pizza! Já quero uma.',
     category: 'Pizzas',
     examples: ['Pizza calabresa', 'Pizza margherita', 'Pizza de frango com catupiry'],
@@ -90,7 +73,7 @@ export const SEGMENTS: Segment[] = [
   {
     id: 'lanches',
     label: 'Lanches e hambúrgueres',
-    Icon: Hamburger,
+    short: 'Lanches',
     praise: 'Hambúrguer, que fome!',
     category: 'Lanches',
     examples: ['X-burguer', 'X-bacon', 'Batata frita'],
@@ -100,7 +83,7 @@ export const SEGMENTS: Segment[] = [
   {
     id: 'marmitas',
     label: 'Marmitas e refeições',
-    Icon: BowlFood,
+    short: 'Marmitas',
     praise: 'Comida de verdade, adoro!',
     category: 'Marmitas',
     examples: ['Marmita de frango', 'Feijoada', 'Prato executivo'],
@@ -110,7 +93,6 @@ export const SEGMENTS: Segment[] = [
   {
     id: 'acai',
     label: 'Açaí e sorvetes',
-    Icon: IceCream,
     praise: 'Açaí, que refrescante!',
     category: 'Açaí',
     examples: ['Açaí 300 ml', 'Açaí 500 ml', 'Milk-shake'],
@@ -120,7 +102,6 @@ export const SEGMENTS: Segment[] = [
   {
     id: 'padaria',
     label: 'Padaria e café',
-    Icon: Bread,
     praise: 'Cheirinho de pão!',
     category: 'Pães',
     examples: ['Pão de queijo', 'Pão francês', 'Café coado'],
@@ -135,7 +116,7 @@ export const SEGMENTS: Segment[] = [
   {
     id: 'japonesa',
     label: 'Comida japonesa',
-    Icon: Fish,
+    short: 'Japonesa',
     praise: 'Japa! Que chique.',
     category: 'Combinados',
     examples: ['Combinado 20 peças', 'Temaki salmão', 'Hot roll'],
@@ -150,7 +131,6 @@ export const SEGMENTS: Segment[] = [
   {
     id: 'bebidas',
     label: 'Bebidas',
-    Icon: Wine,
     praise: 'Saúde!',
     category: 'Bebidas',
     examples: ['Cerveja lata', 'Refrigerante 2 L', 'Gelo 5 kg'],
@@ -165,7 +145,7 @@ export const SEGMENTS: Segment[] = [
   {
     id: 'artesanato',
     label: 'Artesanato e personalizados',
-    Icon: Package,
+    short: 'Artesanato',
     praise: 'Vamos montar seu catálogo.',
     category: 'Peças personalizadas',
     examples: ['Terço personalizado', 'Pulseira artesanal', 'Lembrança sob encomenda'],
@@ -175,7 +155,6 @@ export const SEGMENTS: Segment[] = [
   {
     id: 'outro',
     label: 'Outra coisa',
-    Icon: ForkKnife,
     praise: 'Que legal!',
     category: 'Produtos',
     examples: ['Seu produto mais vendido', 'O segundo mais pedido', 'Aquele que todo mundo ama'],

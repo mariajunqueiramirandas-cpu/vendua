@@ -2,181 +2,117 @@
   import Section from '$lib/components/Section.svelte';
   import { testimonials } from '$lib/content';
 
+  // One real store, said large and left alone: the owner's words, who they are, and what anyone can
+  // check by opening the address. No card, no stars, no numbers we don't have.
   const proof = testimonials[0];
 </script>
 
 {#if proof}
   <Section id="quem-usa" sky="linear-gradient(var(--sky-3), var(--sky-3))" labelledby="quem-usa-t">
-    <div class="proof">
-      <header class="head">
-        <h2 id="quem-usa-t" class="t-display">Uma loja de verdade já vende assim.</h2>
-        <p class="t-lede">
-          A Quero Pudim Gourmet recebe pedidos pela Venduá no próprio endereço, com entrega,
-          retirada, horários, pedido mínimo e sabores esgotados aparecendo para o cliente antes da
-          compra.
-        </p>
-      </header>
+    <h2 id="quem-usa-t" class="t-title-1">Uma loja de verdade já vende assim.</h2>
 
-      <figure class="ticket">
-        <blockquote>“{proof.quote}”</blockquote>
-        <div class="credit">
-          <strong>Quero Pudim Gourmet</strong>
-          <span>pudins e picolés artesanais em Saquarema</span>
-        </div>
-        <ul aria-label="O que a loja usa">
-          <li>queropudimgourmet.com.br como endereço próprio</li>
-          <li>cardápio com pudins, picolés, descrições e preços</li>
-          <li>entrega no bairro e retirada na loja</li>
-          <li>pedido mínimo e previsão antes do cliente montar a sacola</li>
-          <li>sabor esgotado marcado sem precisar avisar um por um</li>
-        </ul>
-        <p class="visit">
-          <a href={proof.url} target="_blank" rel="noopener">Ver a loja no ar</a>
+    <figure>
+      <blockquote>“{proof.quote}”</blockquote>
+      <figcaption>
+        <strong>Quero Pudim Gourmet</strong>
+        <span>pudins e picolés artesanais, em Saquarema</span>
+      </figcaption>
+    </figure>
+
+    <div class="check">
+      <div class="visit">
+        <p>
+          A Quero Pudim Gourmet recebe os pedidos pela Venduá, no próprio endereço. Não precisa
+          acreditar na gente: abra a loja e confira.
         </p>
-      </figure>
+        {#if proof.url}
+          <a href={proof.url} target="_blank" rel="noopener"
+            >queropudimgourmet.com.br<span class="sr-only"> (abre em nova aba)</span></a
+          >
+        {/if}
+      </div>
+      <ul role="list" aria-label="O que dá para ver na loja">
+        <li>Cardápio com pudins e picolés, cada um com descrição e preço</li>
+        <li>Entrega no bairro e retirada na loja</li>
+        <li>Horários, pedido mínimo e previsão antes de montar a sacola</li>
+        <li>Sabor esgotado marcado, sem avisar cliente por cliente</li>
+      </ul>
     </div>
   </Section>
 {/if}
 
 <style>
-  .proof {
+  h2 {
+    padding-top: 28px;
+    border-top: 2px solid var(--ink);
+  }
+  figure {
     display: grid;
-    gap: clamp(30px, 5vw, 60px);
-    align-items: center;
-    --body: color-mix(in srgb, var(--ink) 50%, var(--ink-muted));
-  }
-  .head {
-    display: grid;
-    gap: 16px;
-    max-width: 42rem;
-  }
-  .head p {
-    color: var(--body);
-  }
-
-  /* an order ticket clipped from the counter: proof, not a polished testimonial card */
-  .ticket {
-    position: relative;
-    display: grid;
-    gap: 22px;
-    max-width: 37rem;
-    padding: clamp(26px, 4vw, 40px) clamp(20px, 4vw, 34px) 24px;
-    background: var(--surface);
-    box-shadow: var(--shadow-e2), var(--highlight);
-    rotate: 1deg;
-    --tooth: 10px;
-    clip-path: polygon(
-      0 0,
-      100% 0,
-      100% calc(100% - var(--tooth)),
-      95% 100%,
-      90% calc(100% - var(--tooth)),
-      85% 100%,
-      80% calc(100% - var(--tooth)),
-      75% 100%,
-      70% calc(100% - var(--tooth)),
-      65% 100%,
-      60% calc(100% - var(--tooth)),
-      55% 100%,
-      50% calc(100% - var(--tooth)),
-      45% 100%,
-      40% calc(100% - var(--tooth)),
-      35% 100%,
-      30% calc(100% - var(--tooth)),
-      25% 100%,
-      20% calc(100% - var(--tooth)),
-      15% 100%,
-      10% calc(100% - var(--tooth)),
-      5% 100%,
-      0 calc(100% - var(--tooth))
-    );
-  }
-  .ticket::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 auto;
-    height: 7px;
-    background: repeating-linear-gradient(
-      90deg,
-      var(--spark) 0 22px,
-      color-mix(in srgb, var(--spark) 62%, var(--ink)) 22px 44px
-    );
+    gap: clamp(16px, 2vw, 28px);
+    margin-top: clamp(20px, 3vw, 40px);
   }
   blockquote {
-    margin: 6px 0 0;
-    font: 700 clamp(2.3rem, 1.7rem + 2.6vw, 4.4rem) / 0.95 var(--font-display);
-    letter-spacing: -0.055em;
-    color: var(--ink);
-    text-wrap: balance;
+    font: 700 clamp(2.5rem, 13.4vw, 10.5rem) / 0.95 var(--font-display);
+    letter-spacing: -0.06em;
   }
-  .credit {
+  figcaption {
     display: grid;
     gap: 2px;
-    padding-bottom: 18px;
-    border-bottom: 2px dotted var(--line-strong);
   }
-  .credit strong {
-    font: 650 1.125rem/1.3 var(--font-display);
-    letter-spacing: -0.015em;
+  figcaption strong {
+    font: 600 clamp(1.25rem, 1.1rem + 0.8vw, 1.75rem) / 1.25 var(--font-display);
+    letter-spacing: -0.02em;
   }
-  .credit span {
-    color: var(--ink-muted);
-    font-size: 0.9375rem;
+  figcaption span,
+  .visit p {
+    color: color-mix(in srgb, var(--ink) 50%, var(--ink-muted));
   }
-  ul {
+
+  .check {
     display: grid;
-    gap: 9px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  li {
-    display: grid;
-    grid-template-columns: 11px minmax(0, 1fr);
-    gap: 10px;
-    align-items: baseline;
-    color: var(--ink);
-    line-height: 1.48;
-  }
-  li::before {
-    content: '';
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--success);
-    translate: 0 -1px;
+    gap: 28px 72px;
+    margin-top: clamp(32px, 5vw, 64px);
   }
   .visit {
-    margin: 0;
-    padding-top: 2px;
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: 10px;
+  }
+  .visit p {
+    max-width: 40ch;
+    font-size: 1.0625rem;
   }
   .visit a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-    color: var(--ink);
-    font-weight: 700;
+    font: 600 1.1875rem/1.3 var(--font-display);
+    letter-spacing: -0.01em;
     text-decoration-color: color-mix(in srgb, var(--spark) 85%, var(--ink));
     text-decoration-thickness: 3px;
-    text-underline-offset: 5px;
+    text-underline-offset: 6px;
+    overflow-wrap: anywhere;
   }
   .visit a:hover {
     text-decoration-color: var(--ink);
   }
-
-  @media (min-width: 1000px) {
-    .proof {
-      grid-template-columns: minmax(0, 0.9fr) minmax(360px, 1fr);
-    }
-    .ticket {
-      justify-self: end;
-    }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
-  @media (prefers-color-scheme: dark) {
-    .ticket {
-      box-shadow:
-        0 24px 60px rgb(0 0 0 / 0.28),
-        var(--highlight);
+  li {
+    padding-block: 13px;
+    border-top: 1px solid var(--line-strong);
+    line-height: 1.45;
+  }
+  li:last-child {
+    border-bottom: 1px solid var(--line-strong);
+  }
+  @media (min-width: 860px) {
+    .check {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
     }
   }
 </style>

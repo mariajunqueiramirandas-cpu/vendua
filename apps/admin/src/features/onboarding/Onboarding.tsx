@@ -1,47 +1,66 @@
-import { platform } from '../../platform/index.ts';
-import { Check, X } from '@phosphor-icons/react';
+import { X } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { trackPageview } from '../../lib/analytics.ts';
 import {
   api,
+  type Appearance,
   type Category,
   type Onboarding as OnboardingData,
   type Payments,
   type StoreTokens,
   type StoreView,
 } from '../../lib/api.ts';
-import { trackPageview } from '../../lib/analytics.ts';
 import { qk } from '../../lib/query.ts';
 import { can, useSession } from '../../lib/session.ts';
+import { platform } from '../../platform/index.ts';
 import { Button, ButtonLink } from '../../ui/Button.tsx';
-import { cn } from '../../ui/cn.ts';
 import { ErrorState, Loading, messageOf } from '../../ui/feedback.tsx';
 import { useKeyboard } from '../../ui/keyboard.ts';
-import { Sheet } from '../../ui/Sheet.tsx';
+import { Mascote } from '../../ui/Mascote.tsx';
 import { toWeek } from '../../ui/TimeRangeField.tsx';
 import { toast } from '../../ui/Toast.tsx';
 import { ImportFlow } from '../import/ImportFlow.tsx';
-import { Finale, FinaleHero } from './Finale.tsx';
-import { SCREENS, screenOf, screensFor, type ScreenId, type StepId } from './flow.ts';
-import { Guide, Say } from './Guide.tsx';
-import { Ribbon, TRACKS } from './Ribbon.tsx';
-import { MiniStore, type Draft } from './MiniStore.tsx';
-import { StoreCard } from './StoreCard.tsx';
-import { SPOT_LINE, Vitrine } from './Vitrine.tsx';
+import { CaraScreen } from './Cara.tsx';
+import { CardapioScreen } from './Cardapio.tsx';
+import type { Draft, StoreLook } from './draft.ts';
+import { EntregaScreen } from './Entrega.tsx';
+import { Finale } from './Finale.tsx';
+import {
+  CHAPTERS,
+  resumeAt,
+  SCREENS,
+  screenOf,
+  screensFor,
+  type QuestionId,
+  type Spot,
+  type StepId,
+} from './flow.ts';
+import { Say } from './Guide.tsx';
+import { HorariosScreen } from './Horarios.tsx';
+import { JourneyFrame } from './Journey.tsx';
+import { Voice, type ScreenProps } from './kit.tsx';
+import { MiniStore } from './MiniStore.tsx';
+import { PagamentoScreen } from './Pagamento.tsx';
 import { planState, PlanBanner, PlanPix, usePlan } from './PlanPay.tsx';
-import { forgetIfReset, markLeft, readStep, saveStep } from './progress.ts';
+import {
+  forgetIfReset,
+  markLeft,
+  readSolo,
+  readStep,
+  saveSolo,
+  saveStep,
+  type Solo,
+} from './progress.ts';
 import { GENERIC, segmentOf } from './segments.ts';
-import { AtendimentoScreen, CaraScreen, PagamentoScreen, type ScreenProps } from './screens.tsx';
-import { ProductsStep, Voice } from './steps.tsx';
 
-// The store builds itself (§6.8): four screens, each one part of the store with its questions
-// together and good answers already filled in, and the store assembling as it goes. On phones and
-// tablets the store is a card above the screen, in its own colour; from 1200 px it stands lit in a
-// shop window beside it, with the four parts as a spine on the other side. Every screen saves on
-// "Continuar"; where the merchant stopped lives in Core, so any device picks up from there.
+// The store builds itself (§6.8): five short screens, each with one job and good answers already
+// filled in, and the store taking shape as they're answered: a strip under the header on phones, a
+// shop window beside the question from 1200 px. Every screen saves on "continuar"; where the
+// merchant stopped lives in Core, so any device picks up from there.
 
-const draftOf = (s: StoreView, t: StoreTokens | null): Draft => ({
+const draftOf = (s: StoreView, t: StoreTokens | null, methods: readonly string[]): Draft => ({
   name: s.profile.name,
   tagline: s.profile.tagline ?? '',
   logoUrl: s.profile.logoUrl,
@@ -50,7 +69,31 @@ const draftOf = (s: StoreView, t: StoreTokens | null): Draft => ({
   delivery: s.operations.deliveryEnabled,
   accent: t?.color.accent ?? null,
   onAccent: t?.color.onAccent ?? null,
+  whatsapp: !!s.profile.whatsapp,
+  prep: s.operations.prepTimeMinutes || null,
+  methods,
+  adding: null,
 });
+
+/** The store's settings are the manager's: an attendant would only meet "no permission". */
+function NoAccess() {
+  return (
+    <main className="mx-auto grid min-h-dvh max-w-md content-center justify-items-center gap-6 p-6 text-center">
+      <span className="dua-disc grid size-36 place-items-center" aria-hidden>
+        <Mascote pose="seguranca" size={136} className="size-32" />
+      </span>
+      <div>
+        <h1 className="t-title-1">Montar a loja é com o dono ou um gerente</h1>
+        <p className="t-body-lg mt-2 text-muted">
+          Peça a eles para terminar por aqui. Os pedidos já estão no seu painel.
+        </p>
+      </div>
+      <ButtonLink to="/" size="lg" block>
+        ir para o painel
+      </ButtonLink>
+    </main>
+  );
+}
 
 export default function Onboarding() {
   const session = useSession();
@@ -62,17 +105,7 @@ export default function Onboarding() {
   // the colours only tint the preview: the wizard doesn't wait for them
   const look = useQuery({ queryKey: qk.appearance, queryFn: api.appearance, enabled: manager });
   // the store's settings are the manager's; an attendant would only hit "no permission" on every step
-  if (!manager)
-    return (
-      <div className="mx-auto max-w-lg space-y-6 p-6 pt-12">
-        <Guide turn="sem-acesso" pose="seguranca">
-          Montar a loja é com o dono ou um gerente. Peça a eles!
-        </Guide>
-        <ButtonLink to="/" size="lg" block>
-          Ir para o painel
-        </ButtonLink>
-      </div>
-    );
+  if (!manager) return <NoAccess />;
   if (!store.data || !cat.data || !ob.data || !pay.data) {
     const error = store.error ?? cat.error ?? ob.error ?? pay.error;
     return (
@@ -123,7 +156,7 @@ function Flow({
   const [params, setParams] = useSearchParams();
   const products = useMemo(() => categories.flatMap((c) => c.products), [categories]);
 
-  // what decides the screen's questions is read once, as the wizard opens: an answer given on the
+  // what decides the screens' questions is read once, as the wizard opens: an answer given on the
   // way doesn't make a question vanish under the merchant's thumb
   const [known] = useState(() => ({
     askSegment: !ob.segment,
@@ -131,57 +164,80 @@ function Flow({
     importable: products.length === 0,
   }));
   const [segmentId, setSegmentId] = useState(ob.segment);
+  const segment = segmentOf(segmentId) ?? GENERIC;
+  // the look saved last, also for the handlers that outlive a render
+  const saved = useRef(savedTokens);
   const [tokens, setTokens] = useState(savedTokens);
-  useEffect(() => setTokens((t) => t ?? savedTokens), [savedTokens]);
-  const [draft, setDraft] = useState<Draft>(() => draftOf(s, savedTokens));
+  const [draft, setDraft] = useState<Draft>(() => draftOf(s, savedTokens, pay.methods));
   const patch = useCallback((d: Partial<Draft>) => setDraft((x) => ({ ...x, ...d })), []);
-  // colours and an imported logo arrive after the first paint
+  // colours and an imported look arrive after the first paint
   useEffect(() => {
-    if (savedTokens)
-      setDraft((x) =>
-        x.accent
-          ? x
-          : { ...x, accent: savedTokens.color.accent, onAccent: savedTokens.color.onAccent },
-      );
-  }, [savedTokens]);
+    if (!savedTokens) return;
+    saved.current = savedTokens;
+    setTokens(savedTokens);
+    patch({ accent: savedTokens.color.accent, onAccent: savedTokens.color.onAccent });
+  }, [savedTokens, patch]);
+  // the logo saves by itself, maybe after its screen is gone: the preview follows the store's
   const liveLogo = s.profile.logoUrl;
-  useEffect(() => {
-    if (liveLogo) setDraft((x) => (x.logoUrl ? x : { ...x, logoUrl: liveLogo }));
-  }, [liveLogo]);
+  useEffect(() => patch({ logoUrl: liveLogo }), [liveLogo, patch]);
+  /** the store as Core has it: an answer typed and never saved doesn't outlive its screen. Each
+   *  screen puts what it saved in these caches before it calls `next`. */
+  const settle = useCallback(() => {
+    const now = qc.getQueryData<StoreView>(qk.store);
+    const methods = qc.getQueryData<Payments>(qk.payments)?.methods;
+    if (now) setDraft(draftOf(now, saved.current, methods ?? []));
+  }, [qc]);
 
   const screens = useMemo(() => screensFor(owner), [owner]);
-  const questions = screens.filter((x): x is Exclude<ScreenId, 'pronto'> => x !== 'pronto');
-  const segment = segmentOf(segmentId) ?? GENERIC;
+  const questions = screens.filter((x): x is QuestionId => x !== 'pronto');
 
   // where to open: a link to one screen (?passo=, the old step names too), Mercado Pago's return,
   // where the merchant stopped, the finale once it's done, or the first screen
-  const first = useRef<{ step: StepId; solo: boolean } | null>(null);
+  const first = useRef<{ step: StepId; solo: false | Solo } | null>(null);
   if (!first.current) {
     forgetIfReset(storeId, ob.resetAt);
     const passo = screenOf(params.get('passo'), screens);
-    const saved = screenOf(ob.step, screens) ?? screenOf(readStep(storeId), screens);
     first.current =
       passo && passo !== 'pronto'
-        ? { step: passo, solo: true }
+        ? { step: passo, solo: 'out' }
         : params.get('mp') && owner
-          ? { step: 'pagamento', solo: false }
+          ? { step: 'pagamento', solo: readSolo(storeId) ?? (ob.finishedAt ? 'in' : false) }
           : ob.finishedAt
             ? { step: 'pronto', solo: false }
-            : { step: saved ?? questions[0]!, solo: false };
+            : {
+                step:
+                  resumeAt(ob.step, screens) ??
+                  resumeAt(readStep(storeId), screens) ??
+                  questions[0]!,
+                solo: false,
+              };
   }
   const [step, setStep] = useState<StepId>(first.current.step);
-  const solo = first.current.solo;
+  // a screen opened on its own goes back where it came from: 'out' of the wizard (the list on
+  // Início, Duá's training), or to the finale it was opened from ('in')
+  const [solo, setSolo] = useState<false | Solo>(first.current.solo);
+  // in an effect, as StrictMode renders twice
+  useEffect(() => saveSolo(storeId, null), [storeId]);
   // each screen counts as its own page, so the CRM sees where the setup stalls
   useEffect(() => trackPageview(`/bem-vindo/${step}`), [step]);
   const [praise, setPraise] = useState<string | null>(null);
   const [dir, setDir] = useState<'fwd' | 'back'>('fwd');
-  const [peek, setPeek] = useState(false);
-  // bumps when an answer changed the store, so its card lights up
+  // grows when an answer changed the store, so its light swells
   const [spark, setSpark] = useState(0);
+  const glow = useCallback(() => setSpark((n) => n + 1), []);
+  const [lit, setLit] = useState<Spot | null>(null);
+  // the screen the import was opened from: it returns there
+  const from = useRef<QuestionId>('cara');
   // the furthest screen reached: the header fills up to it
-  const [furthest, setFurthest] = useState(() =>
-    ob.finishedAt ? screens.length - 1 : Math.max(0, screens.indexOf(screenOf(ob.step, screens)!)),
-  );
+  const [furthest, setFurthest] = useState(() => {
+    if (ob.finishedAt) return questions.length;
+    const { step: opened, solo: alone } = first.current!;
+    // a screen opened on its own says nothing about the ones before it
+    const reached = alone
+      ? (resumeAt(ob.step, screens) ?? resumeAt(readStep(storeId), screens))
+      : opened;
+    return Math.max(0, (screens as StepId[]).indexOf(reached ?? 'cara'));
+  });
 
   const remember = useCallback(
     (body: Parameters<typeof api.updateOnboarding>[0]) =>
@@ -193,30 +249,36 @@ function Flow({
   );
   const go = useCallback(
     (to: StepId, said: string | null = null) => {
-      setDir(
-        to === 'importar' || screens.indexOf(to as ScreenId) >= screens.indexOf(step as ScreenId)
-          ? 'fwd'
-          : 'back',
-      );
+      const at = (x: StepId) => screens.indexOf(x === 'importar' ? from.current : x);
+      setDir(to === 'importar' || at(to) >= at(step) ? 'fwd' : 'back');
       setPraise(said);
+      setLit(null);
       setStep(to);
-      if (said) setSpark((n) => n + 1);
-      if (to !== 'importar') {
-        const at = screens.indexOf(to);
-        setFurthest((f) => Math.max(f, at));
+      if (said) glow();
+      if (to === 'importar') {
+        if (step !== 'importar' && step !== 'pronto') from.current = step;
+      } else {
+        settle();
+        setFurthest((f) => Math.max(f, at(to)));
         saveStep(storeId, to);
         void remember(to === 'pronto' ? { step: to, finished: true } : { step: to });
       }
-      if (to === 'pronto') void qc.invalidateQueries({ queryKey: qk.home });
+      if (to === 'pronto') {
+        setSolo(false);
+        void qc.invalidateQueries({ queryKey: qk.home });
+      }
       window.scrollTo({ top: 0 });
     },
-    [screens, step, storeId, remember, qc],
+    [screens, step, storeId, remember, qc, glow, settle],
   );
 
-  // Mercado Pago's return: read once, then out of the address
+  // Mercado Pago's return, and a link to one screen: read, then out of the address. The finale's own
+  // list links here too, with the wizard already open.
+  const passo = params.get('passo');
+  const mp = params.get('mp');
+  const arrival = useRef(params);
   useEffect(() => {
-    const mp = params.get('mp');
-    if (!mp && !params.get('passo')) return;
+    if (!mp && !passo) return;
     if (mp === 'connected') {
       toast('Mercado Pago conectado! O cartão já aparece no site.');
       void qc.invalidateQueries({ queryKey: qk.payments });
@@ -226,9 +288,19 @@ function Flow({
           ? 'A conexão foi cancelada no Mercado Pago. Dá para tentar de novo.'
           : 'Não deu para conectar o Mercado Pago. Tente de novo.',
       );
+    const to = screenOf(passo, screens);
+    if (params !== arrival.current && to && to !== 'pronto') {
+      setSolo('in');
+      setDir('back');
+      setPraise(null);
+      setLit(null);
+      setStep(to);
+      window.scrollTo({ top: 0 });
+    }
     setParams({}, { replace: true });
+    // `params` and `screens` only follow these two
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [passo, mp]);
 
   const save = useCallback(
     (body: Record<string, unknown>) =>
@@ -247,19 +319,21 @@ function Flow({
     [qc],
   );
 
-  const at = questions.indexOf(step as never);
+  const current: StepId = step === 'importar' ? from.current : step;
+  const at = questions.indexOf(current as QuestionId);
   const next = (said?: string) => {
-    // a link to one screen (from the setup list, from Duá's training) goes back where it came from
     if (solo) {
       if (said) toast(said);
-      if ((window.history.state as { idx?: number } | null)?.idx) return nav(-1);
+      // (with no page before it in this tab, the finale is where a detour ends)
+      if (solo === 'out' && (window.history.state as { idx?: number } | null)?.idx) return nav(-1);
       return go('pronto');
     }
     go(questions[at + 1] ?? 'pronto', said ?? null);
   };
-  const back = solo ? null : at > 0 ? () => go(questions[at - 1]!) : null;
+  const back =
+    solo === 'in' ? () => go('pronto') : solo || at <= 0 ? null : () => go(questions[at - 1]!);
   const me = { name: session.user.name, phone: session.user.phone };
-  const props: ScreenProps = { s, draft, patch, save, next, back, segment, me };
+  const props: ScreenProps = { s, draft, patch, save, next, back, segment, me, glow };
 
   const leave = () => {
     markLeft(storeId);
@@ -275,34 +349,24 @@ function Flow({
     enabled: owner && step === 'pronto',
   });
   const ps = planState(plan.data);
-  const current = step === 'importar' ? 'cara' : step;
+  const finale = step === 'pronto';
+  const question = !finale && step !== 'importar';
   const screen = SCREENS.find((x) => x.id === current);
-  const parts = questions.map((id, i) => ({
-    id,
-    label: SCREENS.find((x) => x.id === id)!.label,
-    fill: step === 'pronto' || i < furthest || i < at ? 1 : i === at ? 0.5 : 0,
-  }));
-  const header =
-    step === 'pronto' ? (
-      <Ribbon
-        parts={parts}
-        place={hold ? 'Sua loja, pronta' : 'Sua loja, no ar!'}
-        done={!hold}
-        exit={<Exit leave={leave} done />}
-      />
-    ) : (
-      <Ribbon
-        parts={parts}
-        place={screen?.label ?? ''}
-        count={
-          solo
-            ? undefined
-            : `${Math.max(0, questions.indexOf(current as never)) + 1} de ${questions.length}`
-        }
-        exit={<Exit leave={leave} worded />}
-      />
-    );
+  const isDone = (id: QuestionId) => id !== current && questions.indexOf(id) < furthest;
+  const chapters = CHAPTERS.map((c) => ({
+    ...c,
+    screens: SCREENS.filter((x) => x.chapter === c.id && questions.includes(x.id)),
+  })).filter((c) => c.screens.length);
 
+  const look: StoreLook = {
+    draft,
+    products,
+    timeZone: s.hours.timezone,
+    specialDays: s.specialDays,
+    url: session.store.url.replace(/^https?:\/\//, ''),
+    examples: segment.examples,
+  };
+  const onImport = known.importable && products.length === 0 ? () => go('importar') : null;
   let body: React.ReactNode;
   if (step === 'importar')
     body = (
@@ -312,7 +376,7 @@ function Flow({
         hasProducts={products.length > 0}
         intro={
           <div>
-            <h1 className="t-title-1 text-balance text-[1.875rem] leading-[2.25rem] tracking-[-0.03em] md:text-[2.5rem] md:leading-[2.875rem]">
+            <h1 className="t-title-1 text-balance md:text-[2.25rem] md:leading-[2.625rem]">
               Trazer de outro app
             </h1>
             <div className="mt-4">
@@ -323,14 +387,17 @@ function Flow({
             </div>
           </div>
         }
-        onSkip={() => go('cara')}
-        onBack={() => go('cara')}
-        onPhotosDone={() => go('cara', 'Cardápio dentro! Depois coloque as fotos de cada produto.')}
+        onSkip={() => go(from.current)}
+        onBack={() => go(from.current)}
+        onPhotosDone={() =>
+          go(from.current, 'Cardápio dentro! Depois coloque as fotos de cada produto.')
+        }
         onApplied={() =>
           void qc
             .fetchQuery({ queryKey: qk.store, queryFn: api.store, staleTime: 0 })
-            .then((fresh) => setDraft(draftOf(fresh, tokens)))
+            .then(settle)
             .catch(() => undefined)
+            // the import filled every part: they're checked from the first one
             .finally(() => go('cara', 'Trouxe tudo! Confira cada parte e ajuste o que quiser.'))
         }
       />
@@ -357,31 +424,33 @@ function Flow({
         }
         tokens={tokens}
         onTokens={(t) => {
+          saved.current = t;
           setTokens(t);
+          qc.setQueryData<Appearance>(
+            qk.appearance,
+            (a) => a && { ...a, tokens: a.tokens && { ...a.tokens, tokens: t } },
+          );
           void qc.invalidateQueries({ queryKey: qk.appearance });
         }}
-        onImport={known.importable && products.length === 0 ? () => go('importar') : null}
+        onImport={onImport}
       />
     );
-  else if (step === 'atendimento') body = <AtendimentoScreen {...props} />;
-  else if (step === 'pagamento') body = <PagamentoScreen {...props} pay={pay} />;
+  else if (step === 'horarios') body = <HorariosScreen {...props} />;
+  else if (step === 'entrega') body = <EntregaScreen {...props} />;
+  else if (step === 'pagamento')
+    body = <PagamentoScreen {...props} pay={pay} onLeave={() => saveSolo(storeId, solo || null)} />;
   else if (step === 'cardapio')
     body = (
-      <ProductsStep
-        next={next}
-        back={back}
-        skip={() => next()}
-        segment={segment}
-        products={products}
-        categories={categories}
-      />
+      <CardapioScreen {...props} products={products} categories={categories} onImport={onImport} />
     );
   else
     body = (
       <Finale
         url={session.store.url}
-        name={draft.name.trim() || s.profile.name}
         live={!hold}
+        name={s.profile.name}
+        phone={<MiniStore look={look} />}
+        accent={draft.accent}
         trialEndsAt={
           account.data?.subscription?.status === 'trialing'
             ? account.data.subscription.trialEndsAt
@@ -408,171 +477,81 @@ function Flow({
       />
     );
 
-  const question = step !== 'pronto' && step !== 'importar';
-  const spot = question ? (screen?.spot ?? null) : null;
-  const preview = (wide?: boolean) => (
-    <MiniStore
-      draft={draft}
-      products={products}
-      whatsapp={!!s.profile.whatsapp}
-      timeZone={s.hours.timezone}
-      specialDays={s.specialDays}
-      url={session.store.url.replace(/^https?:\/\//, '')}
-      examples={segment.examples}
-      spot={spot}
-      // as tall as the window allows, never past 280 px wide
-      className={wide ? 'w-[min(100%,280px,calc((100dvh-19rem)*0.47))]' : undefined}
-    />
-  );
-  const name = draft.name.trim() || s.profile.name;
-
   return (
-    // a column as tall as the screen, so a screen's bar can hold the bottom on phones (not while
-    // typing: the keyboard covers the bottom)
-    <div className="flex min-h-dvh min-w-0 flex-col overflow-x-clip kb:min-h-0">
-      {header}
-      {step !== 'pronto' ? <PlanBanner owner={owner} hold={hold} /> : null}
-      <div
-        className={cn(
-          // one column on phones and tablets; from 1200 px the parts, the screen and the window,
-          // on the header's own tracks
-          'mx-auto grid w-full max-w-[84rem] flex-1 grid-cols-[minmax(0,1fr)] px-4 pt-4 md:px-8 md:pt-6 lg:pt-6',
-          TRACKS,
-          question ? 'pb-[var(--kb,0px)] lg:pb-10' : 'pb-[calc(1.5rem+var(--kb,0px))] lg:pb-10',
-        )}
-      >
-        {question && !solo ? (
-          <nav
-            aria-label="partes da loja"
-            className="hidden lg:sticky lg:top-[5.5rem] lg:-mx-2 lg:block lg:self-start lg:pt-2"
-          >
-            <ol className="space-y-1">
-              {questions.map((id, i) => {
-                const x = SCREENS.find((y) => y.id === id)!;
-                const now = id === current;
-                const done = !now && (i < furthest || i < at);
-                return (
-                  <li key={id}>
-                    <button
-                      type="button"
-                      onClick={() => id !== step && go(id)}
-                      aria-current={now ? 'step' : undefined}
-                      className={cn(
-                        'press-row flex min-h-12 w-full items-center gap-3 rounded-md px-2 text-left',
-                        now ? 'bg-surface font-semibold depth-1' : 'hover:bg-hover',
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'grid size-8 shrink-0 place-items-center rounded-full',
-                          done
-                            ? 'bg-success text-on-primary'
-                            : now
-                              ? 'bg-spark text-on-spark'
-                              : 'bg-sunken text-muted',
-                        )}
-                      >
-                        {done ? (
-                          <Check weight="bold" className="size-4" aria-hidden />
-                        ) : (
-                          <x.Icon weight="duotone" className="size-4.5" aria-hidden />
-                        )}
-                      </span>
-                      <span className={cn('min-w-0 truncate', !now && !done && 'text-muted')}>
-                        {x.label}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-          </nav>
-        ) : (
-          <span className="hidden lg:block" aria-hidden />
-        )}
-
-        <main className="mx-auto flex w-full max-w-xl flex-col lg:mx-0 lg:max-w-none lg:pt-2">
-          {step === 'pronto' ? (
-            <div className="mb-6 lg:hidden">
-              <FinaleHero name={name} live={!hold} phone={preview()} accent={draft.accent} />
-            </div>
-          ) : null}
-          {question ? (
-            <div className="mb-6 lg:hidden">
-              <StoreCard
-                draft={draft}
-                products={products.length}
-                whatsapp={!!s.profile.whatsapp}
-                timeZone={s.hours.timezone}
-                specialDays={s.specialDays}
-                spot={spot}
-                spark={spark}
-                url={session.store.url.replace(/^https?:\/\//, '')}
-                onOpen={() => setPeek(true)}
-              />
-            </div>
-          ) : null}
-          <div
-            key={step}
-            className={cn(
-              'flex flex-1 flex-col space-y-6',
-              dir === 'back' ? 'animate-step-back' : 'animate-step-fwd',
-            )}
-          >
-            <Voice.Provider value={question ? { praise, done: null, pose: null } : null}>
-              {body}
-            </Voice.Provider>
-          </div>
-        </main>
-
-        <Vitrine
-          phone={preview(true)}
-          accent={draft.accent}
-          spark={spark}
-          title={
-            step === 'pronto'
-              ? hold
-                ? 'Sua loja, pronta'
-                : 'Sua loja, no ar'
-              : 'Sua loja, ao vivo'
-          }
-          line={
-            step === 'pronto'
-              ? hold
-                ? 'Ela abre para pedidos assim que o plano for confirmado.'
-                : 'Seus clientes já podem pedir por esse link.'
-              : spot
-                ? SPOT_LINE[spot]
-                : 'Cada resposta aparece aqui, na hora.'
-          }
-        />
-      </div>
-
-      {question ? (
-        <Sheet
-          open={peek}
-          onOpenChange={setPeek}
-          title="Sua loja, ao vivo"
-          description="Cada resposta entra aqui na hora."
-        >
-          <div className="mx-auto max-w-[300px] py-2">{preview()}</div>
-        </Sheet>
-      ) : null}
-    </div>
+    <JourneyFrame
+      ribbon={{
+        phase: finale ? 'ar' : 'loja',
+        place: finale
+          ? hold
+            ? 'Sua loja, pronta'
+            : 'Sua loja, no ar!'
+          : step === 'importar'
+            ? 'Trazer de outro app'
+            : (screen?.label ?? ''),
+        count: question && !solo ? `${at + 1} de ${questions.length}` : undefined,
+        parts: chapters.map((c) => ({
+          id: c.id,
+          span: c.screens.length,
+          fill:
+            c.screens.reduce(
+              (a, x) => a + (finale || isDone(x.id) ? 1 : x.id === current ? 0.5 : 0),
+              0,
+            ) / c.screens.length,
+        })),
+        done: finale && !hold,
+        exit: <Exit leave={leave} done={finale} />,
+      }}
+      banner={finale ? null : <PlanBanner owner={owner} hold={hold} account={plan.data} />}
+      map={
+        question && !solo
+          ? chapters.map((c) => ({
+              id: c.id,
+              title: c.screens.length > 1 ? c.label : undefined,
+              steps: c.screens.map((x) => ({
+                id: x.id,
+                label: x.label,
+                Icon: x.Icon,
+                state: x.id === step ? 'now' : isDone(x.id) ? 'done' : 'next',
+                onPick: x.id === step ? undefined : () => go(x.id),
+              })),
+            }))
+          : undefined
+      }
+      drawer
+      look={look}
+      spot={question ? (lit ?? screen?.spot ?? null) : null}
+      spark={spark}
+      title={finale ? (hold ? 'Sua loja, pronta' : 'Sua loja, no ar') : 'Sua loja, ao vivo'}
+      line={
+        finale
+          ? hold
+            ? 'Ela abre para pedidos assim que o plano for confirmado.'
+            : 'Seus clientes já podem pedir por esse link.'
+          : undefined
+      }
+      strip={question}
+      bar={question}
+      turn={step}
+      dir={dir}
+    >
+      <Voice.Provider value={{ praise: question ? praise : null, light: setLit }}>
+        {body}
+      </Voice.Provider>
+    </JourneyFrame>
   );
 }
 
-function Exit({ leave, done, worded }: { leave: () => void; done?: boolean; worded?: boolean }) {
+function Exit({ leave, done }: { leave: () => void; done: boolean }) {
   return (
     <Link
       to="/"
       onClick={done ? undefined : leave}
       // -mr-3: the X sits on the column's right edge
-      className="t-label -mr-3 inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-muted hover:bg-hover"
+      className="t-label -mr-3 inline-flex min-h-12 min-w-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-muted hover:bg-hover"
       aria-label={done ? 'ir para o painel' : 'sair e continuar depois'}
     >
-      <X className="size-5" />
-      {worded ? <span className="hidden lg:inline">continuar depois</span> : null}
+      <X className="size-5" aria-hidden />
+      {done ? null : <span className="hidden lg:inline">continuar depois</span>}
     </Link>
   );
 }

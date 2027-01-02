@@ -272,7 +272,11 @@ export function CommitInput({
   );
 }
 
-/** Money: "12", "12,5", "R$ 12,50" all work; numeric keypad; commits cents. */
+/**
+ * Money: "12", "12,5", "R$ 12,50" all work; numeric keypad; commits cents on blur/Enter (autosave).
+ * `live`, for a form with its own submit: commits while typing (null for what isn't a valid value)
+ * and lets Enter submit; the blur only tidies the text and says what's wrong.
+ */
 export function MoneyField({
   cents,
   onCommit,
@@ -281,6 +285,8 @@ export function MoneyField({
   placeholder = '0,00',
   allowEmpty,
   validate,
+  live,
+  onInvalid,
   className,
   ...rest
 }: {
@@ -292,30 +298,51 @@ export function MoneyField({
   allowEmpty?: boolean;
   /** a rule beyond "is money": the message, or null when the value is fine */
   validate?: (cents: number) => string | null;
+  live?: boolean;
+  /** `live`: whether what's typed is refused, to tell it from a field left empty */
+  onInvalid?: (invalid: boolean) => void;
   className?: string;
   'aria-describedby'?: string;
   autoFocus?: boolean;
 }) {
   const [draft, setDraft] = useState(moneyInput(cents));
   const [err, setErr] = useState<string | null>(null);
+  // the value this field committed itself: coming back, it must not rewrite "12," as "12,00"
+  const own = useRef(cents);
   useEffect(() => {
+    if (live && own.current === cents) return;
+    own.current = cents;
     setDraft(moneyInput(cents));
     setErr(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cents]);
+  const read = (text: string): { v: number | null; bad: string | null } => {
+    if (!text.trim() && allowEmpty) return { v: null, bad: null };
+    const v = parseMoney(text);
+    const bad =
+      v === null
+        ? 'Digite um valor, como 12,50.'
+        : v < min
+          ? `O valor precisa ser pelo menos ${money(min)}.`
+          : (validate?.(v) ?? null);
+    return { v: bad ? null : v, bad };
+  };
   const commit = () => {
-    if (!draft.trim() && allowEmpty) {
-      setErr(null);
-      if (cents !== null) onCommit(null);
-      return;
-    }
-    const v = parseMoney(draft);
-    if (v === null) return setErr('Digite um valor, como 12,50.');
-    if (v < min) return setErr(`O valor precisa ser pelo menos ${money(min)}.`);
-    const bad = validate?.(v) ?? null;
-    if (bad) return setErr(bad);
-    setErr(null);
-    setDraft(moneyInput(v));
+    const { v, bad } = read(draft);
+    setErr(bad);
+    if (bad) return;
+    if (v !== null) setDraft(moneyInput(v));
     if (v !== cents) onCommit(v);
+  };
+  const typed = (text: string) => {
+    setDraft(text);
+    if (!live) return;
+    const { v, bad } = read(text);
+    if (!bad) setErr(null);
+    onInvalid?.(!!bad);
+    if (v === cents) return;
+    own.current = v;
+    onCommit(v);
   };
   return (
     <>
@@ -327,10 +354,12 @@ export function MoneyField({
         value={draft}
         placeholder={placeholder}
         aria-invalid={err ? true : undefined}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => typed(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            // already committed: LineInput submits the form
+            if (live && e.currentTarget.form) return commit();
             e.preventDefault();
             e.currentTarget.blur();
           }

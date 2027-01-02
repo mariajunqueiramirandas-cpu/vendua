@@ -174,7 +174,7 @@
     <li>Coloque o link do pedido no perfil, na bio e no status.</li>
   </ul>
   <p>
-    Se quiser fazer tudo isso de uma vez, a Venduá monta a loja com você em 8 perguntas, pelo
+    Se quiser fazer tudo isso de uma vez, o Duá já deixa a loja encaminhada em 4 partes, pelo
     celular. Veja <a href="/#veja">como funciona</a>.
   </p>
 </Article>

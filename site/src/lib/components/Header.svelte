@@ -165,8 +165,15 @@
   nav a:hover {
     background: var(--hover);
   }
+  .full a:hover {
+    background: none;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--spark) 85%, var(--ink));
+    text-decoration-thickness: 3px;
+    text-underline-offset: 7px;
+  }
 
-  /* below 860 px the three links fold into a disclosure: <details> opens without JS */
+  /* below 860 px the links fold into a disclosure: <details> opens without JS */
   .menu {
     position: relative;
     display: none;
@@ -251,26 +258,10 @@
       font-size: 13.5px;
     }
   }
-  /* on the home page the hero spells the name out large; the bar's logo takes over as it scrolls
-     away (keyboard focus always shows it) */
-  @media (prefers-reduced-motion: no-preference) {
-    @supports (animation-timeline: scroll()) {
-      .overlay .home:not(:focus-visible) {
-        animation: brand-in linear both;
-        animation-timeline: scroll(root);
-        animation-range: 120px 240px;
-      }
-      @media (min-width: 1024px) {
-        .overlay .home:not(:focus-visible) {
-          animation-range: 300px 440px;
-        }
-      }
-    }
-  }
-  @keyframes brand-in {
-    from {
-      opacity: 0;
-      translate: 0 10px;
+  /* over the home's hero the bar is the shop's sign: the name a size up where there's room */
+  @media (min-width: 1024px) {
+    .overlay .home :global(.logo) {
+      --size: 28px !important;
     }
   }
 </style>
