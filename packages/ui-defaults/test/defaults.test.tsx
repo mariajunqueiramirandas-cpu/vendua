@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ComponentType, ReactElement } from 'react';
 import { SLOT_KEYS } from '@vendua/kernel/config';
@@ -598,5 +599,53 @@ describe('slot defaults', () => {
     expect(html.match(/26 de set/g)).toHaveLength(1);
     expect(html).toContain('12:05');
     expect(html).toContain('27 de set');
+  });
+});
+
+describe('motion in the stylesheets', () => {
+  const css = (file: string) =>
+    readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+
+  // a token edit repaints at once (conformance Q11 reads the colour on the next line)
+  test('no default eases a colour', () => {
+    for (const file of ['styles.css', 'native.css']) {
+      const eased = [...css(file).matchAll(/transition(?:-property)?:([^;}]*)/g)]
+        .map((found) => found[1]!)
+        .filter((value) =>
+          /\b(color|background|border|all)\b/.test(value.replace(/var\([^)]*\)/g, '')),
+        )
+        .filter((value) => !/background-size/.test(value));
+      expect(eased, file).toEqual([]);
+    }
+  });
+
+  test('bars take a transition name only while the Kernel pins them', () => {
+    const names = [...css('native.css').matchAll(/([^{}]+)\{\s*view-transition-name:/g)];
+    expect(names.length).toBeGreaterThan(1);
+    for (const [, selector] of names) expect(selector).toContain('html[data-vt-pin~=');
+  });
+
+  test('pages slide and photos travel only without reduced motion', () => {
+    const native = css('native.css');
+    const allowed = native.slice(
+      native.indexOf('(prefers-reduced-motion: no-preference)'),
+      native.indexOf('(prefers-reduced-motion: reduce)'),
+    );
+    for (const name of [
+      'v-vt-under',
+      'v-vt-over',
+      'v-vt-off',
+      'v-vt-up',
+      'v-vt-lift',
+      'v-vt-ride',
+    ]) {
+      const uses = (text: string) =>
+        text.split(new RegExp(`animation(?:-name)?:[^;]*${name}`)).length - 1;
+      expect(uses(native), name).toBeGreaterThan(0);
+      expect(uses(allowed), name).toBe(uses(native));
+    }
   });
 });

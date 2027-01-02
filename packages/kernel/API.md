@@ -246,12 +246,13 @@ Additive — no storefront edit, no new runtime export. Stores stay a plain web 
   `<Link>`/`useNavigate()`, back/forward) run as View Transitions where supported:
   `html[data-vt]` is `push` (deeper: product, sacola, checkout), `pop`, `tab` (same depth) or
   `fade` (always on ≥ 768 px); reduced motion gets a 120 ms crossfade. A replace animates only
-  when its `state.vt` names a type. The `.v-header` and bag bar are pinned by their own
-  transition names. Never on top of the browser's own swipe animation.
+  when its `state.vt` names a type. Chrome (`.v-header`, notices, bag bar, chat launcher,
+  consent, toasts) is pinned via `html[data-vt-pin]` only when it stays in the same place on
+  both pages and no modal covers it. Never on top of the browser's own swipe animation.
 - **Shared photo.** Put `data-vt-src="product:<slug>"` on the tappable photo and
-  `data-vt-dst="product:<slug>"` on the next page's photo: the photo morphs across (and back on
-  pop). The source is the tapped element's `[data-vt-src]`, or the one inside the tapped
-  link/button; the destination is the innermost visible match. The default product card and
+  `data-vt-dst="product:<slug>"` on the next page's photo: on phones, the image itself morphs
+  across (and returns to the exact card tapped on pop) whenever both ends are visible and clear
+  of pinned bars; otherwise the page slides cleanly. The default product card and
   `sdk:purchase-panel` media already carry them.
 - **The sacola as a sheet.** `CartTrigger` (and the bag bar) pushes `/sacola` with
   `state.vBackground` (the current location): the page stays rendered and the cart opens over

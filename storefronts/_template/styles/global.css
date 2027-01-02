@@ -71,6 +71,11 @@
   box-sizing: border-box;
 }
 
+/* the paper goes all the way down: overscroll and page transitions never show white */
+html {
+  background: var(--v-color-bg, #f7f4ea);
+}
+
 body {
   margin: 0;
   font-family: var(--v-font-body, system-ui, sans-serif);
@@ -148,6 +153,12 @@ img {
   }
   100% {
     transform: scale(1);
+  }
+}
+
+@keyframes tab-on {
+  from {
+    transform: scale(0.92);
   }
 }
 
@@ -653,12 +664,19 @@ img {
   .hero-more::details-content {
     height: 0;
     overflow: clip;
+    opacity: 0;
     transition:
       height 320ms var(--ease),
+      opacity 200ms linear,
       content-visibility 320ms allow-discrete;
   }
   .hero-more[open]::details-content {
     height: auto;
+    opacity: 1;
+  }
+  /* it opens as one: the card grows and its words come up with it */
+  .hero-more-body {
+    animation: none;
   }
 }
 
@@ -1001,6 +1019,7 @@ img {
   gap: 6px;
   padding: 10px var(--gutter) 13px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
   -webkit-mask-image: linear-gradient(
     90deg,
@@ -1040,12 +1059,11 @@ img {
   white-space: nowrap;
   text-box: trim-both cap alphabetic;
   touch-action: manipulation;
-  transition:
-    background-color var(--v-motion-duration, 180ms) var(--ease),
-    color var(--v-motion-duration, 180ms) var(--ease);
 }
 
+/* the lit tab lands as the reading reaches its category */
 .menu-tab[aria-current='true'] {
+  animation: tab-on 300ms var(--spring);
   background: var(--v-color-accent, #123c32);
   box-shadow: 0 3px 0 var(--v-btn-lip);
   color: var(--v-color-on-accent, #fffdf8);
@@ -1060,14 +1078,13 @@ img {
   }
   :is(.menu-tabs, .menu-bar)::before {
     border-bottom-color: transparent;
-    transition:
-      border-color 200ms var(--ease),
-      box-shadow 200ms var(--ease);
+    transition: box-shadow 200ms var(--ease);
   }
   @container scroll-state(stuck: top) {
     :is(.menu-tabs, .menu-bar)::before {
-      border-bottom-color: var(--line);
-      box-shadow: 0 14px 24px -22px rgb(0 0 0 / 0.5);
+      box-shadow:
+        inset 0 -1px 0 var(--line),
+        0 14px 24px -22px rgb(0 0 0 / 0.5);
     }
   }
 }
@@ -1248,10 +1265,7 @@ img {
   font-weight: var(--w-strong);
   cursor: pointer;
   touch-action: manipulation;
-  transition:
-    background-color var(--v-motion-duration, 180ms) var(--ease),
-    color var(--v-motion-duration, 180ms) var(--ease),
-    transform 320ms var(--spring);
+  transition: transform 320ms var(--spring);
 }
 
 .menu-diet:active {
@@ -1259,6 +1273,7 @@ img {
 }
 
 .menu-diet[aria-pressed='true'] {
+  animation: tab-on 300ms var(--spring);
   border-color: var(--v-color-accent, #123c32);
   background: var(--v-color-accent, #123c32);
   color: var(--v-color-on-accent, #fffdf8);
@@ -1766,14 +1781,15 @@ img {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--v-color-surface, #fffdf8) 55%, transparent);
+  background: var(--v-color-surface, #fffdf8);
+  opacity: 0.55;
   transition:
     transform 320ms var(--spring),
-    background-color var(--v-motion-duration, 180ms) var(--ease);
+    opacity var(--v-motion-duration, 180ms) var(--ease);
 }
 
 .pd-dot[aria-current='true']::before {
-  background: var(--v-color-surface, #fffdf8);
+  opacity: 1;
   transform: scale(1.3);
 }
 
@@ -1793,8 +1809,7 @@ img {
   touch-action: manipulation;
   transition:
     transform 260ms var(--spring),
-    box-shadow 260ms var(--spring),
-    background-color var(--v-motion-duration, 180ms) var(--ease);
+    box-shadow 260ms var(--spring);
 }
 
 :is(
@@ -1827,12 +1842,13 @@ img {
   transition-duration: 90ms;
 }
 
-.dish-card .dish-media {
+/* a card is one object: all of it sinks */
+.dish-card {
   transition: transform 320ms var(--spring);
 }
 
-.dish-card:has(> .dish-card-link:active) .dish-media {
-  transform: scale(0.96);
+.dish-card:has(> .dish-card-link:active) {
+  transform: scale(0.97);
   transition-duration: 90ms;
 }
 
@@ -1870,7 +1886,10 @@ img {
       box-shadow 320ms var(--ease);
   }
   .dish-media :is(img, .dish-glyph) {
-    transition: transform 520ms var(--ease);
+    /* the photo's own fade-in stays: this rule would replace it */
+    transition:
+      transform 520ms var(--ease),
+      opacity 220ms linear;
   }
   :is(.dish, .dish-card):hover .dish-media :is(img, .dish-glyph) {
     transform: scale(1.05);
@@ -1878,7 +1897,7 @@ img {
   .menu-diet:not([aria-pressed='true']):hover {
     border-color: var(--ink);
   }
-  .dish-card:hover {
+  .dish-card:not(:has(> .dish-card-link:active)):hover {
     transform: translateY(-3px);
   }
   .dish-card:not([data-inbag]):hover {
@@ -2185,12 +2204,14 @@ img {
   .hero-more::details-content,
   .dish::before,
   .dish .dish-media,
+  .menu-diet[aria-pressed='true'],
+  .menu-tab[aria-current='true'],
+  .dish-add[data-added] .dish-add-icon,
   .rail-nav button,
   .menu-empty-actions a,
   .dish-add,
   .dish-add-icon,
   .dish-inbag,
-  .dish-card .dish-media,
   .hero-more-body,
   .hero-more summary::after,
   .menu-tab,
@@ -2222,13 +2243,13 @@ img {
     opacity: 0.7;
   }
   .dish:has(> .dish-link:active) .dish-media,
-  .dish-card:has(> .dish-card-link:active) .dish-media {
+  .dish-card:has(> .dish-card-link:active) {
     transform: none;
     opacity: 0.7;
   }
   .pd-dot[aria-current='true']::before,
   .menu-diet:active,
-  .dish-card:hover,
+  .dish-card:not(:has(> .dish-card-link:active)):hover,
   :is(.dish, .dish-card):hover .dish-media :is(img, .dish-glyph) {
     transform: none;
   }

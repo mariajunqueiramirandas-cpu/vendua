@@ -11,6 +11,8 @@ export interface Spring {
 
 /** sheets, drags, swipes, arrivals */
 export const SPRING: Spring = { stiffness: 380, damping: 30 };
+/** panels that sit on a screen edge: barely damped short of critical, so they never overshoot it */
+export const SHEET: Spring = { stiffness: 340, damping: 35 };
 /** celebrations only */
 export const BOUNCY: Spring = { stiffness: 500, damping: 22 };
 
