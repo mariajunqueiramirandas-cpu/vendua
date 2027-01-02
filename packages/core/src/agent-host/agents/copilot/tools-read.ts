@@ -206,7 +206,7 @@ export const salesReportTool = defineTool<
         );
       if (r.funnel?.visits)
         out.push(
-          `Site: ${r.funnel.visits} visitas → ${r.funnel.carts} sacolas → ${r.funnel.checkouts} checkouts → ${r.funnel.orders} pedidos.`,
+          `Site: ${r.funnel.visits} sessões → ${r.funnel.carts} sacolas → ${r.funnel.checkouts} checkouts → ${r.funnel.orders} pedidos.`,
         );
     }
     const peak = [...r.hours].sort((a, b) => b.orders - a.orders)[0];

@@ -647,12 +647,14 @@ export const PLATFORM_EVENTS = new Set([
 
 /** Lossy by design — invalid events are dropped, never fail the batch. */
 export async function ingestEventsTx(tx: Sql, tenantId: string, body: unknown): Promise<number> {
-  const b = body as { sessionId?: unknown; events?: unknown } | null;
+  const b = body as { visitorId?: unknown; sessionId?: unknown; events?: unknown } | null;
   const sessionId = typeof b?.sessionId === 'string' ? b.sessionId : '';
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(sessionId))
     throw new HttpError(400, 'BAD_REQUEST', 'sessionId must be 8–64 url-safe chars');
   if (!Array.isArray(b?.events) || b.events.length > 50)
     throw new HttpError(400, 'BAD_REQUEST', 'events must be an array of ≤ 50');
+  const visitorId =
+    typeof b.visitorId === 'string' && UUID_RE.test(b.visitorId) ? b.visitorId : null;
   const now = Date.now();
   const rows: { name: string; at: Date; props: Record<string, unknown> }[] = [];
   for (const e of b.events as unknown[]) {
@@ -669,8 +671,8 @@ export async function ingestEventsTx(tx: Sql, tenantId: string, body: unknown): 
   // one statement for the whole beacon, not a round trip per event
   if (rows.length)
     await tx`
-      insert into analytics_events (tenant_id, name, at, session_id, props)
-      select ${tenantId}, r.name, r.at, ${sessionId}, r.props
+      insert into analytics_events (tenant_id, name, at, session_id, props, visitor_id)
+      select ${tenantId}, r.name, r.at, ${sessionId}, r.props, ${visitorId}::uuid
       from jsonb_to_recordset(${tx.json(rows as never)}) as r(name text, at timestamptz, props jsonb)
     `;
   return rows.length;

@@ -24,13 +24,13 @@ const DAYS = [
 ] as const;
 
 const NOTE: Record<View, string> = {
-  site: 'sem cookies e sem IP guardado: um visitante é um hash com chave trocada (e apagada) todo dia',
+  site: 'sem cookies e sem IP guardado: o código deste site reconhece o navegador, não a pessoa',
   painel:
     'sem cookies e sem saber quem está logado: ids, telefones e pedidos saem do endereço antes de enviar',
   cadastro:
     'cada pergunta conta como uma página, sem a resposta; lojas e pedidos vêm do próprio Core',
   lojas:
-    'funil da loja por sessão da aba, sem cookies; nome e telefone de clientes nunca entram no evento',
+    'cada loja mede suas próprias sessões, sem cookies; nome e telefone nunca entram no evento',
 };
 
 export default function AnalyticsPage() {

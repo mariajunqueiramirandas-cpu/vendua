@@ -1,6 +1,6 @@
 # ADR 0028: Privacy-first analytics on every surface, read in the CRM
 
-- Status: Accepted (implemented 2026-10-02, Core migration 0078)
+- Status: Superseded by [ADR 0050](0050-first-party-visitor-ids.md) (implemented 2026-10-02, Core migration 0078)
 - Date: 2026-10-02
 
 ## Context

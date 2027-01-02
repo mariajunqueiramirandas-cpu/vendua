@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { beacon } from '../src/telemetry.ts';
 import { DETAIL, PRODUCT, STORE, flush, mockCore, mount, type Mounted } from './harness.tsx';
 
 // Kernel 1.2 (roadmap Phase 2): kits, live orders, share links, cross-device history.
@@ -711,6 +712,50 @@ describe('stock already in the cart — kits, modifier lines, catalog', () => {
     m = await mount({ path: '/', session: 'tok' });
     await flush();
     expect($('.v-card [data-part="badge"]')?.textContent).toBe('Últimas 2');
+  });
+
+  test('quick add on an idle catalog rotates the session without sending a page view', async () => {
+    const key = 'vendua.storefront.analytics';
+    localStorage.removeItem(key);
+    const product = { ...PRODUCT, stockQuantity: 3, needsChoices: false };
+    const c = core((url) =>
+      url.pathname === '/storefront/v1/catalog'
+        ? json(200, {
+            categories: [{ id: 'c1', slug: 'doces', name: 'Doces', sort: 1, products: [product] }],
+          })
+        : null,
+    );
+    const lastBeacon = () =>
+      c.calls.filter((call) => call.path === '/storefront/v1/events').at(-1)?.body as {
+        visitorId: string;
+        sessionId: string;
+        events: { name: string }[];
+      };
+    try {
+      m = await mount({ path: '/', session: 'tok' });
+      await flush();
+      beacon.flush();
+      await flush();
+      const initial = lastBeacon();
+      expect(initial.events.filter((event) => event.name === 'page_view')).toHaveLength(1);
+
+      const ids = JSON.parse(localStorage.getItem(key)!);
+      localStorage.setItem(key, JSON.stringify({ ...ids, lastAt: Date.now() - 30 * 60_000 }));
+      const add = $('.v-card [data-vendua="add-to-cart"]') as HTMLButtonElement;
+      await act(async () => add.click());
+      await flush();
+      beacon.flush();
+      await flush();
+
+      const resumed = lastBeacon();
+      expect(resumed.visitorId).toBe(initial.visitorId);
+      expect(resumed.sessionId).not.toBe(initial.sessionId);
+      const events = resumed.events.map((event) => event.name);
+      expect(events).toContain('add_to_cart');
+      expect(events).not.toContain('page_view');
+    } finally {
+      localStorage.removeItem(key);
+    }
   });
 
   // Kernel 1.14: `cardState.canQuickAdd` — a card whose every unit is in the bag offers no

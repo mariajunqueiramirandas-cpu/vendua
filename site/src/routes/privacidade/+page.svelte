@@ -9,11 +9,10 @@
   // What the site keeps about a visitor, as a receipt (the same device the price block uses).
   // A build with a Google tag (gtag.ts) says so everywhere below.
   const receipt = [
-    { item: 'Dados pessoais', value: 'só se você mandar' },
+    { item: 'Dados de contato', value: 'só se você mandar' },
     { item: 'Formulários', value: 'dois, opcionais' },
     { item: 'Cookies', value: googleTag ? 'do Google Analytics' : 'nenhum' },
-    { item: 'Rastreadores', value: googleTag ? 'Google Analytics' : 'nenhum' },
-    { item: 'Contagem de visitas', value: 'anônima' },
+    { item: 'Contagem de visitas', value: 'código no navegador' },
     { item: 'Serviços de terceiros', value: googleTag ? 'Google' : 'nenhum' },
   ];
 </script>
@@ -21,8 +20,8 @@
 <Seo
   title="Privacidade · Venduá"
   description={googleTag
-    ? 'O site da Venduá só guarda o que você manda num formulário e usa o Google Analytics para medir visitas e anúncios. Tudo o que acontece quando você passa por aqui, em palavras simples.'
-    : 'O site da Venduá só guarda o que você manda num formulário, não usa cookies e não tem rastreadores. Tudo o que acontece quando você passa por aqui, em palavras simples.'}
+    ? 'Como a Venduá conta visitas neste site, usa o Google Analytics e guarda os dados dos formulários, em palavras simples.'
+    : 'Como a Venduá conta visitas neste site sem cookies e guarda os dados dos formulários, em palavras simples.'}
   path="/privacidade/"
   noindex
 />
@@ -41,10 +40,10 @@
             palavras simples, tudo o que acontece quando você passa por aqui.
           </p>
         {:else}
-          <h1 class="t-display">Sua visita fica só com você.</h1>
+          <h1 class="t-display">Sua visita, explicada.</h1>
           <p class="t-lede">
-            Este site só guarda o que você mandar num formulário, não usa cookies e não segue
-            ninguém. Aqui está, em palavras simples, tudo o que acontece quando você passa por aqui.
+            Este site conta visitas sem usar cookies e não precisa saber seu nome para isso. Aqui
+            está, em palavras simples, tudo o que acontece quando você passa por aqui.
           </p>
         {/if}
       </div>
@@ -67,7 +66,7 @@
         {/each}
         <div class="line total">
           <dt>Total</dt>
-          <dd><span class="chip">só o que você mandar</span></dd>
+          <dd><span class="chip">visitas e formulários</span></dd>
         </div>
       </dl>
       <p class="receipt-note">
@@ -119,10 +118,10 @@
         </section>
       {:else}
         <section aria-labelledby="cookies">
-          <h2 id="cookies" class="t-title-2">Sem cookies, sem rastreadores</h2>
+          <h2 id="cookies" class="t-title-2">Sem cookies de publicidade</h2>
           <p>
-            Não usamos cookies. Também não há pixel de anúncio, mapa de cliques ou qualquer outro
-            rastreador. O site não grava nada no seu navegador.
+            Não usamos cookies, pixels de anúncio nem mapas de cliques. O código para contar visitas
+            é só da Venduá e não acompanha você em outros sites.
           </p>
         </section>
       {/if}
@@ -130,7 +129,7 @@
       <section aria-labelledby="contagem">
         <h2 id="contagem" class="t-title-2">Contamos visitas, não pessoas</h2>
         <p>
-          Para saber quantas pessoas chegam aqui e o que elas leem, cada página aberta manda um
+          Para saber quais páginas ajudam e se o mesmo navegador volta, cada página aberta manda um
           aviso curto para o nosso próprio servidor, com:
         </p>
         <ul class="ticks">
@@ -138,13 +137,21 @@
           <li>o site de onde você veio, só o nome dele (como google.com);</li>
           <li>a campanha do link, quando ele traz uma (como “instagram”);</li>
           <li>se a tela é de celular, tablet ou computador.</li>
+          <li>um código aleatório do navegador e outro da sessão, quando disponíveis.</li>
         </ul>
         <p>
-          O seu IP e o seu navegador não são guardados. O servidor mistura os dois com uma chave
-          sorteada que vale um dia só e depois é apagada. Isso serve apenas para não contar a mesma
-          pessoa duas vezes no mesmo dia: não dá para voltar até você nem ligar a visita de hoje à
-          de amanhã. Se o seu navegador pede para não ser rastreado, nada é enviado. As contagens
-          ficam guardadas por até 13 meses.
+          O primeiro código fica guardado neste navegador por cerca de 13 meses e só vale neste
+          site. O segundo muda depois de 30 minutos sem abrir uma página. Eles não trazem seu nome,
+          telefone ou e-mail, não são ligados ao que você manda nos formulários e não vão para o
+          Google. Usamos esses códigos com base no legítimo interesse da Venduá de medir o uso e
+          melhorar o site, sem precisar saber quem você é.
+        </p>
+        <p>
+          A contagem não guarda seu IP nem a identificação técnica do navegador. Se o navegador não
+          puder guardar o código, usamos esses dados só para estimar visitas no mesmo dia, com uma
+          chave que muda de um dia para o outro. Os registros de visitas ficam por até 13 meses.
+          Você pode limpar os dados deste site para apagar o código do navegador. Se ele estiver
+          configurado para pedir que você não seja rastreado, a contagem não envia nada.
         </p>
       </section>
 

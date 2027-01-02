@@ -61,6 +61,55 @@ const SIGNUP = new URL('/admin/comecar', ADMIN).href;
 const START = `${SIGNUP}?plano=bandeira`;
 const THEMES = ['light', 'dark'] as const;
 
+test('first-party analytics recognizes a returning browser without merging sessions', async ({
+  page,
+  baseURL,
+}) => {
+  const origin = 'https://analytics.test';
+  const key = 'vendua.site.analytics';
+  const views: { visitorId?: string; sessionId?: string }[] = [];
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'webdriver', { get: () => false });
+    Object.defineProperty(navigator, 'globalPrivacyControl', {
+      get: () => sessionStorage.getItem('test-gpc') === '1',
+    });
+  });
+  await page.route('https://www.googletagmanager.com/**', (route) => route.abort());
+  await page.route(`${origin}/**`, async (route) => {
+    const { pathname, search } = new URL(route.request().url());
+    if (pathname === '/analytics/v1/collect') {
+      views.push(route.request().postDataJSON());
+      return route.fulfill({ status: 202, json: { accepted: true } });
+    }
+    const response = await route.fetch({ url: new URL(pathname + search, baseURL).href });
+    return route.fulfill({ response });
+  });
+  await page.goto(origin);
+  await expect.poll(() => views.length).toBe(1);
+  const first = views[0]!;
+  expect(first).toMatchObject({ visitorId: expect.any(String), sessionId: expect.any(String) });
+  await page.reload();
+  await expect.poll(() => views.length).toBe(2);
+  expect(views[1]).toMatchObject({ visitorId: first.visitorId, sessionId: first.sessionId });
+  await page.evaluate((key) => {
+    const ids = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...ids, lastAt: Date.now() - 30 * 60_000 }));
+  }, key);
+  await page.reload();
+  await expect.poll(() => views.length).toBe(3);
+  expect(views[2]?.visitorId).toBe(first.visitorId);
+  expect(views[2]?.sessionId).not.toBe(first.sessionId);
+
+  await page.evaluate(() => {
+    localStorage.removeItem('vendua.site.analytics');
+    sessionStorage.setItem('test-gpc', '1');
+  });
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  expect(views).toHaveLength(3);
+  expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBeNull();
+});
+
 // Lazy images load only near the viewport: walk the page one screen at a time, waiting a frame
 // for layout at each stop, then wait for every rendered image to settle.
 async function scrollThrough(page: Page) {

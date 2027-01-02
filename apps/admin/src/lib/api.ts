@@ -1194,6 +1194,10 @@ export interface Reports {
   }[];
   funnel: {
     visits: number;
+    pageviews: number;
+    uniqueVisitors: number;
+    returningVisitors: number;
+    unlinkedViews: number;
     productViews: number;
     carts: number;
     checkouts: number;

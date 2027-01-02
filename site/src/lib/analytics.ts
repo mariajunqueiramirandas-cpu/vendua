@@ -1,9 +1,34 @@
-// Privacy-first page views (Core's /analytics/v1/collect, proxied by this site's own nginx): no
-// cookie, nothing kept in the browser, no third party. Core counts a visitor per day from a hash
-// it can't reverse (/privacidade/ says so). Automation, local dev and a browser asking not to be
-// tracked send nothing.
+// First-party page views (Core's /analytics/v1/collect, proxied by this site's own nginx).
 
 let first = true;
+const IDS_KEY = 'vendua.site.analytics';
+const VISITOR_MS = 395 * 86_400_000;
+const IDLE_MS = 30 * 60_000;
+const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function browserIds() {
+  try {
+    const now = Date.now();
+    const ids = JSON.parse(localStorage.getItem(IDS_KEY) ?? 'null');
+    const sameVisitor = ID.test(ids?.visitorId) && now < ids.expiresAt;
+    const sameSession =
+      sameVisitor && ID.test(ids.sessionId) && now >= ids.lastAt && now - ids.lastAt < IDLE_MS;
+    const visitorId = sameVisitor ? ids.visitorId : crypto.randomUUID();
+    const sessionId = sameSession ? ids.sessionId : crypto.randomUUID();
+    localStorage.setItem(
+      IDS_KEY,
+      JSON.stringify({
+        visitorId,
+        sessionId,
+        expiresAt: sameVisitor ? ids.expiresAt : now + VISITOR_MS,
+        lastAt: now,
+      }),
+    );
+    return { visitorId, sessionId };
+  } catch {
+    return {};
+  }
+}
 
 /** Measuring this visit is fine: the counter and Google Analytics (gtag.ts) both ask. */
 export function measured(): boolean {
@@ -29,6 +54,7 @@ export function trackPageview(): void {
   const body = JSON.stringify({
     p: 'site',
     id: (crypto.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, ''),
+    ...browserIds(),
     path: location.pathname,
     ref,
     w: window.innerWidth,
