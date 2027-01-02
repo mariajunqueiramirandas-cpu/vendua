@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"strconv"
 	"strings"
@@ -56,6 +57,7 @@ const (
 type Sender struct {
 	DialTimeout  time.Duration
 	WriteTimeout time.Duration
+	Log          *slog.Logger
 	// stand-ins for the OS in tests
 	usbList  func() ([]usbprint.Device, error)
 	usbWrite func(context.Context, usbprint.Device, time.Duration, []byte) error
@@ -65,13 +67,26 @@ func NewSender() *Sender {
 	return &Sender{DialTimeout: 5 * time.Second, WriteTimeout: 20 * time.Second}
 }
 
+func NewSenderWithLog(log *slog.Logger) *Sender {
+	s := NewSender()
+	s.Log = log
+	return s
+}
+
+func (s *Sender) log() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.New(slog.DiscardHandler)
+}
+
 func (s *Sender) Send(ctx context.Context, p api.Printer, data []byte) error {
 	addr := Address(p)
 	switch p.Kind {
 	case "tcp":
 		return s.sendTCP(ctx, TCPAddress(addr), data)
 	case "spooler":
-		return sendSpooler(ctx, addr, data)
+		return s.sendSpooler(ctx, addr, data)
 	case "serial":
 		port, baud, err := ParseSerialAddress(addr)
 		if err != nil {
@@ -106,6 +121,8 @@ func TCPAddress(addr string) string {
 }
 
 func (s *Sender) sendTCP(ctx context.Context, addr string, data []byte) error {
+	start := time.Now()
+	s.log().Debug("sending tcp print job", "kind", "tcp", "address", addr, "bytes", len(data))
 	noAnswer := "Sem resposta da impressora (" + addr + ")"
 	d := net.Dialer{Timeout: s.DialTimeout}
 	conn, err := d.DialContext(ctx, "tcp", addr)
@@ -125,6 +142,7 @@ func (s *Sender) sendTCP(ctx context.Context, addr string, data []byte) error {
 			return &Error{Msg: noAnswer, Err: err}
 		}
 	}
+	s.log().Debug("tcp print job sent", "kind", "tcp", "address", addr, "bytes", len(data), "ms", time.Since(start).Milliseconds())
 	return nil
 }
 
@@ -134,6 +152,7 @@ const usbNotFound = "Impressora USB não encontrada (desligada ou desconectada?)
 // in between, so a printer that is off or out of paper fails here instead of
 // leaving a job parked in a spooler.
 func (s *Sender) sendUSB(ctx context.Context, addr string, data []byte) error {
+	start := time.Now()
 	list, write := usbprint.List, usbprint.Write
 	if s.usbList != nil {
 		list, write = s.usbList, s.usbWrite
@@ -144,12 +163,18 @@ func (s *Sender) sendUSB(ctx context.Context, addr string, data []byte) error {
 	}
 	d, ok := usbprint.Find(devs, addr)
 	if !ok {
+		s.log().Warn("usb printer not found", "kind", "usb", "address", addr, "attached", len(devs))
 		return &Error{Msg: usbNotFound, Err: usbprint.ErrNotFound}
 	}
+	s.log().Debug("sending usb print job", "kind", "usb", "address", addr, "path", d.Path, "bytes", len(data))
 	err = write(ctx, d, s.WriteTimeout, data)
+	ms := time.Since(start).Milliseconds()
 	switch {
 	case err == nil:
+		s.log().Info("usb print job drained", "kind", "usb", "address", addr, "path", d.Path, "bytes", len(data), "ms", ms)
 		return nil
+	case errors.Is(err, usbprint.ErrPermission):
+		return &Error{Msg: "Sem permissão na impressora USB (regra udev ou grupo lp)", Err: err, Permanent: true}
 	case errors.Is(err, usbprint.ErrPaperOut):
 		return &Error{Msg: "Impressora sem papel ou com a tampa aberta", Err: err}
 	case errors.Is(err, usbprint.ErrNotFound):

@@ -1,4 +1,7 @@
-# Lets the logged-in desktop user write USB/serial printers without adding groups.
-SUBSYSTEM=="usbmisc", KERNEL=="lp[0-9]*", TAG+="uaccess"
+# Lets the logged-in desktop user write USB/serial printers without adding groups,
+# and disables USB autosuspend on thermal printers (prevents POS58/YICHIP from
+# hanging after boot until physically replugged).
+SUBSYSTEM=="usbmisc", KERNEL=="lp[0-9]*", TAG+="uaccess", TEST=="../../power/control", ATTR{../../power/control}="on"
+ACTION=="add|change", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{ID_USB_INTERFACES}=="*:0701*:*", TEST=="power/control", ATTR{power/control}="on"
 SUBSYSTEM=="tty", KERNEL=="ttyUSB[0-9]*", TAG+="uaccess"
 SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*", TAG+="uaccess"

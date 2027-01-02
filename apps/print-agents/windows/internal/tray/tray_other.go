@@ -15,9 +15,11 @@ type Options struct {
 	OpenURL  func(url string) error
 	// LogPath is the agent.log the "Abrir log" item opens.
 	LogPath string
-	Log     *slog.Logger
-	Quit    <-chan struct{}
-	Restart <-chan struct{}
+	// Diagnose runs printer diagnostics, writes the report file, and returns its path.
+	Diagnose func() (string, error)
+	Log      *slog.Logger
+	Quit     <-chan struct{}
+	Restart  <-chan struct{}
 }
 
 // Run is unavailable here: the tray library needs cgo on this OS. Use -headless.

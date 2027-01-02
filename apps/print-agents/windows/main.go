@@ -23,6 +23,7 @@ import (
 	"github.com/mariajunqueiramirandas-cpu/vendua/apps/print-agents/windows/internal/agent"
 	"github.com/mariajunqueiramirandas-cpu/vendua/apps/print-agents/windows/internal/api"
 	"github.com/mariajunqueiramirandas-cpu/vendua/apps/print-agents/windows/internal/config"
+	"github.com/mariajunqueiramirandas-cpu/vendua/apps/print-agents/windows/internal/diag"
 	"github.com/mariajunqueiramirandas-cpu/vendua/apps/print-agents/windows/internal/discovery"
 	"github.com/mariajunqueiramirandas-cpu/vendua/apps/print-agents/windows/internal/jobs"
 	"github.com/mariajunqueiramirandas-cpu/vendua/apps/print-agents/windows/internal/logx"
@@ -47,12 +48,32 @@ func main() {
 	noOpenPanel := flag.Bool("no-open-panel", false, "do not open the admin panel in Chrome on startup")
 	noAutoUpdate := flag.Bool("no-auto-update", false, "Linux: never install updates automatically")
 	debug := flag.Bool("debug", false, "log debug messages")
+	doctor := flag.Bool("doctor", false, "run printer diagnostics, print report, save diagnostico.txt, and exit")
+	fix := flag.Bool("fix", false, "with -doctor: try safe automatic fixes (cupsenable, cupsaccept, USB power/control=on)")
+	testPrint := flag.String("test-print", "", "print a local ESC/POS diagnostic ticket directly to target (usb, /dev/usb/lp0, POS58, tcp:IP:9100)")
+	paper := flag.Int("paper", 80, "paper width for -test-print (58 or 80 mm)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Println(version)
 		return
+	}
+	if *testPrint != "" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := diag.RunLocalTest(ctx, *testPrint, *paper, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	if *doctor {
+		code, err := runDoctor(*apiFlag, *dataFlag, *fix)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "vendua-impressora:", err)
+			os.Exit(1)
+		}
+		os.Exit(code)
 	}
 	if !*headless && (!platform.HasDisplay() || !platform.HasTrayBus()) {
 		*headless = true
@@ -66,16 +87,62 @@ func main() {
 	}
 }
 
+func resolveDataDir(dataFlag string) (string, error) {
+	if dataFlag != "" {
+		return dataFlag, nil
+	}
+	return platform.DefaultDataDir()
+}
+
+func diagOptions(base, dataDir string, fix bool) diag.Options {
+	logPath := filepath.Join(dataDir, "agent.log")
+	store := config.NewStore(filepath.Join(dataDir, "config.json"), secret.Default())
+	cfg, _, _ := store.Load(base)
+	return diag.Options{
+		Version:   version,
+		DataDir:   dataDir,
+		APIBase:   base,
+		Paired:    cfg.Token != "",
+		StoreName: cfg.StoreName,
+		Token:     cfg.Token,
+		Printers:  cfg.Printers,
+		LogPath:   logPath,
+		Fix:       fix,
+	}
+}
+
+func runDoctor(apiFlag, dataFlag string, fix bool) (int, error) {
+	base, err := apiBase(apiFlag)
+	if err != nil {
+		return 1, err
+	}
+	dataDir, err := resolveDataDir(dataFlag)
+	if err != nil {
+		return 1, err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	report := diag.Collect(ctx, diagOptions(base, dataDir, fix))
+	fmt.Print(report.Format())
+	if path, werr := diag.WriteReport(dataDir, report); werr == nil {
+		fmt.Printf("\nRelatório salvo em: %s\n", path)
+	} else {
+		fmt.Fprintf(os.Stderr, "\nAviso: não foi possível salvar diagnostico.txt: %v\n", werr)
+	}
+	if report.HasErrors() {
+		return 2, nil
+	}
+	return 0, nil
+}
+
 func run(apiFlag, dataFlag, updateURL string, headless, noInstall, noOpenPanel, noAutoUpdate, debug bool) error {
 	base, err := apiBase(apiFlag)
 	if err != nil {
 		return err
 	}
-	dataDir := dataFlag
-	if dataDir == "" {
-		if dataDir, err = platform.DefaultDataDir(); err != nil {
-			return err
-		}
+	dataDir, err := resolveDataDir(dataFlag)
+	if err != nil {
+		return err
 	}
 	logPath := filepath.Join(dataDir, "agent.log")
 	logFile, err := logx.Open(logPath, 1<<20)
@@ -140,7 +207,7 @@ func run(apiFlag, dataFlag, updateURL string, headless, noInstall, noOpenPanel, 
 		Client:      api.NewClient(base, version),
 		Store:       config.NewStore(filepath.Join(dataDir, "config.json"), secret.Default()),
 		Finished:    finished,
-		Sender:      printer.NewSender(),
+		Sender:      printer.NewSenderWithLog(log),
 		Discoverer:  discovery.New(log),
 		Name:        platform.Hostname(),
 		Version:     version,
@@ -155,6 +222,11 @@ func run(apiFlag, dataFlag, updateURL string, headless, noInstall, noOpenPanel, 
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go diag.LogStartup(ctx, log, diagOptions(base, dataDir, false))
+	diagnose := func() (string, error) {
+		report := diag.Collect(ctx, diagOptions(base, dataDir, false))
+		return diag.WriteReport(dataDir, report)
+	}
 	quit := platform.QuitRequests()
 	done := make(chan struct{})
 	go func() { defer close(done); a.Run(ctx) }()
@@ -175,7 +247,7 @@ func run(apiFlag, dataFlag, updateURL string, headless, noInstall, noOpenPanel, 
 		case <-a.RestartReady():
 		}
 	} else {
-		tray.Run(ctx, tray.Options{Agent: a, AdminURL: base + "/admin/impressoras", OpenURL: openURL, LogPath: logPath, Log: log, Quit: quit, Restart: a.RestartReady()})
+		tray.Run(ctx, tray.Options{Agent: a, AdminURL: base + "/admin/impressoras", OpenURL: openURL, LogPath: logPath, Diagnose: diagnose, Log: log, Quit: quit, Restart: a.RestartReady()})
 	}
 	stop()
 	select {

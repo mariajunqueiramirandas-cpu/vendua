@@ -14,7 +14,7 @@ import (
 	"github.com/mariajunqueiramirandas-cpu/vendua/apps/print-agents/windows/internal/winspool"
 )
 
-func sendSpooler(_ context.Context, queue string, data []byte) error {
+func (s *Sender) sendSpooler(_ context.Context, queue string, data []byte) error {
 	err := winspool.PrintRaw(queue, "Venduá", data)
 	switch {
 	case err == nil:
