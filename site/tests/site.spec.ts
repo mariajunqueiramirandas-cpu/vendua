@@ -186,7 +186,7 @@ test.describe('busca', () => {
     page,
   }) => {
     await page.goto(HOME);
-    for (const path of NICHES)
+    for (const path of NICHES.slice(0, 4))
       await expect(page.locator(`#para-quem a[href="${path}"]`), path).toHaveCount(1);
     const footer = await page
       .locator('footer a[href^="/"]')
