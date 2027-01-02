@@ -29,7 +29,6 @@
           <span class="sr-only">Venduá: </span>Seu delivery próprio, sem comissão por pedido.
         </h1>
         <div class="greeting" aria-hidden="true">
-          <span class="sun-badge"></span>
           <Dua pose="boas-vindas" eager size={180} />
         </div>
       </div>
@@ -97,22 +96,20 @@
     letter-spacing: -0.05em;
   }
   .greeting {
-    position: relative;
-    isolation: isolate;
     width: clamp(88px, 30vw, 172px);
     flex-shrink: 0;
     margin-bottom: -4px;
   }
-  .greeting .sun-badge {
-    position: absolute;
-    inset: 10% 8% 6%;
-    z-index: -1;
-    border-radius: 50%;
-    background: var(--sun-rise);
-  }
   .greeting :global(.dua) {
     display: block;
     width: 100%;
+  }
+  @media (prefers-color-scheme: dark) {
+    .greeting :global(.dua) {
+      filter: drop-shadow(0.8px 0 0 rgb(247 244 234 / 0.5))
+        drop-shadow(-0.8px 0 0 rgb(247 244 234 / 0.5)) drop-shadow(0 0.8px 0 rgb(247 244 234 / 0.5))
+        drop-shadow(0 -0.8px 0 rgb(247 244 234 / 0.5));
+    }
   }
   .words :global(.t-lede) {
     max-width: 42ch;
