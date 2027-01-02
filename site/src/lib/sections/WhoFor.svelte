@@ -1,10 +1,10 @@
 <script lang="ts">
   import KindArt, { type Kind } from '$lib/components/KindArt.svelte';
   import Section from '$lib/components/Section.svelte';
-  import { nicheFor, niches } from '$lib/pages';
+  import { nicheFor } from '$lib/pages';
 
-  // The display case: four kitchens on the top shelf, each with how its orders work; the others on the
-  // shelf below, drawing and name. Every kind of shop is linked once (the e2e counts them).
+  // The display case: four flagship kitchens, each with how its orders work. The other niche
+  // pages stay linked from the footer.
   const kinds: { art: Kind; name: string; how: string }[] = [
     {
       art: 'bolo',
@@ -27,11 +27,6 @@
       how: 'Acabou a fornada, quem queria entra na lista de espera. Saiu outra, a loja avisa.',
     },
   ];
-  const more = niches.filter((n) => !kinds.some((k) => k.art === n.kind));
-  const name = (label: string) => {
-    const s = label.replace(/^Para /, '');
-    return s[0]!.toUpperCase() + s.slice(1);
-  };
 </script>
 
 <Section
@@ -57,17 +52,6 @@
       </li>
     {/each}
   </ul>
-
-  {#if more.length}
-    <ul class="shelf low" role="list" aria-label="Outras cozinhas">
-      {#each more as n (n.path)}
-        <li>
-          <div class="stand"><KindArt kind={n.kind} /></div>
-          <a href={n.path}>{name(n.label)}</a>
-        </li>
-      {/each}
-    </ul>
-  {/if}
 </Section>
 
 <style>
@@ -148,26 +132,6 @@
     color: color-mix(in srgb, var(--ink) 50%, var(--ink-muted));
   }
 
-  .low {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: 20px;
-    margin-top: 40px;
-  }
-  .low .stand {
-    border-bottom-width: 3px;
-  }
-  .low .stand :global(svg) {
-    width: 76px;
-    margin-bottom: -3px;
-  }
-  .low a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    padding-right: 8px;
-    font-weight: 600;
-  }
-
   @media (min-width: 900px) {
     .top {
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -175,13 +139,6 @@
     .top p {
       font-size: 1rem;
       padding-right: 20px;
-    }
-    .low {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      margin-top: 56px;
-    }
-    .low .stand :global(svg) {
-      width: 92px;
     }
   }
 </style>

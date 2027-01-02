@@ -101,11 +101,14 @@ try {
   }
 
   step('a new order arrives on the live stream');
-  await page.goto(`${APP}/pedidos`);
-  await page.waitForLoadState('networkidle').catch(() => undefined);
+  await page.goto(`${APP}/pedidos`, { waitUntil: 'domcontentloaded' });
+  // /admin/v1/events runs over fetch(), so networkidle would hang 30 s — wait for the stream directly
+  const streamDeadline = Date.now() + 10_000;
+  while (Date.now() < streamDeadline && !calls.some((r) => r.url().includes('/admin/v1/events')))
+    await page.waitForTimeout(100);
   const stream = calls.some((r) => r.url().includes('/admin/v1/events'));
   if (!stream) problems.push('the stream (/admin/v1/events) never opened');
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(500);
   const before = calls.length;
   // a random demo cart can be refused (a minimum, a method the store lacks): five, all kept live
   const placed = spawnSync('bun', ['scripts/demo-orders.ts', '5'], {

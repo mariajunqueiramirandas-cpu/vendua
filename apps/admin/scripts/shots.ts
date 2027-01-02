@@ -6,7 +6,7 @@
 //      PAGES (1: routes shot at once per theme × size)
 // Core must run with VENDUA_ADMIN_DEV_OTP=1 so the sign-in code comes back in the response.
 import AxeBuilder from '@axe-core/playwright';
-import { chromium, type BrowserContext } from '@playwright/test';
+import { chromium, type BrowserContext, type Request } from '@playwright/test';
 import { existsSync, mkdirSync } from 'node:fs';
 
 const BASE = process.env.BASE ?? 'http://localhost:5196/admin/';
@@ -15,10 +15,18 @@ const STORE = process.env.STORE ?? 'quero-pudim';
 const OUT = process.env.OUT ?? 'shots';
 const THEMES = (process.env.THEMES ?? 'creme,noite').split(',') as ('creme' | 'noite')[];
 const AXE = process.env.AXE === '1';
+const SHOTS =
+  process.env.SHOTS === 'fail'
+    ? 'fail'
+    : process.env.SHOTS === 'all'
+      ? 'all'
+      : process.env.CI === 'true'
+        ? 'fail'
+        : 'all';
 const SIZES = (process.env.SIZES ?? 'phone,tablet,desktop').split(',');
 const LOCAL = process.env.LOCAL ? (JSON.parse(process.env.LOCAL) as Record<string, string>) : null;
 const AUTH = process.env.AUTH_STATE ?? '/tmp/vendua-admin-auth.json';
-const PAGES = Math.max(1, Number(process.env.PAGES) || 1);
+const PAGES = Math.max(process.env.CI === 'true' ? 6 : 1, Number(process.env.PAGES) || 1);
 const routes = process.argv.slice(2).length
   ? process.argv.slice(2)
   : [
@@ -102,8 +110,23 @@ for (const theme of THEMES) {
     const errors: string[] = [];
     // PAGES routes at once, each page with its own listeners (CI: 4; the default is one at a time)
     const queue = [...routes];
+    const isStreaming = (url: string) =>
+      /\/events(?:\?|$)/.test(url) || url.includes('openstreetmap');
     const worker = async () => {
       const page = await ctx.newPage();
+      const inflight = new Set<Request>();
+      let lastDone = Date.now();
+      const finishReq = (r: Request) => {
+        if (inflight.delete(r)) lastDone = Date.now();
+      };
+      // The admin keeps GET /admin/v1/events open over fetch(), which causes Playwright's
+      // waitForLoadState('networkidle') to stall for 30 s on every route. Track real requests
+      // instead so each route settles as soon as its queries, chunks and fonts finish.
+      page.on('request', (r) => {
+        if (!isStreaming(r.url())) inflight.add(r);
+      });
+      page.on('requestfinished', finishReq);
+      page.on('requestfailed', finishReq);
       page.on('pageerror', (e) => errors.push(e.message));
       page.on('console', (m) => {
         if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
@@ -114,16 +137,36 @@ for (const theme of THEMES) {
         if (r.status() >= 400 && !r.url().includes('openstreetmap'))
           errors.push(`${r.status()} ${r.url()}`);
       });
+      const waitSettled = async (ms = 8_000) => {
+        lastDone = Date.now();
+        const deadline = Date.now() + ms;
+        while (Date.now() < deadline) {
+          if (inflight.size === 0 && Date.now() - lastDone >= 250) break;
+          await page.waitForTimeout(40);
+        }
+        await page
+          .evaluate(async () => {
+            await document.fonts?.ready;
+            await new Promise<void>((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            );
+          })
+          .catch(() => undefined);
+      };
       for (let r = queue.shift(); r !== undefined; r = queue.shift()) {
-        await page.goto(new URL(r.replace(/^\//, ''), BASE).href);
+        inflight.clear();
+        lastDone = Date.now();
+        const errBefore = errors.length;
+        await page.goto(new URL(r.replace(/^\//, ''), BASE).href, {
+          waitUntil: 'domcontentloaded',
+        });
         await page.waitForSelector('main, #root > *', { timeout: 15_000 });
-        await page.waitForLoadState('networkidle').catch(() => undefined);
-        await page.waitForTimeout(500);
+        await waitSettled();
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
         const file = `${OUT}/${theme}-${vp.name}${r.replace(/[/?=&#]+/g, '_') || '_home'}.png`;
-        await page.screenshot({ path: file, fullPage: vp.name === 'phone' });
+        let routeFailed = overflow > 0 || errors.length > errBefore;
         let flag = overflow > 0 ? `  ✗ horizontal overflow ${overflow}px` : '';
         if (overflow > 0) {
           failures++;
@@ -163,9 +206,17 @@ for (const theme of THEMES) {
                 .join(' | ')}`,
             );
           failures += bad.length;
-          if (bad.length) flag += `  ✗ ${bad.length} axe`;
+          if (bad.length) {
+            routeFailed = true;
+            flag += `  ✗ ${bad.length} axe`;
+          }
         }
-        console.log(`${theme.padEnd(6)} ${vp.name.padEnd(8)} ${r.padEnd(22)} → ${file}${flag}`);
+        if (SHOTS === 'all' || routeFailed) {
+          await page.screenshot({ path: file, fullPage: vp.name === 'phone' });
+        }
+        console.log(
+          `${theme.padEnd(6)} ${vp.name.padEnd(8)} ${r.padEnd(22)} → ${SHOTS === 'all' || routeFailed ? file : 'ok'}${flag}`,
+        );
       }
     };
     await Promise.all(Array.from({ length: Math.min(PAGES, routes.length) }, worker));

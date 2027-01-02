@@ -25,25 +25,33 @@ export async function runE2E(storefrontDir: string, opts: E2EOptions = {}): Prom
     return 2;
   }
 
+  // S05's fixture storefront (every override throws) — build in parallel with the target storefront
+  const fixtureDir = join(PKG_DIR, 'fixtures', 'override-crash');
+  const fixturePort = Number(process.env.VENDUA_FIXTURE_PORT ?? port - 10);
+  const reuseFixture =
+    (process.env.VENDUA_QA_REUSE_FIXTURE === '1' || process.env.CI === 'true') &&
+    existsSync(join(fixtureDir, 'dist', 'index.html'));
+  const fixtureBuildPromise = reuseFixture
+    ? Promise.resolve(0)
+    : Bun.spawn(['bun', 'run', 'build'], {
+        cwd: fixtureDir,
+        stdout: 'ignore',
+        stderr: 'inherit',
+        env: { ...process.env, VENDUA_CORE_ORIGIN: '' },
+      }).exited;
+
+  let buildPromise: Promise<number>;
   if (opts.prebuilt) {
     console.log(`[e2e] prebuilt artifact ${dir} — not rebuilding`);
+    buildPromise = Promise.resolve(0);
   } else {
     console.log(`[e2e] building ${dir} …`);
-    const build = Bun.spawn(['bun', 'run', 'build'], {
+    buildPromise = Bun.spawn(['bun', 'run', 'build'], {
       cwd: dir,
       stdout: 'inherit',
       stderr: 'inherit',
       env: { ...process.env },
-    });
-    if ((await build.exited) !== 0) {
-      console.error('[e2e] storefront build failed');
-      return 2;
-    }
-  }
-  const distDir = join(dir, 'dist');
-  if (!existsSync(join(distDir, 'index.html'))) {
-    console.error(`[e2e] build produced no dist/index.html in ${distDir}`);
-    return 2;
+    }).exited;
   }
 
   console.log(`[e2e] seeding QA tenants (qa-open/qa-paused/qa-closed/qa-edge) …`);
@@ -54,18 +62,21 @@ export async function runE2E(storefrontDir: string, opts: E2EOptions = {}): Prom
     console.error(`[e2e] ${(err as Error).message}`);
     return 2;
   }
-  await seedQaTenants({ databaseUrl, previewPort: port, templates });
-
-  // S05's fixture storefront (every override throws) — built and served beside the target
-  const fixtureDir = join(PKG_DIR, 'fixtures', 'override-crash');
-  const fixturePort = Number(process.env.VENDUA_FIXTURE_PORT ?? port - 10);
-  const fixtureBuild = Bun.spawn(['bun', 'run', 'build'], {
-    cwd: fixtureDir,
-    stdout: 'ignore',
-    stderr: 'inherit',
-    env: { ...process.env, VENDUA_CORE_ORIGIN: '' },
-  });
-  if ((await fixtureBuild.exited) !== 0) {
+  const [buildCode, fixtureCode] = await Promise.all([
+    buildPromise,
+    fixtureBuildPromise,
+    seedQaTenants({ databaseUrl, previewPort: port, templates }),
+  ]);
+  if (buildCode !== 0) {
+    console.error('[e2e] storefront build failed');
+    return 2;
+  }
+  const distDir = join(dir, 'dist');
+  if (!existsSync(join(distDir, 'index.html'))) {
+    console.error(`[e2e] build produced no dist/index.html in ${distDir}`);
+    return 2;
+  }
+  if (fixtureCode !== 0) {
     console.error('[e2e] S05 fixture storefront failed to build');
     return 2;
   }
