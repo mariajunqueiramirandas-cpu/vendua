@@ -29,8 +29,36 @@
     --v-focus: 2px solid var(--v-color-accent, #3f5e4e);
     /* private: the page gutter, widened into the notch when the store sets viewport-fit=cover */
     --_v-gutter: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    /* Kernel 1.37: a button is a key. Its lip is the store's own colour pushed towards a vivid
+       middle: brighter under a dark accent, deeper under a light one, so it shows on both */
+    --v-btn-lip: color-mix(in srgb, var(--v-color-accent, #3f5e4e) 66%, #000);
+    --v-btn-lip-quiet: color-mix(
+      in srgb,
+      var(--v-color-text, #1c1b1a) 20%,
+      var(--v-color-bg, #f7f6f4)
+    );
+    /* private: button glyphs, drawn as masks so they take the button's ink */
+    --_v-i-next: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 5 7 7-7 7'/%3E%3C/svg%3E");
+    --_v-i-bag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8.5h14l-1 11.5H6Z'/%3E%3Cpath d='M9 11V7a3 3 0 0 1 6 0v4'/%3E%3C/svg%3E");
+    --_v-i-copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8.5' y='8.5' width='11.5' height='11.5' rx='2.5'/%3E%3Cpath d='M15.5 5.5V5A1.5 1.5 0 0 0 14 3.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h.5'/%3E%3C/svg%3E");
+    --_v-i-again: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12a8 8 0 1 0 2.6-5.9L4 8.5'/%3E%3Cpath d='M4 4v4.5h4.5'/%3E%3C/svg%3E");
+    --_v-i-talk: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4a8 8 0 0 0-6.9 12L4 20l4.1-1.1A8 8 0 1 0 12 4Z'/%3E%3C/svg%3E");
+    /* private: a press springing back, a hairline, and the slip's kraft paper */
+    --_v-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M10 0a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm5 7.6-5.9 6a1 1 0 0 1-1.4 0L5 10.9l1.4-1.4 2 2 5.2-5.3Z'/%3E%3C/svg%3E");
+    --_v-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --_v-hair: color-mix(in srgb, var(--v-color-text, #1c1b1a) 12%, transparent);
+    --_v-kraft: color-mix(in srgb, var(--v-color-text, #1c1b1a) 7%, var(--v-color-bg, #f7f6f4));
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+  }
+
+  @supports (color: oklch(from red l c h)) {
+    :root {
+      --v-btn-lip: oklch(
+        from var(--v-color-accent, #3f5e4e) calc(l + clamp(-0.14, (0.47 - l) * 10, 0.27))
+          calc(c * 1.9 + 0.01) h
+      );
+    }
   }
 
   /* ── type ──────────────────────────────────────────────────────────────────
@@ -162,52 +190,126 @@
   }
 
   /* ── buttons ─────────────────────────────────────────────────────────────── */
+  /* A key you press: the face, and under it the lip it sinks onto. Nothing glows or fades; the
+     depth says "button" in any palette. */
   .v-btn {
+    --_v-depth: 5px;
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    min-height: 48px;
+    gap: 10px;
+    min-height: 50px;
     padding: var(--v-btn-padding);
     border-radius: var(--v-btn-radius);
     border: 1px solid transparent;
-    line-height: 1;
-    letter-spacing: 0.005em;
     font: inherit;
-    font-weight: 600;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.005em;
     text-decoration: none;
     cursor: pointer;
+    touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
     transition:
-      filter var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      transform var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
-  }
-  .v-btn:active:not(:disabled) {
-    transform: translateY(1px) scale(0.98);
-    transition-duration: calc(var(--v-motion-duration, 180ms) / 3);
+      transform 260ms var(--_v-spring),
+      box-shadow 260ms var(--_v-spring);
   }
   .v-btn-accent {
-    background: var(--v-color-accent, #3f5e4e);
+    background:
+      linear-gradient(rgb(255 255 255 / 0.16), transparent 30%),
+      linear-gradient(transparent 58%, color-mix(in srgb, var(--v-btn-lip) 38%, transparent)),
+      var(--v-color-accent, #3f5e4e);
     color: var(--v-color-on-accent, #fff);
-    box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--v-color-accent, #3f5e4e) 80%, transparent);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.08),
+      0 var(--_v-depth) 0 var(--v-btn-lip),
+      0 calc(var(--_v-depth) + 12px) 20px -12px
+        color-mix(in srgb, var(--v-btn-lip) 75%, transparent);
+  }
+  .v-btn-ghost,
+  .v-btn:not(.v-btn-accent) {
+    --_v-depth: 3px;
+    background: var(--v-color-surface, #fff);
+    color: var(--v-color-text, #1c1b1a);
+    border-color: var(--v-btn-lip-quiet);
+    box-shadow: 0 var(--_v-depth) 0 var(--v-btn-lip-quiet);
   }
   @media (hover: hover) and (pointer: fine) {
-    .v-btn-accent:hover:not(:disabled) {
-      filter: brightness(1.08);
-      box-shadow:
-        0 1px 2px rgb(0 0 0 / 0.12),
-        0 8px 20px -6px color-mix(in srgb, var(--v-color-accent, #3f5e4e) 70%, transparent);
+    .v-btn:hover:not(:disabled, [aria-disabled='true'], :active) {
+      --_v-depth: 6px;
+      transform: translateY(-2px);
+    }
+    .v-btn-ghost:hover:not(:disabled, [aria-disabled='true']),
+    .v-btn:not(.v-btn-accent):hover:not(:disabled, [aria-disabled='true']) {
+      --_v-depth: 5px;
+      border-color: var(--v-color-accent, #3f5e4e);
+      box-shadow: 0 var(--_v-depth) 0 var(--v-color-accent, #3f5e4e);
     }
   }
-  .v-btn-ghost {
-    background: transparent;
-    color: var(--v-color-text, #1c1b1a);
-    border-color: color-mix(in srgb, var(--v-color-text, #1c1b1a) 22%, transparent);
+  .v-btn:active:not(:disabled, [aria-disabled='true']) {
+    --_v-depth: 0px;
+    transform: translateY(5px);
+    transition-duration: 70ms;
   }
-  .v-btn-ghost:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 5%, transparent);
-    border-color: color-mix(in srgb, var(--v-color-text, #1c1b1a) 36%, transparent);
+  .v-btn-ghost:active:not(:disabled, [aria-disabled='true']) {
+    transform: translateY(3px);
+  }
+  /* where the button leads, and what it does */
+  .v-btn:is(
+      [data-vendua='checkout-button'],
+      [data-next],
+      [data-part='copy']:not([data-copied]),
+      [data-part='reorder'],
+      [data-vendua='order-whatsapp']
+    ):not([aria-busy='true'])::after {
+    content: '';
+    flex: none;
+    width: 1.15em;
+    height: 1.15em;
+    background: currentColor;
+    -webkit-mask: var(--_v-glyph) 50% / contain no-repeat;
+    mask: var(--_v-glyph) 50% / contain no-repeat;
+    transition: transform 260ms var(--_v-spring);
+  }
+  .v-btn:is([data-vendua='checkout-button'], [data-next]) {
+    --_v-glyph: var(--_v-i-next);
+  }
+  .v-btn[data-part='copy'] {
+    --_v-glyph: var(--_v-i-copy);
+  }
+  .v-btn[data-part='reorder'] {
+    --_v-glyph: var(--_v-i-again);
+  }
+  .v-btn[data-vendua='order-whatsapp'] {
+    --_v-glyph: var(--_v-i-talk);
+  }
+  .v-btn:is([data-part='copy'], [data-part='reorder'], [data-vendua='order-whatsapp'])::after {
+    order: -1;
+  }
+  .v-btn:is([data-vendua='checkout-button'], [data-next]):is(:hover, :active)::after {
+    transform: translateX(4px);
+  }
+  /* the amount inside a button: a price tag set into its face */
+  .v-btn-sep {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .v-btn-total {
+    flex: none;
+    margin-right: -6px;
+    padding: 7px 10px;
+    border-radius: min(calc(var(--v-btn-radius) * 0.6), 11px);
+    background: var(--v-color-on-accent, #fff);
+    color: var(--v-color-accent, #3f5e4e);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    white-space: nowrap;
   }
   /* pending: AddToCart / CheckoutButton / submit stamp aria-busy */
   .v-btn[aria-busy='true'] {
@@ -226,10 +328,25 @@
   .v-btn-block {
     width: 100%;
   }
-  .v-btn:disabled,
-  .v-btn[aria-disabled='true'] {
-    opacity: 0.55;
+  /* waiting for something: flat on the page, no lip, clearly not a key yet. A key that was just
+     pressed (data-state=pending) keeps its colour: it is on its way, not refused */
+  .v-btn:is(:disabled, [aria-disabled='true']) {
+    opacity: 1;
     cursor: not-allowed;
+  }
+  .v-btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true'], [data-state='pending']) {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 9%, var(--v-color-bg, #f7f6f4));
+    color: color-mix(in srgb, var(--v-color-text, #1c1b1a) 62%, var(--v-color-bg, #f7f6f4));
+    box-shadow: none;
+  }
+  .v-btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true'], [data-state='pending'])
+    .v-btn-total {
+    background: none;
+    color: inherit;
+  }
+  .v-btn[aria-busy='true']:disabled {
+    cursor: progress;
   }
   .v-link-btn {
     border: 0;
@@ -253,6 +370,46 @@
     opacity: 0.55;
     cursor: not-allowed;
   }
+  .v-recap-edit,
+  .v-line-actions .v-link-btn,
+  .v-estimate > .v-link-btn,
+  .v-coupon [data-part='remove'],
+  .v-order-list [data-part='reorder'],
+  .v-link-btn[data-part='edit-address'] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    padding: 0 12px;
+    border-radius: min(var(--v-btn-radius), 12px);
+    background: color-mix(in srgb, var(--v-color-accent, #3f5e4e) 9%, var(--v-color-surface, #fff));
+    color: var(--v-color-text, #1c1b1a);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    line-height: 1.2;
+    text-decoration: none;
+    transition: transform 260ms var(--_v-spring);
+  }
+  .v-line-actions .v-link-btn {
+    padding-inline: 10px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :is(
+      .v-recap-row:hover .v-recap-edit,
+      .v-line-actions .v-link-btn:hover,
+      .v-estimate > .v-link-btn:hover,
+      .v-coupon [data-part='remove']:hover,
+      .v-order-list [data-part='reorder']:hover,
+      .v-link-btn[data-part='edit-address']:hover
+    ):not(:disabled) {
+      background: color-mix(
+        in srgb,
+        var(--v-color-accent, #3f5e4e) 18%,
+        var(--v-color-surface, #fff)
+      );
+      text-decoration: none;
+    }
+  }
 
   /* ── bag bar (sdk:bag-bar) — phones only ────────────────────────────────── */
   .v-bag-bar {
@@ -265,9 +422,13 @@
       z-index: 50;
       display: block;
       padding: 8px max(12px, env(safe-area-inset-right, 0px))
-        max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+        max(16px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
       pointer-events: none;
-      animation: v-bag-rise 260ms var(--v-motion-easing, ease) both;
+      animation: v-bag-rise 380ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
+    }
+    /* emptied on this page: it goes the way it came, with what it last said */
+    .v-bag-bar[data-leaving] {
+      animation: v-bag-fall 220ms cubic-bezier(0.4, 0, 1, 1) both;
     }
     .v-bag-bar-btn {
       pointer-events: auto;
@@ -275,31 +436,46 @@
       align-items: center;
       gap: 12px;
       width: 100%;
-      min-height: 52px;
-      padding: 8px 18px 8px 10px;
+      min-height: 56px;
+      padding: 8px 20px 8px 10px;
       border: 0;
-      border-radius: 16px;
-      background: var(--v-color-accent, #3f5e4e);
+      border-radius: min(var(--v-btn-radius), 20px);
+      background:
+        linear-gradient(rgb(255 255 255 / 0.14), transparent 30%), var(--v-color-accent, #3f5e4e);
       color: var(--v-color-on-accent, #fff);
       font: inherit;
       font-weight: 600;
       cursor: pointer;
-      box-shadow: 0 12px 28px -10px color-mix(in srgb, var(--v-color-accent, #3f5e4e) 70%, #000);
-      transition: transform var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+      box-shadow:
+        0 5px 0 var(--v-btn-lip),
+        0 22px 34px -12px color-mix(in srgb, var(--v-color-accent, #3f5e4e) 70%, #000);
+      transition:
+        transform 260ms var(--_v-spring),
+        box-shadow 260ms var(--_v-spring);
     }
     .v-bag-bar-btn:active {
-      transform: scale(0.98);
-      transition-duration: calc(var(--v-motion-duration, 180ms) / 3);
+      transform: translateY(5px);
+      box-shadow: 0 0 0 var(--v-btn-lip);
+      transition-duration: 70ms;
     }
     .v-bag-bar-count {
       display: grid;
       place-items: center;
-      min-width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      background: color-mix(in srgb, var(--v-color-on-accent, #fff) 22%, transparent);
+      min-width: 36px;
+      height: 36px;
+      padding: 0 8px;
+      border-radius: min(var(--v-btn-radius), 12px);
+      background: var(--v-color-on-accent, #fff);
+      color: var(--v-color-accent, #3f5e4e);
       font-variant-numeric: tabular-nums;
-      animation: v-bag-bump 320ms var(--v-motion-easing, ease);
+    }
+    /* something was added: the count jumps and the total answers a beat later */
+    .v-bag-bar-count[data-tick] {
+      animation: v-bag-bump 420ms var(--_v-spring);
+    }
+    .v-bag-bar-total[data-tick] {
+      transform-origin: right center;
+      animation: v-bag-total 420ms 60ms var(--_v-spring);
     }
     .v-bag-bar-label {
       flex: 1;
@@ -319,9 +495,20 @@
       opacity: 0;
     }
   }
+  @keyframes v-bag-fall {
+    to {
+      transform: translateY(100%);
+      opacity: 0;
+    }
+  }
   @keyframes v-bag-bump {
     40% {
       transform: scale(1.25);
+    }
+  }
+  @keyframes v-bag-total {
+    40% {
+      transform: scale(1.1);
     }
   }
 
@@ -529,8 +716,8 @@
   }
 
   /* ── primitives ─────────────────────────────────────────────────────────── */
-  [data-vendua='add-to-cart'][disabled],
-  [data-vendua='checkout-button'][disabled],
+  [data-vendua='add-to-cart'][disabled]:not([data-state='pending']),
+  [data-vendua='checkout-button'][disabled]:not([data-state='pending']),
   [data-vendua='cart-trigger'][disabled] {
     opacity: 0.55;
     cursor: not-allowed;
@@ -540,10 +727,10 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    padding: 3px;
-    border-radius: 999px;
-    border: 1px solid color-mix(in srgb, var(--v-color-text, #1a1714) 16%, transparent);
-    background: var(--v-color-surface, #fff);
+    padding: 4px 4px 6px;
+    border-radius: min(var(--v-btn-radius), 16px);
+    border: 0;
+    background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 7%, var(--v-color-surface, #fff));
     font-family: var(--v-font-body, system-ui);
   }
   .v-qty button,
@@ -553,33 +740,38 @@
     width: 36px;
     height: 36px;
     padding: 0;
-    border-radius: 50%;
+    border-radius: min(var(--v-btn-radius), 12px);
     border: 0;
-    background: transparent;
-    color: var(--v-color-text, #1a1714);
+    background: var(--v-color-surface, #fff);
+    box-shadow: 0 2px 0 var(--v-btn-lip-quiet);
+    color: var(--v-color-text, #1c1b1a);
     cursor: pointer;
     font: inherit;
-    font-size: 18px;
+    font-size: 20px;
+    font-weight: 700;
     line-height: 1;
     transition:
-      transform var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+      transform 260ms var(--_v-spring),
+      box-shadow 260ms var(--_v-spring);
   }
-  @media (hover: hover) and (pointer: fine) {
-    .v-qty button:hover:not(:disabled),
-    [data-vendua='qty-stepper'] button:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--v-color-text, #1a1714) 7%, transparent);
-    }
+  /* more is the store's colour, less stays paper */
+  .v-qty button:last-child:not(:disabled),
+  [data-vendua='qty-stepper'] button:last-child:not(:disabled) {
+    background: var(--v-color-accent, #3f5e4e);
+    color: var(--v-color-on-accent, #fff);
+    box-shadow: 0 2px 0 var(--v-btn-lip);
   }
   .v-qty button:active:not(:disabled),
   [data-vendua='qty-stepper'] button:active:not(:disabled) {
-    transform: scale(0.86);
-    background: color-mix(in srgb, var(--v-color-text, #1a1714) 10%, transparent);
-    transition-duration: calc(var(--v-motion-duration, 180ms) / 3);
+    transform: translateY(2px);
+    box-shadow: 0 0 0 transparent;
+    transition-duration: 70ms;
   }
   .v-qty button:disabled,
   [data-vendua='qty-stepper'] button:disabled {
-    opacity: 0.35;
+    background: none;
+    box-shadow: none;
+    opacity: 0.4;
     cursor: not-allowed;
   }
   [data-vendua='qty-stepper'][data-pending] {
@@ -590,6 +782,10 @@
     text-align: center;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+  }
+  .v-qty-n {
+    display: inline-block;
+    animation: v-tick 300ms var(--_v-spring);
   }
   [data-vendua='store-status'] {
     display: inline-flex;
@@ -1136,18 +1332,65 @@
     gap: 12px;
     position: relative;
   }
+  /* the CEP leads its row: it fills the rest */
+  .v-field-row[data-cep] {
+    grid-template-columns: minmax(126px, 0.7fr) minmax(0, 1fr);
+  }
+  .v-cep-status {
+    margin: -6px 0 12px;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+  .v-cep-status:empty {
+    display: none;
+  }
+  .v-input[aria-busy='true'] {
+    background-image: linear-gradient(
+      90deg,
+      transparent 30%,
+      color-mix(in srgb, var(--v-color-accent, #3f5e4e) 14%, transparent) 50%,
+      transparent 70%
+    );
+    background-size: 250% 100%;
+    animation: v-flow 1.4s linear infinite;
+  }
+  /* a step's answers on one sheet of paper. The legend floats so it sits inside the sheet's
+     padding instead of on its edge (it still names the group) */
+  .v-form-card {
+    padding: 20px 20px 6px;
+    border-radius: var(--v-radius-lg, 14px);
+    background: var(--v-color-surface, #fff);
+    box-shadow:
+      inset 0 0 0 1px var(--_v-hair),
+      0 8px 24px -18px rgb(0 0 0 / 0.32);
+  }
+  .v-form-card > .v-legend {
+    float: left;
+    width: 100%;
+  }
+  .v-form-card > .v-legend + * {
+    clear: both;
+  }
+  .v-form-lead {
+    margin: -8px 0 16px;
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
   /* Kernel 1.28: the streets found for "Rua", under the whole row (street and number) so a long
      name has room on a phone */
   .v-suggest {
     position: absolute;
     inset-inline: 0;
-    top: calc(100% + 4px);
+    top: calc(100% - 8px);
     z-index: 20;
     overflow: hidden;
     border-radius: var(--v-radius-md, 8px);
     border: 1px solid color-mix(in srgb, var(--v-color-text, #1c1b1a) 14%, transparent);
     background: var(--v-color-surface, #fff);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+    box-shadow:
+      0 2px 6px color-mix(in srgb, var(--v-color-text, #1c1b1a) 8%, transparent),
+      0 18px 40px -12px rgb(0 0 0 / 0.28);
+    animation: v-drop 160ms var(--v-motion-easing, ease) both;
   }
   .v-suggest[hidden] {
     display: none;
@@ -1169,7 +1412,7 @@
   .v-suggest-option {
     display: grid;
     gap: 2px;
-    min-height: 44px;
+    min-height: 48px;
     align-content: center;
     padding: 8px 12px;
     border-radius: var(--v-radius-sm, 6px);
@@ -1177,6 +1420,10 @@
   }
   .v-suggest-option[aria-selected='true'] {
     background: color-mix(in srgb, var(--v-color-accent, #3f5e4e) 10%, transparent);
+    box-shadow: inset 3px 0 0 var(--v-color-accent, #3f5e4e);
+  }
+  .v-suggest-option[aria-selected='true'] .v-suggest-detail {
+    color: var(--v-color-text, #1c1b1a);
   }
   .v-suggest-label {
     font-size: 0.9375rem;
@@ -1246,21 +1493,76 @@
   .v-field-error {
     margin: 0;
     font-size: 0.875rem;
+    font-weight: 500;
     color: var(--v-color-danger, #a33b32);
     line-height: 1.4;
+    animation: v-drop 200ms var(--v-motion-easing, ease) both;
+  }
+  /* at checkout the fields are made for a thumb, and sit a shade into the sheet */
+  .v-checkout .v-input {
+    min-height: 50px;
+    padding-inline: 14px;
+  }
+  .v-form-card .v-input:not(:focus) {
+    background-color: color-mix(
+      in srgb,
+      var(--v-color-text, #1c1b1a) 3%,
+      var(--v-color-surface, #fff)
+    );
+  }
+  .v-checkout .v-label {
+    font-weight: 600;
   }
   .v-check {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
+    min-height: 44px;
     font-size: 0.9375rem;
+    line-height: 1.4;
     cursor: pointer;
   }
   .v-check input {
-    width: 18px;
-    height: 18px;
+    appearance: none;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
     margin: 0;
-    accent-color: var(--v-color-accent, #3f5e4e);
+    border: 1.5px solid color-mix(in srgb, var(--v-color-text, #1c1b1a) 45%, transparent);
+    border-radius: min(var(--v-radius-sm, 6px), 8px);
+    background: var(--v-color-surface, #fff);
+    cursor: inherit;
+    transition: transform 260ms var(--_v-spring);
+  }
+  .v-check:active input:not(:disabled) {
+    transform: scale(0.9);
+    transition-duration: 70ms;
+  }
+  .v-check input::after {
+    content: '';
+    width: 11px;
+    height: 6px;
+    border: solid var(--v-color-on-accent, #fff);
+    border-width: 0 0 2.25px 2.25px;
+    transform: translateY(-1.5px) rotate(-45deg) scale(0);
+    transition: transform 260ms var(--_v-spring);
+  }
+  .v-check input:checked {
+    border-color: var(--v-color-accent, #3f5e4e);
+    background: var(--v-color-accent, #3f5e4e);
+  }
+  .v-check input:checked::after {
+    transform: translateY(-1.5px) rotate(-45deg) scale(1);
+  }
+  @media (forced-colors: active) {
+    .v-check input {
+      appearance: auto;
+    }
+    .v-check input::after {
+      content: none;
+    }
   }
   .v-options {
     display: grid;
@@ -1275,19 +1577,18 @@
     grid-template-rows: 1fr auto auto auto 1fr;
     align-items: center;
     column-gap: 14px;
-    min-height: 60px;
+    min-height: 68px;
     padding: 12px 16px;
     border-radius: var(--v-radius-md, 8px);
     background: var(--v-color-surface, #fff);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v-color-text, #1c1b1a) 14%, transparent);
     cursor: pointer;
-    transition: box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
   }
   .v-option:has(> .v-option-icon) {
     grid-template-columns: auto minmax(0, 1fr) auto;
     padding-left: 12px;
   }
-  .v-option > :is(.v-option-label, .v-option-detail, .v-option-note) {
+  .v-option > :is(.v-option-label, .v-option-detail, .v-option-eta) {
     grid-column: -3 / -2;
   }
   .v-option-label {
@@ -1301,8 +1602,17 @@
     font-size: 0.875rem;
     line-height: 1.4;
   }
-  .v-option > .v-option-note {
+  .v-option-eta {
     grid-row: 4;
+    justify-self: start;
+    margin-top: 6px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--v-color-text, #1c1b1a);
+    background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 7%, transparent);
   }
   .v-option > input {
     grid-column: -2 / -1;
@@ -1313,14 +1623,14 @@
     grid-row: 1 / -1;
     display: grid;
     place-items: center;
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
     border-radius: var(--v-radius-sm, 6px);
     color: var(--v-color-text, #1c1b1a);
     background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 6%, transparent);
-    transition:
-      background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+  }
+  .v-option:has(> input:checked) .v-option-icon {
+    animation: v-tick 320ms var(--_v-spring);
   }
   /* the radio, drawn: a ring, then a filled disc with a dot of the paper left in it */
   .v-option > input[type='radio'] {
@@ -1332,9 +1642,7 @@
     border: 1.5px solid color-mix(in srgb, var(--v-color-text, #1c1b1a) 32%, transparent);
     background: var(--v-color-surface, #fff);
     cursor: inherit;
-    transition:
-      border-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+    transition: box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
   }
   .v-option > input[type='radio']:checked {
     border-color: var(--v-color-accent, #3f5e4e);
@@ -1355,7 +1663,49 @@
   }
   .v-option[data-selected],
   .v-option:has(> input:checked) {
-    box-shadow: inset 0 0 0 2px var(--v-color-accent, #3f5e4e);
+    background: color-mix(in srgb, var(--v-color-accent, #3f5e4e) 6%, var(--v-color-surface, #fff));
+    box-shadow:
+      inset 0 0 0 2px var(--v-color-accent, #3f5e4e),
+      0 10px 22px -18px color-mix(in srgb, var(--v-color-accent, #3f5e4e) 80%, #000);
+  }
+  /* the tint costs a muted line some contrast: on the chosen card it reads in ink */
+  .v-option:is([data-selected], :has(> input:checked)) .v-muted {
+    color: var(--v-color-text, #1c1b1a);
+  }
+  .v-option > input[type='radio']:checked {
+    animation: v-tick 320ms var(--_v-spring);
+  }
+  /* entrega or retirada: two doors side by side, the picture over the words */
+  @media (min-width: 340px) {
+    .v-modes[data-layout='split'] {
+      grid-template-columns: 1fr 1fr;
+    }
+    .v-modes[data-layout='split'] .v-option {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: auto auto auto 1fr;
+      align-items: start;
+      padding: 14px;
+    }
+    .v-modes[data-layout='split'] .v-option-icon {
+      grid-area: 1 / 1;
+      margin-bottom: 12px;
+    }
+    .v-modes[data-layout='split'] .v-option > input {
+      grid-area: 1 / 2;
+    }
+    .v-modes[data-layout='split'] .v-option-label {
+      grid-area: 2 / 1 / 3 / -1;
+      font-size: 1.0625rem;
+    }
+    .v-modes[data-layout='split'] .v-option-detail {
+      grid-area: 3 / 1 / 4 / -1;
+      overflow-wrap: anywhere;
+    }
+    .v-modes[data-layout='split'] .v-option-eta {
+      grid-area: 4 / 1 / 5 / -1;
+      align-self: end;
+      margin-top: 10px;
+    }
   }
   .v-option:is([data-selected], :has(> input:checked)) .v-option-icon {
     background: var(--v-color-accent, #3f5e4e);
@@ -1386,18 +1736,23 @@
   .v-option-adjust {
     display: inline-block;
     margin-left: 8px;
-    padding: 1px 8px;
+    padding: 2px 9px;
     border-radius: 999px;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 600;
-    line-height: 1.5;
+    line-height: 1.4;
     vertical-align: 1px;
     white-space: nowrap;
     color: var(--v-color-text, #1c1b1a);
     background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 8%, transparent);
   }
   .v-option-adjust[data-kind='discount'] {
-    background: color-mix(in srgb, var(--v-color-success, #3d7a4f) 16%, transparent);
+    background: color-mix(
+      in srgb,
+      var(--v-color-success, #3d7a4f) 20%,
+      var(--v-color-surface, #fff)
+    );
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v-color-success, #3d7a4f) 45%, transparent);
   }
   /* Kernel 1.17 — cash change, under the payment options while cash is chosen: the amount and
      "no change" side by side, the way the question is answered */
@@ -1409,7 +1764,44 @@
     padding: 14px 16px 12px;
     border-radius: var(--v-radius-md, 8px);
     background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 4%, var(--v-color-surface, #fff));
-    animation: v-fade var(--v-motion-duration, 180ms) var(--v-motion-easing, ease) both;
+    animation: v-unfold 280ms var(--v-motion-easing, ease) both;
+  }
+  /* the notes likely to cover the total: one tap instead of typing */
+  .v-change-notes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .v-chip {
+    min-height: 44px;
+    padding: 8px 16px;
+    border: 1px solid var(--v-btn-lip-quiet);
+    border-radius: min(var(--v-btn-radius), 14px);
+    background: var(--v-color-surface, #fff);
+    box-shadow: 0 3px 0 var(--v-btn-lip-quiet);
+    color: var(--v-color-text, #1c1b1a);
+    font: inherit;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      transform 260ms var(--_v-spring),
+      box-shadow 260ms var(--_v-spring);
+  }
+  .v-chip:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 transparent;
+    transition-duration: 70ms;
+  }
+  .v-chip[aria-pressed='true'] {
+    border-color: var(--v-color-accent, #3f5e4e);
+    background: var(--v-color-accent, #3f5e4e);
+    box-shadow: 0 3px 0 var(--v-btn-lip);
+    color: var(--v-color-on-accent, #fff);
   }
   .v-change-title {
     margin: 0 0 10px;
@@ -1427,7 +1819,8 @@
     .v-change {
       grid-template-columns: minmax(0, 220px) auto;
     }
-    .v-change-title {
+    .v-change-title,
+    .v-change-notes {
       grid-column: 1 / -1;
     }
     .v-change .v-check {
@@ -1468,7 +1861,7 @@
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
     gap: 8px;
-    margin: 0 0 28px;
+    margin: 0 0 20px;
     padding: 0;
     list-style: none;
     font-size: 0.875rem;
@@ -1478,15 +1871,21 @@
     gap: 8px;
     min-width: 0;
   }
+  /* the fill runs left to right as a step is reached, and back out on "Voltar" */
   .v-step::before {
     content: '';
-    height: 4px;
+    height: 5px;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 12%, transparent);
+    background:
+      linear-gradient(var(--v-color-accent, #3f5e4e), var(--v-color-accent, #3f5e4e)) 0 0 / 0% 100%
+        no-repeat,
+      color-mix(in srgb, var(--v-color-text, #1c1b1a) 12%, transparent);
+    transition: background-size 420ms var(--v-motion-easing, ease);
   }
-  .v-step[data-state='done']::before,
-  .v-step[data-state='current']::before {
-    background: var(--v-color-accent, #3f5e4e);
+  .v-step:is([data-state='done'], [data-state='current'])::before {
+    background-size:
+      100% 100%,
+      auto;
   }
   .v-step[data-state='todo'] {
     color: var(--v-color-muted, #6e6a64);
@@ -1499,6 +1898,7 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+    min-height: 28px;
     border: 0;
     padding: 2px 0;
     background: none;
@@ -1544,11 +1944,68 @@
     border-width: 0 0 1.75px 1.75px;
     transform: translateY(-1px) rotate(-45deg);
   }
+  .v-step[data-state='done'] .v-step-n {
+    animation: v-tick 320ms var(--_v-spring);
+  }
   /* narrow: the track carries position, labels keep their words */
   @media (max-width: 479px) {
     .v-step-n {
       display: none;
     }
+  }
+  /* what the earlier steps hold, written down in order; each line reopens its step */
+  .v-recap {
+    list-style: none;
+    margin: 0 0 20px;
+    padding: 0;
+    border-block: 1px dashed color-mix(in srgb, var(--v-color-text, #1c1b1a) 22%, transparent);
+  }
+  .v-recap li + li {
+    border-top: 1px dashed color-mix(in srgb, var(--v-color-text, #1c1b1a) 22%, transparent);
+  }
+  .v-recap li {
+    animation: v-drop 280ms var(--v-motion-easing, ease) both;
+  }
+  .v-recap li + li {
+    animation-delay: 50ms;
+  }
+  .v-recap-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    min-height: 48px;
+    padding: 8px 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .v-recap-row:active {
+    opacity: 0.6;
+  }
+  .v-recap-text {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+    min-width: 0;
+  }
+  .v-recap-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .v-recap-detail {
+    color: var(--v-color-muted, #6e6a64);
+  }
+  .v-recap-edit {
+    flex: none;
   }
   .v-checkout .v-legend {
     margin-bottom: 14px;
@@ -1575,18 +2032,39 @@
   /* Phone: the step's button rides the bottom edge while the form scrolls under it, "Voltar"
      beside it rather than stacked; it lets go while a text field has the keyboard up. */
   @media (max-width: 719px) {
+    [data-vendua-page='checkout'].v-page {
+      flex: 1 0 auto;
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 0;
+    }
+    [data-vendua-page='checkout'] .v-checkout-grid,
+    [data-vendua-page='checkout'] .v-checkout,
+    [data-vendua-page='checkout'] .v-checkout-body,
+    [data-vendua-page='checkout'] .v-checkout-body > form {
+      flex: 1 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    [data-vendua-page='checkout'] .v-checkout-body > form > :has(+ .v-form-actions) {
+      margin-bottom: 20px;
+    }
     .v-form-actions {
       position: sticky;
       bottom: 0;
       z-index: 2;
       flex-wrap: nowrap;
       gap: 10px;
+      margin-top: auto;
       margin-inline: calc(-1 * var(--_v-gutter));
-      padding: 12px var(--_v-gutter) max(12px, env(safe-area-inset-bottom));
-      background: color-mix(in srgb, var(--v-color-bg, #faf9f7) 92%, transparent);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      box-shadow: 0 -1px 0 color-mix(in srgb, var(--v-color-text, #1c1b1a) 8%, transparent);
+      padding: 12px var(--_v-gutter) max(18px, env(safe-area-inset-bottom));
+      background: color-mix(in srgb, var(--v-color-bg, #faf9f7) 94%, transparent);
+      -webkit-backdrop-filter: saturate(1.4) blur(16px);
+      backdrop-filter: saturate(1.4) blur(16px);
+      box-shadow:
+        0 -1px 0 color-mix(in srgb, var(--v-color-text, #1c1b1a) 8%, transparent),
+        0 -14px 28px -22px rgb(0 0 0 / 0.4);
     }
     .v-form-actions .v-btn {
       flex: none;
@@ -1598,8 +2076,11 @@
     }
     /* "Voltar" keeps its name for screen readers and shows as an arrow, so the main button
        keeps its total on one line */
+    .v-form-actions .v-btn {
+      min-height: 54px;
+    }
     .v-form-actions [data-part='back'] {
-      width: 52px;
+      width: 54px;
       padding: 0;
       font-size: 0;
     }
@@ -1656,11 +2137,147 @@
     mask: radial-gradient(circle var(--_v-tear) at 50% 100%, #0000 calc(100% - 0.5px), #000 100%)
       50% 100% / calc(var(--_v-tear) * 3) 100% repeat-x;
   }
+  .v-summary-peek,
+  .v-summary-toggle {
+    display: none;
+  }
   @media (min-width: 860px) {
     .v-checkout-grid > .v-summary,
     .v-cart-aside {
       position: sticky;
       top: calc(var(--v-header-height) + 24px);
+    }
+    /* the summary comes first in the document and sits on the right */
+    .v-checkout-grid > :first-child:not(:last-child) {
+      grid-area: 1 / 2;
+    }
+    .v-checkout-grid > :last-child:not(:first-child) {
+      grid-area: 1 / 1;
+    }
+  }
+  /* Phone: the slip hangs folded from under the header, edge to edge, its total always in sight
+     while the form scrolls behind it; a tap lets the whole comanda down. */
+  @media (max-width: 859px) {
+    .v-checkout-grid {
+      gap: 20px;
+    }
+    /* a store's own summary can't fold: it stays after the form */
+    .v-checkout-grid > :first-child:not(:last-child, .v-summary) {
+      order: 1;
+    }
+    [data-vendua-page='checkout'].v-page {
+      padding-top: 20px;
+    }
+    [data-vendua-page='checkout'] > .v-page-title {
+      margin-bottom: 14px;
+      font-size: 1.5rem;
+    }
+    .v-checkout-grid > .v-summary {
+      position: sticky;
+      top: calc(var(--v-header-height) + env(safe-area-inset-top, 0px) - 1px);
+      z-index: 20;
+      margin: 0 calc(-1 * var(--_v-gutter));
+      padding: 0 var(--_v-gutter) calc(4px + var(--_v-tear));
+      border-radius: 0;
+      background: var(--_v-kraft);
+      box-shadow: none;
+    }
+    .v-checkout-grid > .v-summary .v-summary-head {
+      position: relative;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 8px;
+      min-height: 48px;
+      margin: 0;
+      padding: 0 30px 0 0;
+      border-bottom-color: transparent;
+    }
+    .v-checkout-grid > .v-summary[data-open] .v-summary-head {
+      border-bottom-color: color-mix(in srgb, var(--v-color-text, #1c1b1a) 22%, transparent);
+    }
+    .v-checkout-grid > .v-summary .v-summary-title {
+      font-size: 1rem;
+    }
+    .v-checkout-grid > .v-summary :is(.v-muted, dt) {
+      color: color-mix(in srgb, var(--v-color-text, #1c1b1a) 82%, var(--v-color-surface, #fff));
+    }
+    .v-checkout-grid > .v-summary .v-summary-peek {
+      display: block;
+      margin-left: auto;
+      font-family: var(--v-font-display, var(--v-font-body, system-ui));
+      font-size: 1.0625rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .v-summary-peek > span {
+      display: inline-block;
+      animation: v-tick 320ms var(--_v-spring);
+    }
+    /* the whole line is the handle; the arrow only says which way it goes */
+    .v-checkout-grid > .v-summary .v-summary-toggle {
+      position: absolute;
+      inset: 0 calc(-1 * var(--_v-gutter));
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 0 var(--_v-gutter);
+      border: 0;
+      background: none;
+      color: inherit;
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .v-summary-toggle:focus-visible {
+      outline-offset: -4px;
+    }
+    .v-summary-toggle svg {
+      transition: transform 320ms var(--v-motion-easing, ease);
+    }
+    .v-summary[data-open] .v-summary-toggle svg {
+      transform: rotate(180deg);
+    }
+    .v-checkout-grid > .v-summary .v-summary-fold {
+      display: grid;
+      grid-template-rows: 0fr;
+      visibility: hidden;
+      transition:
+        grid-template-rows 340ms var(--v-motion-easing, ease),
+        visibility 0s 340ms;
+    }
+    .v-checkout-grid > .v-summary[data-open] .v-summary-fold {
+      grid-template-rows: 1fr;
+      visibility: visible;
+      transition-delay: 0s;
+    }
+    .v-checkout-grid > .v-summary .v-summary-sheet {
+      min-height: 0;
+      overflow: hidden;
+      opacity: 0;
+      transform: translateY(-8px);
+      transition:
+        opacity 160ms linear,
+        transform 340ms var(--v-motion-easing, ease);
+    }
+    .v-checkout-grid > .v-summary[data-open] .v-summary-sheet {
+      opacity: 1;
+      transform: none;
+      transition-duration: 260ms, 340ms;
+      max-height: calc(100vh - var(--v-header-height) - 180px);
+      max-height: calc(100dvh - var(--v-header-height) - 180px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .v-checkout-grid > .v-summary .v-summary-lines {
+      margin-top: 14px;
+    }
+    .v-checkout-grid > .v-summary .v-summary-sheet > :last-child {
+      margin-bottom: 14px;
+    }
+    /* anchors and focus land below the slip */
+    .v-checkout :is(input, textarea, button, label) {
+      scroll-margin-top: calc(var(--v-header-height) + 80px);
+      scroll-margin-bottom: 96px;
     }
   }
   .v-summary-head {
@@ -1759,6 +2376,7 @@
      by two notches. The title keeps "Pedido #n recebido!" for screen readers; the stub is
      aria-hidden, so the number shows once on screen and is read once. */
   .v-success {
+    animation: v-ticket 460ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
     --_v-stub: 9.5rem;
     --_v-notch: 9px;
     position: relative;
@@ -1812,7 +2430,7 @@
     line-height: 1;
     letter-spacing: -0.04em;
     overflow-wrap: anywhere;
-    animation: v-pop 420ms var(--v-motion-easing, ease) both;
+    animation: v-pop 420ms 160ms var(--_v-spring) both;
   }
   .v-success-n {
     position: absolute;
@@ -1901,9 +2519,9 @@
   .v-line {
     position: relative;
     display: grid;
-    grid-template-columns: 60px minmax(0, 1fr);
+    grid-template-columns: 64px minmax(0, 1fr);
     align-items: start;
-    gap: 14px;
+    gap: 10px 14px;
     padding: 16px 0;
   }
   .v-line + .v-line {
@@ -1916,10 +2534,10 @@
   .v-line-thumb {
     display: grid;
     place-items: center;
-    width: 60px;
+    width: 64px;
     aspect-ratio: 1;
     overflow: hidden;
-    border-radius: min(var(--v-radius-md, 8px), 14px);
+    border-radius: min(var(--v-radius-md, 8px), 16px);
     font-family: var(--v-font-display, serif);
     font-size: 1.5rem;
     font-weight: 600;
@@ -1931,6 +2549,18 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+  @media (max-width: 359px) {
+    .v-line {
+      grid-template-columns: 52px minmax(0, 1fr);
+      column-gap: 10px;
+    }
+    .v-line .v-line-thumb {
+      width: 52px;
+    }
+    .v-line .v-line-name {
+      padding-right: 80px;
+    }
   }
   .v-line-main {
     min-width: 0;
@@ -1951,24 +2581,12 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 4px 14px;
-    margin-top: 12px;
+    grid-column: 1 / -1;
+    gap: 5px;
   }
   .v-line-actions .v-qty button {
-    width: 32px;
-    height: 32px;
-  }
-  /* "Remover" and "Observação": small, quiet, underlined only under a pointer */
-  .v-line-actions .v-link-btn {
-    min-height: 32px;
-    font-size: 0.875rem;
-    font-weight: 500;
-    text-decoration: none;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .v-line-actions .v-link-btn:hover:not(:disabled) {
-      text-decoration: underline;
-    }
+    width: 36px;
+    height: 36px;
   }
   .v-line-total {
     position: absolute;
@@ -1980,41 +2598,201 @@
     white-space: nowrap;
     letter-spacing: -0.01em;
   }
-  .v-cart-aside > .v-btn {
-    margin-top: 8px;
+  .v-cart-foot {
+    display: grid;
+    gap: 10px;
+  }
+  .v-cart-foot > * {
+    margin: 0;
+  }
+  .v-cart-foot-total {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-weight: 600;
+  }
+  .v-cart-foot-total strong {
+    font-family: var(--v-font-display, var(--v-font-body, system-ui));
+    font-size: 1.5rem;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .v-cart-foot .v-btn-accent {
+    min-height: 54px;
+  }
+  /* wide: the summary card already totals the bag, so the column keeps its old order (summary,
+     checkout, "continuar escolhendo") */
+  @media (min-width: 860px) {
+    .v-cart[data-presentation='page'] .v-cart-aside {
+      display: flex;
+      flex-direction: column;
+    }
+    .v-cart[data-presentation='page'] .v-cart-extras {
+      display: contents;
+    }
+    .v-cart[data-presentation='page'] .v-cart-foot {
+      order: 1;
+      margin-block: 8px;
+    }
+    .v-cart[data-presentation='page'] .v-cart-foot-total {
+      display: none;
+    }
+    .v-cart[data-presentation='page'] [data-part='continue'] {
+      order: 2;
+    }
+  }
+  /* phone: lines, extras and the foot share one column, so the foot rides the bottom edge from
+     the first line on — and short bags stop flush at the action bar instead of leaving dead space */
+  @media (max-width: 859px) {
+    #root:has([data-vendua-page='cart']),
+    #root:has([data-vendua-page='checkout']) {
+      display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
+    }
+    [data-vendua-page='cart'].v-page {
+      flex: 1 0 auto;
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 0;
+    }
+    .v-cart[data-presentation='page'] {
+      flex: 1 0 auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .v-cart[data-presentation='page'] .v-cart-grid {
+      flex: 1 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .v-cart-grid {
+      gap: 16px;
+    }
+    .v-cart-aside {
+      display: contents;
+    }
+    .v-cart-foot {
+      position: sticky;
+      bottom: 0;
+      z-index: 2;
+      margin-top: auto;
+      margin-inline: calc(-1 * var(--_v-gutter));
+      padding: 12px var(--_v-gutter) max(18px, env(safe-area-inset-bottom, 0px));
+      background: color-mix(in srgb, var(--v-color-bg, #f7f6f4) 90%, transparent);
+      -webkit-backdrop-filter: saturate(1.4) blur(16px);
+      backdrop-filter: saturate(1.4) blur(16px);
+      box-shadow:
+        0 -1px 0 color-mix(in srgb, var(--v-color-text, #1c1b1a) 9%, transparent),
+        0 -14px 28px -22px rgb(0 0 0 / 0.4);
+    }
+    /* the foot carries the total: once is enough, and a summary left with nothing but the same
+       subtotal goes too */
+    .v-cart .v-cart-aside .v-summary-total,
+    .v-cart .v-summary:not(:has(dl > :nth-child(3), .v-progress, .v-note, .v-alert)) {
+      display: none;
+    }
+  }
+  @media (pointer: coarse) {
+    .v-cart:has(:is(input, textarea):focus) .v-cart-foot {
+      position: static;
+    }
   }
 
   /* ── order ──────────────────────────────────────────────────────────────── */
+  .v-order-live {
+    margin-bottom: 24px;
+    padding: 20px;
+    border-radius: var(--v-radius-lg, 14px);
+    background: var(--v-color-surface, #fff);
+    box-shadow:
+      inset 0 0 0 1px var(--_v-hair),
+      0 8px 24px -18px rgb(0 0 0 / 0.32);
+  }
+  .v-order-live .v-order-head :is(.v-page-title, .v-muted) {
+    margin: 0;
+  }
+  .v-order-live .v-page-title {
+    font-size: clamp(1.625rem, 1.3rem + 1.4vw, 2.25rem);
+  }
+  .v-order-live .v-order-head > .v-muted {
+    margin-top: 6px;
+    color: var(--v-color-text, #1c1b1a);
+    font-weight: 500;
+  }
+  .v-order-live .v-order-head {
+    margin-bottom: 18px;
+  }
+  .v-order-live .v-order-progress {
+    margin: 0;
+  }
+  /* the road travelled: a filled stop per state, joined up to the one happening now */
   .v-timeline {
     list-style: none;
     margin: 0;
-    padding: 0 0 0 20px;
-    border-left: 2px solid color-mix(in srgb, var(--v-color-accent, #3f5e4e) 30%, transparent);
+    padding: 0;
     display: grid;
-    gap: 18px;
   }
   .v-timeline-item {
     position: relative;
-    display: grid;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 0 18px 28px;
+    line-height: 1.35;
+  }
+  .v-timeline-item:last-child {
+    padding-bottom: 0;
   }
   .v-timeline-item::before {
     content: '';
     position: absolute;
-    left: -27px;
-    top: 0.35em;
-    width: 12px;
-    height: 12px;
+    left: 0;
+    top: 0.3em;
+    z-index: 1;
+    width: 14px;
+    height: 14px;
     border-radius: 50%;
-    background: var(--v-color-bg, #f7f6f4);
-    border: 2px solid var(--v-color-accent, #3f5e4e);
+    background: var(--v-color-accent, #3f5e4e);
+  }
+  .v-timeline-item:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    left: 6px;
+    top: 0.6em;
+    bottom: -0.3em;
+    width: 2px;
+    background: color-mix(in srgb, var(--v-color-accent, #3f5e4e) 35%, transparent);
+  }
+  .v-timeline-item time {
+    flex: none;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
   }
   .v-timeline-item[data-current]::before {
-    background: var(--v-color-accent, #3f5e4e);
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--v-color-accent, #3f5e4e) 22%, transparent);
+  }
+  .v-timeline-item[data-current]:not(
+      [data-state='delivered'],
+      [data-state='cancelled'],
+      [data-state='refunded']
+    )::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.3em;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--v-color-accent, #3f5e4e);
+    animation: v-ring 2.2s ease-out infinite;
   }
   .v-timeline-item[data-state='cancelled']::before,
   .v-timeline-item[data-state='refunded']::before {
-    border-color: var(--v-color-danger, #a33b32);
+    background: var(--v-color-danger, #a33b32);
   }
   .v-timeline-label {
     font-weight: 600;
@@ -2027,7 +2805,7 @@
     margin: 0 0 28px;
     padding: 0;
     list-style: none;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: var(--v-color-muted, #6e6a64);
   }
   .v-order-progress li {
@@ -2037,12 +2815,14 @@
   }
   .v-order-progress li::before {
     content: '';
-    height: 4px;
+    height: 6px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 10%, transparent);
   }
   .v-order-progress li[data-state='done']::before {
     background: var(--v-color-accent, #3f5e4e);
+    transform-origin: left center;
+    animation: v-fill 420ms var(--v-motion-easing, ease);
   }
   .v-order-progress li[data-state='current']::before {
     background: linear-gradient(
@@ -2063,20 +2843,27 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* narrow: only the step happening now is named, under its own stretch of the road */
   @media (max-width: 479px) {
-    .v-order-progress span {
+    .v-order-progress li:not([data-state='current']) span {
       display: none;
+    }
+    .v-order-progress li[data-state='current'] span {
+      overflow: visible;
+    }
+    .v-order-progress li:nth-last-child(-n + 3) span {
+      justify-self: end;
     }
   }
   /* Right after checkout the ticket above already says "Pedido #n recebido!" and moves its
      line on with the order; the status keeps only the promise, the progress and the facts. */
-  .v-success ~ .v-order > .v-order-head > :is(.v-eyebrow, [data-part='state']) {
+  .v-success ~ .v-order .v-order-head > :is(.v-eyebrow, [data-part='state']) {
     display: none;
   }
-  .v-success ~ .v-order > .v-order-head > .v-muted {
-    margin: 0 0 12px;
-    color: var(--v-color-text, #1c1b1a);
-    font-weight: 500;
+  .v-success ~ .v-order .v-order-head > .v-muted {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
   }
   .v-order-facts {
     margin: 0;
@@ -2215,6 +3002,54 @@
     padding: 0;
     min-width: 0;
   }
+  .v-mod-legend {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+  }
+  .v-mod-hint {
+    margin-left: 4px;
+  }
+  /* "Obrigatório" until the group has its picks, then "Pronto" */
+  .v-mod-state {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--v-color-text, #1c1b1a);
+    background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 8%, var(--v-color-surface, #fff));
+  }
+  /* answered: the pill turns and lands */
+  .v-mod-state[data-state='done'] {
+    animation: v-settle 360ms var(--_v-spring);
+    background: color-mix(
+      in srgb,
+      var(--v-color-success, #3d7a4f) 20%,
+      var(--v-color-surface, #fff)
+    );
+  }
+  .v-mod-state[data-state='done']::before {
+    content: '';
+    width: 9px;
+    height: 5px;
+    border: solid var(--v-color-success, #3d7a4f);
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1.5px) rotate(-45deg);
+  }
+  .v-mod-group[data-invalid] .v-mod-state[data-state='todo'] {
+    background: color-mix(
+      in srgb,
+      var(--v-color-danger, #a33b32) 14%,
+      var(--v-color-surface, #fff)
+    );
+  }
   .v-mod-list {
     list-style: none;
     margin: 0;
@@ -2253,7 +3088,7 @@
   }
   .v-mod {
     width: 100%;
-    min-height: 44px;
+    min-height: 52px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -2270,20 +3105,22 @@
   .v-mod::before {
     content: '';
     flex: none;
-    width: 18px;
-    height: 18px;
-    margin-right: 6px;
+    width: 22px;
+    height: 22px;
+    margin-right: 8px;
     border-radius: 50%;
-    border: 2px solid color-mix(in srgb, var(--v-color-text, #1c1b1a) 30%, transparent);
+    border: 1.5px solid color-mix(in srgb, var(--v-color-text, #1c1b1a) 40%, transparent);
     background: var(--v-color-surface, #fff);
+    transition: box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
   }
   .v-mod[role='checkbox']::before {
-    border-radius: 5px;
+    border-radius: 7px;
   }
   .v-mod[aria-checked='true']::before {
     border-color: var(--v-color-accent, #3f5e4e);
-    background: var(--v-color-accent, #3f5e4e);
-    box-shadow: inset 0 0 0 3px var(--v-color-surface, #fff);
+    background: var(--v-color-on-accent, #fff);
+    box-shadow: inset 0 0 0 6px var(--v-color-accent, #3f5e4e);
+    animation: v-tick 300ms var(--_v-spring);
   }
   .v-mod .v-num {
     margin-left: auto;
@@ -2507,28 +3344,67 @@
       font-size: 0.9375rem;
     }
   }
-  @media (max-width: 379px) {
+  /* phones: status already lives in the closed banner and hero. When sdk:bag-bar is in the layout
+     it carries the bag at thumb reach on browse/orders routes, and cart/checkout already are the
+     bag — so hide the top cart button everywhere except product pages with items (where the buy bar
+     replaces sdk:bag-bar). */
+  @media (max-width: 719px) {
     .v-header-actions [data-vendua='store-status'] {
       display: none;
+    }
+    body:has([data-section='sdk:bag-bar']):not(:has(main[data-page='product']))
+      .v-header-actions
+      .v-cart-pill,
+    body:has([data-section='sdk:bag-bar'])
+      .v-header-actions
+      .v-cart-pill:has(> .v-cart-count[data-empty]) {
+      display: none;
+    }
+    body:has([data-section='sdk:bag-bar']):not(:has(main[data-page='product']))
+      .v-header-actions:not(:has([data-area='actions'])),
+    body:has([data-section='sdk:bag-bar']):has(.v-cart-pill > .v-cart-count[data-empty])
+      .v-header-actions:not(:has([data-area='actions'])) {
+      display: none;
+    }
+    .v-header .v-cart-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .v-header .v-cart-pill {
+      gap: 6px;
+      padding: 6px 10px;
+    }
+    .v-header .v-cart-pill:has(> .v-cart-count[data-empty]) {
+      padding-inline: 11px;
+    }
+    .v-header .v-cart-glyph {
+      margin-right: 0;
     }
   }
   .v-cart-pill {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 40px;
+    min-height: 42px;
     padding: 6px 8px 6px 14px;
-    border-radius: 999px;
-    background: var(--v-color-text, #1c1b1a);
-    color: var(--v-color-bg, #f7f6f4);
+    border-radius: min(var(--v-btn-radius), 14px);
+    background: var(--v-color-accent, #3f5e4e);
+    color: var(--v-color-on-accent, #fff);
+    box-shadow: 0 3px 0 var(--v-btn-lip);
     text-decoration: none;
     font: inherit;
-    font-weight: 600;
+    font-weight: 700;
     font-family: var(--v-font-body, system-ui);
     border: 0;
     cursor: pointer;
     white-space: nowrap;
-    transition: transform var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+    transition:
+      transform 260ms var(--_v-spring),
+      box-shadow 260ms var(--_v-spring);
     font-size: 0.9375rem;
   }
   @media (hover: hover) and (pointer: fine) {
@@ -2537,8 +3413,9 @@
     }
   }
   .v-cart-pill:active {
-    transform: translateY(0) scale(0.96);
-    transition-duration: calc(var(--v-motion-duration, 180ms) / 3);
+    transform: translateY(3px);
+    box-shadow: 0 0 0 transparent;
+    transition-duration: 70ms;
   }
   .v-cart-glyph {
     flex: none;
@@ -2551,10 +3428,9 @@
     display: inline-block;
     min-width: 24px;
     padding: calc((24px - 1cap) / 2) 7px;
-    border-radius: 999px;
-    /* the pill is ink; its count, the page's paper */
-    background: var(--v-color-bg, #f7f6f4);
-    color: var(--v-color-text, #1c1b1a);
+    border-radius: min(var(--v-btn-radius), 8px);
+    background: var(--v-color-on-accent, #fff);
+    color: var(--v-color-accent, #3f5e4e);
     font-weight: 700;
     font-size: 0.75rem;
     line-height: 1;
@@ -2814,6 +3690,37 @@
     height: 100%;
     object-fit: cover;
   }
+  /* the picture from the card that was tapped, until the page's own has loaded over it */
+  .v-pp-media {
+    isolation: isolate;
+  }
+  .v-pp-media > .v-pp-under {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    max-width: none;
+    animation: none;
+  }
+  .v-pp-wait {
+    display: grid;
+    gap: 14px;
+    align-content: start;
+    padding-top: 8px;
+  }
+  .v-pp-wait > span {
+    height: 16px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 7%, var(--v-color-surface, #fff));
+    animation: v-breathe 1.6s ease-in-out infinite;
+  }
+  .v-pp-wait > span:first-child {
+    width: 64%;
+    height: 34px;
+  }
+  .v-pp-wait > span:nth-child(2) {
+    width: 32%;
+    height: 22px;
+  }
   .v-pp-media .v-card-initial {
     font-size: clamp(3.5rem, 12vw, 6rem);
   }
@@ -2833,6 +3740,7 @@
   }
   .v-pp-info {
     min-width: 0;
+    animation: v-arrive 240ms var(--v-motion-easing, ease) backwards;
   }
   @media (min-width: 860px) {
     .v-pp-info {
@@ -2872,9 +3780,23 @@
     flex: 1 1 auto;
     min-height: 48px;
   }
+  .v-pp-buy .v-btn[data-vendua='add-to-cart'][disabled] {
+    opacity: 1;
+  }
+  @media (min-width: 420px) {
+    .v-pp-buy .v-btn[data-vendua='add-to-cart']::before {
+      content: '';
+      flex: none;
+      width: 1.25em;
+      height: 1.25em;
+      background: currentColor;
+      -webkit-mask: var(--_v-i-bag) 50% / contain no-repeat;
+      mask: var(--_v-i-bag) 50% / contain no-repeat;
+    }
+  }
   .v-pp-buy .v-qty button {
-    width: 38px;
-    height: 38px;
+    width: 42px;
+    height: 42px;
   }
   /* phones: the buy row rides the bottom edge while the options scroll by */
   @media (max-width: 859px) {
@@ -2883,28 +3805,25 @@
       bottom: 0;
       z-index: 5;
       margin-inline: calc(-1 * var(--_v-gutter));
-      padding: 12px var(--_v-gutter) calc(12px + env(safe-area-inset-bottom, 0px));
+      padding: 12px var(--_v-gutter) calc(18px + env(safe-area-inset-bottom, 0px));
       background: color-mix(in srgb, var(--v-color-bg, #f7f6f4) 90%, transparent);
       -webkit-backdrop-filter: blur(12px);
       backdrop-filter: blur(12px);
       border-top: 1px solid color-mix(in srgb, var(--v-color-text, #1c1b1a) 10%, transparent);
     }
+    /* label and amount on one line while they fit, stacked on the narrowest phones */
     .v-pp-buy [data-vendua='add-to-cart'] {
-      flex-direction: column;
-      gap: 0;
-      padding-block: 6px;
+      flex-wrap: wrap;
+      gap: 0 8px;
+      padding: 6px 12px;
       line-height: 1.2;
+      white-space: nowrap;
     }
     .v-pp-add-sep {
       display: none;
     }
-    .v-pp-add-price {
-      font-size: 0.75rem;
-      opacity: 0.85;
-      font-weight: 500;
-    }
     .v-pp-buy .v-qty button {
-      width: 34px;
+      width: 36px;
     }
   }
   .v-back {
@@ -3085,13 +4004,14 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: rgb(255 255 255 / 0.5);
+    background: #fff;
+    opacity: 0.5;
     transition:
-      transform var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+      transform 320ms var(--_v-spring),
+      opacity var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
   }
   .v-gallery-dots > span[data-current] {
-    background: #fff;
+    opacity: 1;
     transform: scale(1.34);
   }
   .v-gallery-thumbs {
@@ -3144,14 +4064,69 @@
     margin-block: 4px 16px;
   }
   .v-coupon [data-part='open'] {
-    justify-self: start;
-    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 52px;
+    padding: 0 16px;
+    border: 1.5px dashed color-mix(in srgb, var(--v-color-accent, #3f5e4e) 45%, transparent);
+    border-radius: var(--v-radius-md, 8px);
+    background: color-mix(in srgb, var(--v-color-accent, #3f5e4e) 5%, var(--v-color-surface, #fff));
     color: var(--v-color-text, #1c1b1a);
-    font-weight: 500;
+    font-weight: 700;
+    text-decoration: none;
   }
-  /* an empty notes box doesn't count to 500 yet */
-  .v-textarea:placeholder-shown ~ .v-counter {
-    visibility: hidden;
+  .v-coupon [data-part='open']::after {
+    content: '';
+    width: 18px;
+    height: 18px;
+    margin-left: auto;
+    background: currentColor;
+    -webkit-mask: var(--_v-i-next) 50% / contain no-repeat;
+    mask: var(--_v-i-next) 50% / contain no-repeat;
+  }
+  .v-coupon svg {
+    flex: none;
+  }
+  /* a coupon that works: a ticket in the store's "good news" colour, what it saves on the right */
+  .v-coupon-won {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px dashed color-mix(in srgb, var(--v-color-text, #1c1b1a) 26%, transparent);
+    border-radius: var(--v-radius-md, 8px);
+    background: var(--v-color-surface, #fff);
+    line-height: 1.35;
+  }
+  .v-coupon[data-applies] .v-coupon-won {
+    border-color: color-mix(in srgb, var(--v-color-success, #3d7a4f) 60%, transparent);
+    background: color-mix(
+      in srgb,
+      var(--v-color-success, #3d7a4f) 12%,
+      var(--v-color-surface, #fff)
+    );
+    animation: v-pop-in 340ms var(--_v-spring) both;
+  }
+  .v-coupon-won > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .v-coupon-off {
+    flex: none;
+    margin-left: auto;
+  }
+  .v-coupon [data-part='remove'] {
+    justify-self: start;
+  }
+  /* one line until there is more to say */
+  [data-vendua='order-notes'] .v-textarea {
+    min-height: 52px;
+    resize: none;
+    field-sizing: content;
+    max-height: 200px;
   }
   .v-coupon-code {
     font-family: var(--v-font-mono, ui-monospace, monospace);
@@ -3161,9 +4136,26 @@
     width: 100%;
     min-width: 0;
   }
+  /* the chosen day, in words, under the month */
+  .v-schedule-day {
+    margin: 0 0 14px;
+    padding: 12px 14px;
+    border-radius: var(--v-radius-md, 8px);
+    background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 5%, var(--v-color-surface, #fff));
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+  .v-schedule-day[data-chosen] {
+    background: color-mix(
+      in srgb,
+      var(--v-color-success, #3d7a4f) 14%,
+      var(--v-color-surface, #fff)
+    );
+    font-weight: 600;
+  }
   .v-calendar {
     width: 100%;
-    max-width: 360px;
+    max-width: 380px;
     margin-block: 8px 12px;
   }
   .v-calendar-head {
@@ -3178,13 +4170,15 @@
     font-weight: 600;
   }
   .v-calendar-nav {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    border: 1px solid color-mix(in srgb, var(--v-color-text, #1c1b1a) 16%, transparent);
+    width: 44px;
+    height: 44px;
+    border-radius: min(var(--v-btn-radius), 14px);
+    border: 1px solid var(--v-btn-lip-quiet);
     background: var(--v-color-surface, #fff);
+    box-shadow: 0 2px 0 var(--v-btn-lip-quiet);
     color: inherit;
     font-size: 1.25rem;
+    font-weight: 700;
     cursor: pointer;
   }
   .v-calendar-nav:disabled {
@@ -3198,10 +4192,9 @@
   }
   .v-calendar-grid th {
     padding-bottom: 6px;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 500;
     color: var(--v-color-muted, #6e6a64);
-    text-transform: uppercase;
   }
   .v-calendar-grid td {
     padding: 2px;
@@ -3285,6 +4278,70 @@
     align-items: center;
     gap: 8px;
     margin-bottom: 12px;
+  }
+  .v-locate .v-muted {
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+  /* Core's answer for the address, as a live confirmation */
+  .v-zone,
+  .v-pin[data-status='confirmed'] .v-pin-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 4px 0 14px;
+    padding: 12px 14px;
+    border-radius: var(--v-radius-md, 8px);
+    background: color-mix(
+      in srgb,
+      var(--v-color-success, #3d7a4f) 14%,
+      var(--v-color-surface, #fff)
+    );
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.4;
+    text-wrap: balance;
+    animation: v-drop 260ms var(--v-motion-easing, ease) both;
+  }
+  .v-zone::before,
+  .v-pin[data-status='confirmed'] .v-pin-status::before {
+    content: '';
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    border-radius: 50%;
+    background:
+      linear-gradient(var(--v-color-surface, #fff), var(--v-color-surface, #fff)) 50% 50% / 10px
+        2.5px no-repeat,
+      var(--v-color-success, #3d7a4f);
+  }
+  @supports (mask: linear-gradient(#000, #000)) {
+    .v-zone[data-tone='ok']::before,
+    .v-pin[data-status='confirmed'] .v-pin-status::before {
+      background: var(--v-color-success, #3d7a4f);
+      -webkit-mask: var(--_v-check) 50% / contain no-repeat;
+      mask: var(--_v-check) 50% / contain no-repeat;
+    }
+  }
+  .v-zone[data-tone='out'] {
+    background: color-mix(
+      in srgb,
+      var(--v-color-danger, #a33b32) 10%,
+      var(--v-color-surface, #fff)
+    );
+  }
+  .v-zone[data-tone='out']::before {
+    background:
+      linear-gradient(var(--v-color-surface, #fff), var(--v-color-surface, #fff)) 50% 50% / 10px
+        2.5px no-repeat,
+      var(--v-color-danger, #a33b32);
+  }
+  .v-address-edit {
+    margin-bottom: 14px;
+  }
+  .v-address-fields:not([hidden]) {
+    animation: v-drop 260ms var(--v-motion-easing, ease) both;
   }
   /* Delivery pin (checkout.LocationPicker, Kernel 1.15): tiles under a fixed pin. */
   .v-pin-map {
@@ -3408,9 +4465,6 @@
     font-size: 0.9375rem;
     line-height: 1.45;
   }
-  .v-pin[data-status='confirmed'] .v-pin-status {
-    font-weight: 600;
-  }
   .v-pin-status[data-tone='warn'] {
     color: var(--v-color-danger, #a33b32);
   }
@@ -3421,7 +4475,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-top: 10px;
+    margin: 10px 0 14px;
   }
   @media (prefers-reduced-motion: reduce) {
     .v-pin-marker {
@@ -3463,11 +4517,14 @@
     gap: 8px;
   }
   .v-pix-copy [data-part='copy'] {
-    min-height: 52px;
-    font-size: 1rem;
+    min-height: 56px;
+    font-size: 1.0625rem;
   }
   .v-pix-copy [data-copied] {
     background: var(--v-color-success, #3d7a4f);
+    color: var(--v-color-surface, #fff);
+    box-shadow: 0 4px 0 color-mix(in srgb, var(--v-color-success, #3d7a4f) 70%, #000);
+    animation: v-pop-in 340ms var(--_v-spring) both;
   }
   .v-pix-copy [data-copied]::before {
     content: '';
@@ -3534,10 +4591,7 @@
     gap: 12px;
     width: 100%;
     margin: 0;
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 0.875rem;
     color: var(--v-color-muted, #6e6a64);
   }
   .v-pix-or::before,
@@ -3549,10 +4603,12 @@
   }
   /* scanners want dark-on-white with a quiet zone, whatever the store's palette */
   .v-pix-qr-tile {
-    padding: 12px;
-    border-radius: var(--v-radius-md, 8px);
+    padding: 16px;
+    border-radius: var(--v-radius-lg, 14px);
     background: #fff;
-    border: 1px solid color-mix(in srgb, var(--v-color-text, #1c1b1a) 10%, transparent);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--v-color-text, #1c1b1a) 10%, transparent),
+      0 14px 32px -20px rgb(0 0 0 / 0.45);
     line-height: 0;
   }
   .v-pix-qr-tile .v-qr {
@@ -3596,14 +4652,27 @@
   }
   /* online Pix — the code's clock and the "confirms by itself" line */
   .v-pix-timer {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     justify-self: start;
-    margin: 8px 0 0;
-    padding: 3px 10px;
+    margin: 10px 0 0;
+    padding: 5px 12px 5px 10px;
     border-radius: 999px;
-    font-size: 0.8125rem;
-    font-weight: 500;
+    font-size: 0.875rem;
+    font-weight: 600;
     line-height: 1.4;
     background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 6%, var(--v-color-surface, #fff));
+  }
+  /* a clock face: the ring, and a hand */
+  .v-pix-timer::before {
+    content: '';
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border: 1.75px solid currentColor;
+    border-radius: 50%;
+    background: linear-gradient(currentColor, currentColor) 50% 15% / 1.75px 6px no-repeat;
   }
   .v-pix-timer[data-urgent] {
     background: color-mix(
@@ -3880,11 +4949,15 @@
   }
 
   .v-option-note {
-    grid-column: 2;
-    margin-top: 6px;
-    font-size: 0.875rem;
-    line-height: 1.4;
+    margin: 10px 0 0;
+    padding: 12px 14px;
+    border-radius: var(--v-radius-md, 8px);
+    background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 5%, var(--v-color-surface, #fff));
+    font-size: 0.9375rem;
+    line-height: 1.45;
     color: var(--v-color-text, #1c1b1a);
+    white-space: pre-line;
+    animation: v-drop 220ms var(--v-motion-easing, ease) both;
   }
   .v-order-fact-note {
     display: block;
@@ -3996,7 +5069,9 @@
     .v-calendar-day,
     .v-calendar-nav
   ) {
-    transition: transform var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+    transition:
+      transform 320ms var(--_v-spring),
+      box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
   }
   :is(.v-back, .v-link-btn, .v-footer-contacts a, .v-calendar-nav, button.v-step-btn):active:not(
       :disabled
@@ -4082,6 +5157,51 @@
       opacity: 0;
     }
   }
+  /* settles into place from just above: a line being written, a list opening */
+  @keyframes v-drop {
+    from {
+      transform: translateY(-6px);
+      opacity: 0;
+    }
+  }
+  @keyframes v-unfold {
+    from {
+      clip-path: inset(0 0 100% 0);
+      transform: translateY(-8px);
+      opacity: 0;
+    }
+    to {
+      clip-path: inset(0);
+    }
+  }
+  /* a figure or a mark that just changed */
+  @keyframes v-tick {
+    from {
+      transform: scale(0.82);
+    }
+  }
+  @keyframes v-settle {
+    from {
+      transform: scale(0.88);
+    }
+  }
+  @keyframes v-arrive {
+    from {
+      transform: translateY(8px);
+      opacity: 0;
+    }
+  }
+  @keyframes v-ticket {
+    from {
+      transform: translateY(18px) scale(0.97);
+      opacity: 0;
+    }
+  }
+  @keyframes v-fill {
+    from {
+      transform: scaleX(0.2);
+    }
+  }
   @keyframes v-pop {
     from {
       transform: scale(0.6);
@@ -4090,6 +5210,11 @@
     to {
       transform: scale(1);
       opacity: 1;
+    }
+  }
+  @keyframes v-pop-in {
+    from {
+      transform: scale(0.96);
     }
   }
   @keyframes v-ring {
@@ -4132,8 +5257,54 @@
     .v-paystat[data-just-paid] .v-paystat-icon,
     .v-paystat[data-just-paid] .v-paystat-icon::after,
     .v-cardpay[data-phase='loading'] .v-cardpay-fields,
-    .v-cardpay-declined {
+    .v-cardpay-declined,
+    .v-option > input[type='radio']:checked,
+    .v-option:has(> input:checked) .v-option-icon,
+    .v-mod-state[data-state='done'],
+    .v-step[data-state='done'] .v-step-n,
+    .v-success-stub strong,
+    .v-pp-wait > span,
+    .v-mod[aria-checked='true']::before,
+    .v-timeline-item::after,
+    .v-summary-peek > span,
+    .v-qty-n,
+    .v-input[aria-busy='true'],
+    .v-coupon[data-applies] .v-coupon-won,
+    .v-pix-copy [data-copied] {
       animation: none;
+    }
+    /* what slid or unfolded into place fades there instead */
+    .v-suggest,
+    .v-recap li,
+    .v-field-error,
+    .v-zone,
+    .v-pin[data-status='confirmed'] .v-pin-status,
+    .v-option-note,
+    .v-address-fields:not([hidden]),
+    .v-pp-info,
+    .v-success,
+    .v-change {
+      animation: v-fade 120ms linear both;
+    }
+    .v-step::before,
+    .v-check input::after,
+    .v-summary-toggle svg,
+    .v-check input,
+    .v-checkout-grid > .v-summary .v-summary-fold {
+      transition: none;
+    }
+    .v-check:active input:not(:disabled) {
+      transform: none;
+    }
+    .v-recap li + li {
+      animation-delay: 0s;
+    }
+    .v-checkout-grid > .v-summary .v-summary-sheet {
+      transform: none;
+      transition: opacity 120ms linear;
+    }
+    .v-timeline-item[data-current]::after {
+      opacity: 0;
     }
     .v-paystat-rail {
       background: color-mix(in srgb, var(--v-paystat-tone) 40%, transparent);
@@ -4143,8 +5314,12 @@
     }
     /* the bag bar and its count arrive as a short fade instead of a rise and a bump */
     .v-bag-bar,
-    .v-bag-bar-count {
+    .v-bag-bar-count[data-tick],
+    .v-bag-bar-total[data-tick] {
       animation: v-fade 120ms linear both;
+    }
+    .v-bag-bar[data-leaving] {
+      animation: v-fade 120ms linear reverse both;
     }
     /* presses and hovers: no scale, no zoom, no slide — a 120 ms dim says "got it" */
     .v-btn,
@@ -4153,6 +5328,8 @@
     .v-cart-pill,
     .v-bag-bar-btn,
     .v-tab,
+    .v-chip,
+    .v-form-actions .v-btn,
     .v-card-media,
     .v-card-media img,
     .v-card-initial,
@@ -4578,6 +5755,36 @@
   .v-sinal-row strong {
     font-variant-numeric: tabular-nums;
   }
+  [data-vendua='checkout-sinal'] {
+    margin-bottom: 24px;
+  }
+  [data-vendua='checkout-sinal'] .v-sinal-row {
+    flex-wrap: nowrap;
+  }
+  [data-vendua='checkout-sinal'] .v-sinal-row > :last-child {
+    flex: none;
+  }
+  [data-vendua='checkout-sinal'] .v-sinal-row:first-child {
+    font-weight: 600;
+  }
+  [data-vendua='checkout-sinal'] .v-sinal-row:first-child strong {
+    font-family: var(--v-font-display, var(--v-font-body, system-ui));
+    font-size: 1.5rem;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  /* how much of the whole is paid today */
+  .v-sinal-split {
+    display: block;
+    height: 8px;
+    border-radius: 999px;
+    background: linear-gradient(
+      90deg,
+      var(--v-color-accent, #3f5e4e) 0 var(--_v-share, 50%),
+      color-mix(in srgb, var(--v-color-text, #1c1b1a) 14%, var(--v-color-surface, #fff))
+        var(--_v-share, 50%)
+    );
+  }
   .v-sinal-policy {
     display: grid;
     gap: 2px;
@@ -4772,6 +5979,10 @@
       /* a search field in the header keeps it */
       & .v-header:not(:focus-within) {
         position: relative;
+      }
+      & .v-checkout-grid > .v-summary {
+        position: relative;
+        top: auto;
       }
       & .v-pp-buy {
         position: relative;

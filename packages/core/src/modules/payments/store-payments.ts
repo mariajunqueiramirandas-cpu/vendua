@@ -1599,12 +1599,17 @@ async function flagIfPaidTwice(tx: Sql, tenantId: string, row: PaymentRow) {
       and (charge is null or ${row.charge ?? null}::text is null or charge = ${row.charge ?? null})
     union all
     select 1 from orders o where o.tenant_id = ${tenantId} and o.id = ${row.order_id}
-      and case ${row.charge ?? 'whole'}::text
-            when 'deposit' then o.payment -> 'sinal' ->> 'depositVia' in ('pdv', 'manual')
-            when 'balance' then o.payment -> 'sinal' ->> 'balanceVia' in ('pdv', 'manual')
-            else o.payment -> 'sinal' ->> 'depositVia' in ('pdv', 'manual')
-              or o.payment -> 'sinal' ->> 'balanceVia' in ('pdv', 'manual')
-          end
+      and (
+        (o.deposit_cents is null
+         and o.payment ->> 'status' = 'paid'
+         and coalesce((o.payment ->> 'online')::boolean, false) = false)
+        or case ${row.charge ?? 'whole'}::text
+             when 'deposit' then o.payment -> 'sinal' ->> 'depositVia' in ('pdv', 'manual')
+             when 'balance' then o.payment -> 'sinal' ->> 'balanceVia' in ('pdv', 'manual')
+             else o.payment -> 'sinal' ->> 'depositVia' in ('pdv', 'manual')
+               or o.payment -> 'sinal' ->> 'balanceVia' in ('pdv', 'manual')
+           end
+      )
     limit 1
   `;
   if (!paidBefore.length) return;

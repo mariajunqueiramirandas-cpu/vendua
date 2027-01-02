@@ -31,6 +31,8 @@ var (
 	ErrTimeout  = errors.New("usbprint: write timed out")
 	// ErrPaperOut is reported with a failed write when the printer's status says so.
 	ErrPaperOut = errors.New("usbprint: out of paper")
+	// ErrPermission means udev/group permissions prevented opening the USB device.
+	ErrPermission = errors.New("usbprint: permission denied")
 )
 
 func (d Device) model() string { return fmt.Sprintf("%04x:%04x", d.VID, d.PID) }
@@ -138,3 +140,20 @@ func clean(s string, n int) string {
 // PaperOut reads the LPT status byte usbprint and usblp report: bit 5 is
 // paper empty. All ones is a printer that doesn't implement it.
 func PaperOut(status byte) bool { return status&0x20 != 0 && status != 0xff }
+
+// StatusSummary decodes an LPT status byte into a short pt-BR description.
+func StatusSummary(status byte) string {
+	if status == 0xff {
+		return "status indisponível"
+	}
+	if PaperOut(status) {
+		return "sem papel/tampa aberta"
+	}
+	if status&0x10 == 0 {
+		return "offline/não selecionada"
+	}
+	if status&0x08 == 0 {
+		return "erro na impressora"
+	}
+	return "pronta"
+}

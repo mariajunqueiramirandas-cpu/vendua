@@ -84,6 +84,17 @@ describe('StorefrontRoutes (Contract 2)', () => {
     expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
+  test('cart and checkout omit footer and watermark so the page ends at the action bar', async () => {
+    for (const path of ['/sacola', '/checkout']) {
+      mockCore();
+      m = await mount({ path });
+      expect($('.v-footer'), path).toBeNull();
+      expect($('[data-vendua="watermark"]'), path).toBeNull();
+      expect($('.v-header'), path).not.toBeNull();
+      m.unmount();
+    }
+  });
+
   test('live Core templates win over the build snapshot', async () => {
     const snapshot: TemplateSet = {
       home: {

@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Info } from '@phosphor-icons/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { haptic } from '../lib/haptics.ts';
 import { BOUNCY, reducedMotion, springEasing } from '../lib/spring.ts';
 import { Button } from './Button.tsx';
@@ -16,12 +16,13 @@ export function StepFrame({
   lead,
   children,
   onSubmit,
-  label = 'Continuar',
+  label = 'continuar',
   disabled,
   why,
   busy,
   back,
   aside,
+  note,
   eyebrow,
   focusTitle = true,
   solidBar,
@@ -46,6 +47,8 @@ export function StepFrame({
   back?: (() => void) | null | undefined;
   /** a secondary way out beside the primary button */
   aside?: ReactNode;
+  /** what the button is about to do, in one line right above it ("14 dias grátis, hoje R$ 0,00") */
+  note?: ReactNode;
   /** off when a field should take the focus instead (the code boxes, for autofill) */
   focusTitle?: boolean;
   /** a long answer (cards side by side): the bar keeps its backdrop on a desktop too */
@@ -80,7 +83,7 @@ export function StepFrame({
           className={cn(
             't-title-1 text-balance outline-none focus-visible:shadow-none',
             big
-              ? 'text-[1.875rem] leading-[2.25rem] tracking-[-0.03em] md:text-[2.5rem] md:leading-[2.875rem] xl:text-[2.75rem] xl:leading-[3.125rem]'
+              ? 'tracking-[-0.025em] md:text-[2.25rem] md:leading-[2.625rem] xl:text-[2.5rem] xl:leading-[2.875rem]'
               : 'md:text-[2rem] md:leading-[2.5rem]',
           )}
         >
@@ -93,7 +96,7 @@ export function StepFrame({
             {hint}
           </p>
         ) : null}
-        {lead ? <div className={big ? 'mt-4' : 'mt-3'}>{lead}</div> : null}
+        {lead ? <div className={big ? 'mt-3 md:mt-4' : 'mt-3'}>{lead}</div> : null}
       </div>
       {children}
       {hidePrimary && !back && !aside ? null : (
@@ -104,6 +107,7 @@ export function StepFrame({
           busy={busy}
           back={back}
           aside={aside}
+          note={note}
           solidBar={solidBar}
           hidePrimary={hidePrimary}
           pinned={big}
@@ -125,12 +129,13 @@ export function StepFrame({
  * main button's left.
  */
 export function ActionBar({
-  label = 'Continuar',
+  label = 'continuar',
   disabled,
   why,
   busy,
   back,
   aside,
+  note,
   solidBar,
   hidePrimary,
   pinned,
@@ -141,6 +146,7 @@ export function ActionBar({
   busy?: boolean | undefined;
   back?: (() => void) | null | undefined;
   aside?: ReactNode;
+  note?: ReactNode;
   solidBar?: boolean | undefined;
   hidePrimary?: boolean | undefined;
   pinned?: boolean | undefined;
@@ -165,6 +171,21 @@ export function ActionBar({
     form.addEventListener('submit', onSubmit);
     return () => form.removeEventListener('submit', onSubmit);
   }, []);
+  // what the pinned bar takes from the bottom, for the toasts to sit above it (it grows with the
+  // note, the way around and what's missing)
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!pinned || !el) return;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty('--step-bar-h', `${el.offsetHeight}px`);
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => {
+      seen.disconnect();
+      root.style.removeProperty('--step-bar-h');
+    };
+  }, [pinned]);
   const was = useRef(disabled);
   useEffect(() => {
     if (was.current && !disabled && !reducedMotion())
@@ -218,6 +239,8 @@ export function ActionBar({
       <div
         ref={bar}
         data-kb-reveal
+        // not `data-action-bar`: that one hides while typing, and this one stays with its form
+        data-step-bar
         className={cn(
           'sticky bottom-0 z-20 mt-auto space-y-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3',
           'before:pointer-events-none before:absolute before:inset-y-0 before:left-1/2 before:-z-10 before:w-screen before:-translate-x-1/2 before:border-t before:border-line before:bg-bg/95 before:backdrop-blur-sm',
@@ -225,6 +248,7 @@ export function ActionBar({
         )}
       >
         {whyLine}
+        {note}
         {/* the way around sits above the main button on phones, so that button keeps the same
             spot on every question; from 768 px it ends the row, on the column's right edge */}
         <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-3">
@@ -237,7 +261,8 @@ export function ActionBar({
                   size="sm"
                   icon={<ArrowLeft />}
                   onClick={back}
-                  className="-ml-3.5"
+                  // 40 px to the eye, a whole thumb to the finger
+                  className="-ml-3.5 after:absolute after:inset-x-0 after:-inset-y-1"
                 >
                   voltar
                 </Button>
@@ -278,6 +303,7 @@ export function ActionBar({
       )}
     >
       {whyLine}
+      {note}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end sm:gap-3">
         {/* phones: the way back and the way around share one quiet row under the main
             button; from sm the row sits to its left, so the main button is always last */}

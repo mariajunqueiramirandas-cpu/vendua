@@ -181,13 +181,16 @@ export function useMarkPaid() {
       };
     },
     onSuccess: ({ order }, v) => {
-      qc.setQueryData(qk.order(order.id), (old: { customer: unknown } | undefined) => ({
-        customer: old?.customer ?? null,
+      qc.setQueryData<Record<string, unknown>>(qk.order(order.id), (old) => ({
+        ...(old ?? { customer: null }),
         order,
       }));
       void qc.invalidateQueries({ queryKey: ['orders'] });
+      void qc.invalidateQueries({ queryKey: ['pdv'] });
+      void qc.invalidateQueries({ queryKey: ['reports'] });
       void qc.invalidateQueries({ queryKey: qk.payments });
       void qc.invalidateQueries({ queryKey: qk.home });
+      void qc.invalidateQueries({ queryKey: qk.kitchen });
       const said =
         v.status !== 'paid'
           ? 'Pagamento desmarcado'
@@ -203,8 +206,11 @@ export function useMarkPaid() {
                   .then(() =>
                     Promise.all([
                       qc.invalidateQueries({ queryKey: ['orders'] }),
+                      qc.invalidateQueries({ queryKey: ['pdv'] }),
+                      qc.invalidateQueries({ queryKey: ['reports'] }),
                       qc.invalidateQueries({ queryKey: qk.payments }),
                       qc.invalidateQueries({ queryKey: qk.home }),
+                      qc.invalidateQueries({ queryKey: qk.kitchen }),
                     ]),
                   )
                   .catch((e) => {
@@ -216,6 +222,42 @@ export function useMarkPaid() {
     },
     onError: (e, _v, ctx) => {
       ctx?.restore();
+      toast.error(payError(e));
+    },
+  });
+}
+
+export function useChangePayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: {
+      id: string;
+      method: string;
+      changeForCents?: number | null;
+      status?: 'paid';
+    }) => {
+      const { id, ...body } = v;
+      return api.changePayment(id, body);
+    },
+    onSuccess: ({ order }, v) => {
+      qc.setQueryData<Record<string, unknown>>(qk.order(order.id), (old) => ({
+        ...(old ?? { customer: null }),
+        order,
+      }));
+      void qc.invalidateQueries({ queryKey: ['orders'] });
+      void qc.invalidateQueries({ queryKey: ['pdv'] });
+      void qc.invalidateQueries({ queryKey: ['reports'] });
+      void qc.invalidateQueries({ queryKey: qk.payments });
+      void qc.invalidateQueries({ queryKey: qk.home });
+      void qc.invalidateQueries({ queryKey: qk.kitchen });
+      toast(
+        v.status === 'paid'
+          ? `#${order.number} atualizado e marcado como pago`
+          : `Forma de pagamento do #${order.number} atualizada`,
+      );
+    },
+    onError: (e) => {
+      haptic.error();
       toast.error(payError(e));
     },
   });
@@ -303,8 +345,9 @@ export function orderWhatsappUrl(o: Order, storeName: string) {
 const esc = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-/** 80 mm kitchen ticket: big number, items, notes; the browser's print dialog. */
-export function printTicket(o: Order, storeName: string, tz?: string) {
+/** 80 mm kitchen ticket HTML; exported for unit testing. */
+export function ticketHtml(o: Order, storeName: string, tz?: string): string {
+  const totalItems = o.items.reduce((n, i) => n + i.qty, 0);
   const items = o.items
     .map(
       (i) =>
@@ -317,9 +360,10 @@ export function printTicket(o: Order, storeName: string, tz?: string) {
         }</div>`,
     )
     .join('');
-  const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Pedido #${o.number}</title>
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Pedido #${o.number}</title>
 <style>@page{size:80mm auto;margin:4mm}body{font:14px/1.35 ui-monospace,Menlo,monospace;color:#000;width:72mm;margin:0}
 h1{font-size:34px;margin:0 0 4px}.m{font-size:13px}.it{padding:6px 0;border-bottom:1px dashed #000;font-size:16px}
+.ti{display:flex;justify-content:space-between;margin-top:8px;padding:4px 0;border-bottom:1px dashed #000;font-size:15px;font-weight:bold}
 .sub{font-size:13px;padding-left:22px}.in{font-weight:bold}.n{margin-top:8px;padding:6px;border:2px solid #000;font-size:15px;font-weight:bold}
 .t{margin-top:8px;font-size:16px;font-weight:bold;text-align:right}</style></head><body>
 <div class="m">${esc(storeName)}</div><h1>#${o.number}</h1>
@@ -328,11 +372,17 @@ h1{font-size:34px;margin:0 0 4px}.m{font-size:13px}.it{padding:6px 0;border-bott
 ${o.scheduledFor ? `<div class="m">ENCOMENDA PARA ${esc(o.scheduledFor)}</div>` : ''}
 <div class="m">${new Date(o.placedAt).toLocaleString('pt-BR', { timeZone: tz })}</div>
 <div style="margin-top:8px">${items}</div>
+<div class="ti"><span>TOTAL DE ITENS</span><span>${totalItems} ${totalItems === 1 ? 'item' : 'itens'}</span></div>
 ${o.notes ? `<div class="n">OBS: ${esc(o.notes)}</div>` : ''}
 <div class="t">${esc(money(o.totalCents))} · ${esc(payLabel(o.payment))}${
     o.payment.status === 'paid' ? ' (pago)' : ''
   }</div>
 </body></html>`;
+}
+
+/** 80 mm kitchen ticket: big number, items, notes; the browser's print dialog. */
+export function printTicket(o: Order, storeName: string, tz?: string) {
+  const html = ticketHtml(o, storeName, tz);
   void platform.print({ html, title: `Pedido #${o.number}` }).then((ok) => {
     if (!ok)
       toast.error('O navegador bloqueou a janela de impressão. Permita pop-ups para esta página.');

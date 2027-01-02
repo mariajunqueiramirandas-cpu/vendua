@@ -210,4 +210,14 @@ func QuitRequests() <-chan struct{} { return nil }
 
 func Confirm(title, message string) bool { return true }
 
-func Alert(title, message string) {}
+func Alert(title, message string) {
+	path, err := exec.LookPath("notify-send")
+	if err != nil {
+		return
+	}
+	cmd := exec.Command(path, title, message)
+	if err := cmd.Start(); err != nil {
+		return
+	}
+	go cmd.Wait()
+}

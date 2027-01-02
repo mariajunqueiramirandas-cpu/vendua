@@ -30,6 +30,9 @@ export interface CheckoutStep {
   id: 'dados' | 'entrega' | 'pagamento';
   label: string;
   done: boolean;
+  /** Kernel 1.37 — what the shopper answered in a finished step, for a recap beside the form
+   *  ("Maria Oliveira" / "(22) 99999-0000"); absent = nothing to recap yet */
+  recap?: { title: string; detail?: string };
 }
 
 export interface CustomerDraft {
@@ -54,6 +57,8 @@ export interface DeliveryOption {
   disabled?: boolean;
   /** Kernel 1.7 — shown while the option is selected (e.g. the store's pickup instructions) */
   note?: string;
+  /** Kernel 1.37 — how long it takes, in words ("30–50 min"); absent for an encomenda */
+  eta?: string;
 }
 
 export interface PaymentMethod {
@@ -213,6 +218,8 @@ export interface SlotProps {
     locateStatus?: 'idle' | 'pending' | 'located' | 'denied' | 'out_of_zone';
     /** what Core answered for the address: zone + fee, when known */
     zoneHint?: string;
+    /** Kernel 1.37 — whether that answer is a delivery (false = out of the store's area) */
+    zoneOk?: boolean;
     /** Kernel 1.21 — the addresses remembered on this device (at most 3, most recent first;
      *  `label` "Rua A, 10 — Centro", `detail` the complement/reference). Picking one fills the
      *  form. Absent = none saved */
@@ -267,6 +274,9 @@ export interface SlotProps {
     onChangeFor?: (cents: number | null) => void;
     /** Kernel 1.17 — Core refused the change (`INVALID_CHANGE`), in words */
     changeForError?: string;
+    /** Kernel 1.37 — Core's total for the chosen method, to suggest the notes that cover it;
+     *  absent while Core prices it */
+    totalCents?: number;
   } & StoreMoney;
   'checkout.SuccessPage': { order: Order; currency: string } & StoreTime;
   'checkout.EmptyCart': { onBrowse: () => void } & StoreWords;

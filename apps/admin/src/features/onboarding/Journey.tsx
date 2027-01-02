@@ -1,167 +1,152 @@
-import { CaretDown, Check } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cn } from '../../ui/cn.ts';
-
-// Signup and the onboarding are one journey in three parts, and both screens wear the same
-// header: what's done, where the merchant is, what's left. Inside "Sua loja" the bar splits into
-// the onboarding's chapters, and on phones those chapters are all it shows.
+import { Sheet } from '../../ui/Sheet.tsx';
+import { Toaster } from '../../ui/Toast.tsx';
+import type { StoreLook } from './draft.ts';
+import type { Spot } from './flow.ts';
+import { MiniStore } from './MiniStore.tsx';
+import { Ribbon, TRACKS, type RibbonProps } from './Ribbon.tsx';
+import { StepMap } from './StepMap.tsx';
+import { StoreStrip } from './StoreStrip.tsx';
+import { SPOT_LINE, Vitrine } from './Vitrine.tsx';
 
 /**
- * Lines the header up with the page under it, from 768 px: the bar over the page's centred
- * column (36rem, or 42rem for the finale), and from 1200 px with the map of questions, the logo
- * over the map and the bar over the question (the same tracks as the page's grid).
+ * The one frame signup and the setup share, so making a store is a single journey: the ribbon, the
+ * question, and the store taking shape beside it. Below 1200 px the store is a strip under the
+ * ribbon (a tap opens it whole); from there on it stands in the shop window, with the map of steps
+ * as a rail on the other side.
  */
-export type HeaderAlign = 'center' | 'center-wide' | 'rail';
-
-// the side tracks share one floor (the logo's width), so a tight bar still sits in the middle
-const GRID: Record<HeaderAlign, string> = {
-  center: 'md:grid md:grid-cols-[minmax(4rem,1fr)_minmax(0,36rem)_minmax(4rem,1fr)] md:gap-6',
-  'center-wide':
-    'md:grid md:grid-cols-[minmax(4rem,1fr)_minmax(0,42rem)_minmax(4rem,1fr)] md:gap-6',
-  rail: 'md:grid md:grid-cols-[minmax(4rem,1fr)_minmax(0,36rem)_minmax(4rem,1fr)] md:gap-6 lg:grid-cols-[13rem_minmax(0,36rem)] lg:justify-center lg:gap-10 xl:grid-cols-[14.5rem_minmax(0,36rem)] xl:gap-14',
-};
-
-export type Phase = 'conta' | 'loja' | 'abrir';
-
-const PHASES: { id: Phase; label: string }[] = [
-  { id: 'conta', label: 'Cadastro' },
-  { id: 'loja', label: 'Sua loja' },
-  { id: 'abrir', label: 'No ar' },
-];
-
-const Fill = ({ value, className }: { value: number; className?: string }) => (
-  <span className={cn('block h-2 overflow-hidden rounded-full bg-line-strong', className)}>
-    <span
-      className="block h-full rounded-full bg-[var(--chart)] transition-[width] duration-(--duration-smooth) ease-(--ease-soft)"
-      style={{ width: `${Math.min(1, Math.max(0, value)) * 100}%` }}
-    />
-  </span>
-);
-
-export function JourneyBar({
-  phase,
-  progress,
-  status,
-  exit,
-  parts,
-  onStatus,
-  align,
+export function JourneyFrame({
+  ribbon,
+  banner,
+  map,
+  drawer,
+  look,
+  spot,
+  spark,
+  title = 'Sua loja, ao vivo',
+  line,
+  strip = true,
+  bar,
+  turn,
+  dir = 'fwd',
+  children,
 }: {
-  phase: Phase;
-  /** 0..1 inside the current part */
-  progress: number;
-  /** "3 de 5", "pronto!", or where in the chapters the merchant is */
-  status: string;
-  exit?: ReactNode;
-  /** the current part split into chapters, each one's own 0..1 */
-  parts?: { label: string; fill: number }[] | undefined;
-  /** the status opens the map of questions */
-  onStatus?: (() => void) | undefined;
-  align?: HeaderAlign | undefined;
+  ribbon: Omit<RibbonProps, 'onPlace'>;
+  /** a line between the ribbon and the page (the plan waiting for its payment) */
+  banner?: ReactNode;
+  map?: Parameters<typeof StepMap>[0]['groups'] | undefined;
+  /** the ribbon's place opens the map below 1200 px */
+  drawer?: boolean;
+  look: StoreLook;
+  /** the part of the store the open question changes */
+  spot: Spot | null;
+  /** grows when an answer changed the store: its light swells once */
+  spark: number;
+  title?: string;
+  /** under the window's shelf; by default, where the open question's answer lands */
+  line?: ReactNode;
+  /** the store above the question on phones: off where the screen shows it bigger itself */
+  strip?: boolean;
+  /** the screen ends in a bar that holds the bottom of the phone (StepFrame `big`) */
+  bar?: boolean;
+  /** changes with the step: the new one slides in */
+  turn: string;
+  dir?: 'fwd' | 'back';
+  children: ReactNode;
 }) {
-  const at = PHASES.findIndex((p) => p.id === phase);
-  const fill = Math.min(1, Math.max(0, progress));
-  const overall = Math.round(((at + fill) / PHASES.length) * 100);
-  const split = !!parts?.length;
-  const cols = split ? 'grid-cols-1 sm:grid-cols-[1fr_2.6fr_1fr]' : 'grid-cols-3';
-  const label = onStatus ? (
-    <button
-      type="button"
-      onClick={onStatus}
-      // a small line, but a whole thumb to hit
-      className="press relative inline-flex min-w-0 items-center gap-1 rounded-full font-semibold text-ink after:absolute after:-inset-x-2 after:-inset-y-3 hover:underline hover:underline-offset-2"
-      aria-label={`${status}. Ver todas as perguntas`}
-    >
-      <span className="truncate">{status}</span>
-      <CaretDown weight="bold" className="size-3.5 shrink-0" aria-hidden />
-    </button>
-  ) : (
-    <span className="tnum truncate font-normal text-muted">{status}</span>
-  );
+  const [peek, setPeek] = useState(false);
+  const [steps, setSteps] = useState(false);
+  const mapLabel = 'passos';
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-bg/95 backdrop-blur-sm kb:static">
+    // a column as tall as the screen, so a step's bar can hold the bottom on phones (not while
+    // typing: the keyboard covers the bottom). No tab bar here: toasts only clear the phone's inset
+    <div className="[--tabbar-h:env(safe-area-inset-bottom)] kb:[--tabbar-h:0px] flex min-h-dvh min-w-0 flex-col overflow-x-clip kb:min-h-0">
+      <Ribbon {...ribbon} onPlace={map && drawer ? () => setSteps(true) : undefined} />
+      {banner}
       <div
         className={cn(
-          'mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5 sm:py-3 md:px-8',
-          align && GRID[align],
+          'mx-auto grid w-full max-w-[84rem] flex-1 grid-cols-[minmax(0,1fr)] px-4 md:px-8 lg:pt-6',
+          TRACKS,
+          bar ? 'pb-[var(--kb,0px)] lg:pb-10' : 'pb-[calc(1.5rem+var(--kb,0px))] lg:pb-10',
         )}
       >
-        <p className="font-display text-lg font-semibold md:justify-self-start">venduá</p>
-        {/* with the map beside the question, the bar and the way out share the question's track */}
-        <div
-          className={cn(
-            'contents',
-            align === 'rail' && 'lg:flex lg:min-w-0 lg:items-center lg:gap-3',
-          )}
-        >
+        <div className="hidden lg:sticky lg:top-[5.5rem] lg:-mx-2 lg:block lg:self-start lg:pt-2">
+          {map ? <StepMap groups={map} label={mapLabel} /> : null}
+        </div>
+
+        <main className="mx-auto flex w-full max-w-xl flex-col lg:mx-0 lg:max-w-none lg:pt-2">
+          {strip ? (
+            // under the ribbon (56 px and its hairline), its own paper behind it so the question
+            // scrolls away cleanly; a short screen needs the room more than the store
+            <div className="sticky top-[calc(env(safe-area-inset-top)+3.6875rem)] z-20 -mx-4 bg-bg/95 px-4 pb-2 pt-2.5 backdrop-blur-sm md:-mx-8 md:px-8 lg:hidden kb:static [@media(max-height:620px)]:static">
+              <StoreStrip look={look} spot={spot} spark={spark} onOpen={() => setPeek(true)} />
+            </div>
+          ) : null}
           <div
+            key={turn}
             className={cn(
-              'flex min-w-0 flex-1 flex-col items-center',
-              align && 'md:w-full',
-              align === 'rail' && 'lg:items-start',
+              'flex flex-1 flex-col space-y-6 pt-4 lg:pt-0',
+              dir === 'back' ? 'animate-step-back' : 'animate-step-fwd',
             )}
           >
-            <div
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={overall}
-              aria-valuetext={`${PHASES[at]!.label}: ${status}`}
-              aria-label="andamento"
-              className={cn('grid w-full gap-1.5', !align && 'max-w-xl', cols)}
-            >
-              {PHASES.map((p, i) => {
-                const now = i === at;
-                return (
-                  <span key={p.id} className={cn('min-w-0', split && !now && 'hidden sm:block')}>
-                    {now && split ? (
-                      <span className="grid grid-flow-col gap-1">
-                        {parts!.map((c) => (
-                          <Fill key={c.label} value={c.fill} />
-                        ))}
-                      </span>
-                    ) : (
-                      <Fill value={i < at ? 1 : now ? Math.max(fill, 0.06) : 0} />
-                    )}
-                  </span>
-                );
-              })}
-            </div>
-            <div className={cn('mt-1 grid w-full gap-1.5', !align && 'max-w-xl', cols)}>
-              {PHASES.map((p, i) => {
-                const done = i < at || (i === at && fill >= 1);
-                const now = i === at;
-                const chapters = now && split;
-                return (
-                  <span
-                    key={p.id}
-                    className={cn(
-                      't-caption min-w-0 items-center gap-1',
-                      chapters ? 'flex justify-center sm:justify-start' : 'hidden sm:flex',
-                      now ? 'font-semibold text-ink' : 'text-muted',
-                    )}
-                  >
-                    {done ? (
-                      <Check weight="bold" className="size-3.5 shrink-0 text-success" />
-                    ) : null}
-                    {chapters ? null : <span className="truncate">{p.label}</span>}
-                    {now && !done ? (
-                      chapters ? (
-                        label
-                      ) : (
-                        <span className="tnum truncate font-normal text-muted">· {status}</span>
-                      )
-                    ) : null}
-                  </span>
-                );
-              })}
-            </div>
+            {children}
           </div>
-          <div className="md:justify-self-end">
-            {exit ?? <span className="block w-11" aria-hidden />}
-          </div>
-        </div>
+        </main>
+
+        <Vitrine
+          phone={
+            <MiniStore
+              look={look}
+              spot={spot}
+              // as tall as the window allows, never past 280 px wide
+              className="w-[min(100%,280px,calc((100dvh-22rem)*0.47))]"
+            />
+          }
+          accent={look.draft.accent}
+          spark={spark}
+          title={title}
+          line={line ?? (spot ? SPOT_LINE[spot] : 'Cada resposta aparece aqui, na hora.')}
+        />
       </div>
-    </header>
+
+      {strip ? (
+        <Sheet
+          open={peek}
+          onOpenChange={setPeek}
+          title="Sua loja, ao vivo"
+          description="É assim que o cliente vê. Toque nos produtos para testar."
+        >
+          <div className="mx-auto max-w-[300px] py-2">
+            <MiniStore look={look} spot={spot} interactive />
+          </div>
+        </Sheet>
+      ) : null}
+      {map && drawer ? (
+        <Sheet
+          open={steps}
+          onOpenChange={setSteps}
+          title="Os passos da sua loja"
+          description="Toque em qualquer um para ir direto."
+        >
+          <StepMap
+            label={mapLabel}
+            groups={map.map((g) => ({
+              ...g,
+              steps: g.steps.map((x) => ({
+                ...x,
+                onPick: x.onPick
+                  ? () => {
+                      setSteps(false);
+                      x.onPick!();
+                    }
+                  : undefined,
+              })),
+            }))}
+          />
+        </Sheet>
+      ) : null}
+      <Toaster />
+    </div>
   );
 }

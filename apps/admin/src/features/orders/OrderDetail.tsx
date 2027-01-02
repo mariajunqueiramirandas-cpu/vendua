@@ -63,6 +63,8 @@ export function OrderDetail({
   order: shown,
   customer,
   payments,
+  pdvPaymentHeld,
+  pdvPaymentLocked,
   prepDefault,
   inPanel,
 }: {
@@ -70,6 +72,8 @@ export function OrderDetail({
   customer: { phone: string; orders: number; spentCents: number } | null;
   /** Mercado Pago attempts; undefined while the detail is still the board's copy */
   payments?: OrderPayment[] | undefined;
+  pdvPaymentHeld?: boolean | undefined;
+  pdvPaymentLocked?: boolean | undefined;
   prepDefault: number;
   inPanel?: boolean;
 }) {
@@ -92,6 +96,7 @@ export function OrderDetail({
     next &&
     deliveryAdvance.advance(order, next.to, order.state === 'placed' ? prepDefault : undefined);
   const products = soldOutItems(order);
+  const totalItems = order.items.reduce((n, i) => n + i.qty, 0);
   const hasPayment =
     ['paid', 'partially_refunded', 'refunded', 'charged_back', 'in_mediation'].includes(
       order.payment.status,
@@ -210,6 +215,12 @@ export function OrderDetail({
           ))}
         </ul>
         <dl className="t-body mt-4 space-y-1 border-t border-line pt-3">
+          <div className="flex justify-between text-muted">
+            <dt>Total de itens</dt>
+            <dd className="tnum font-semibold text-ink">
+              {totalItems} {totalItems === 1 ? 'item' : 'itens'}
+            </dd>
+          </div>
           <div className="flex justify-between text-muted">
             <dt>Subtotal</dt>
             <dd className="tnum">{money(order.subtotalCents)}</dd>
@@ -384,6 +395,8 @@ export function OrderDetail({
         <PaymentSection
           order={order}
           payments={payments}
+          pdvPaymentHeld={pdvPaymentHeld}
+          pdvPaymentLocked={pdvPaymentLocked}
           canRefund={canRefund}
           onRefund={() => setRefundOpen(true)}
         />
@@ -857,7 +870,9 @@ function jobWords(j: OrderPrintJob): {
         detail:
           j.error === 'Pedido cancelado'
             ? `${j.printer}: o pedido foi cancelado antes`
-            : `${j.printer}: o aparelho ficou desligado`,
+            : j.error === 'Impressora excluída'
+              ? `${j.printer}: impressora excluída`
+              : `${j.printer}: o aparelho ficou desligado`,
         tone: 'bad',
       };
     default:
@@ -883,6 +898,7 @@ function PrintSection({ order, printing }: { order: Order; printing: Printing })
           const w = jobWords(j);
           const Icon =
             w.tone === 'ok' ? CheckCircle : w.tone === 'bad' ? WarningCircle : HourglassMedium;
+          const canRetry = w.tone === 'bad' && printing.printers.some((p) => p.id === j.printerId);
           return (
             <div key={j.id} className="flex items-start gap-3 p-4">
               <Icon
@@ -900,7 +916,7 @@ function PrintSection({ order, printing }: { order: Order; printing: Printing })
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">{w.title}</p>
                 <p className="t-caption text-muted">{w.detail}</p>
-                {w.tone === 'bad' ? (
+                {canRetry ? (
                   <Button
                     variant="secondary"
                     icon={<ArrowClockwise />}

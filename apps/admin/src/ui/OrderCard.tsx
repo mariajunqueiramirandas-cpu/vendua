@@ -117,6 +117,7 @@ export function OrderCard({
   const late = order.state === 'placed' && !quoteAction && age >= acceptTarget;
   const first = order.customer.name.trim().split(/\s+/)[0];
   const items = order.items.map((i) => `${i.qty}× ${i.name}`);
+  const totalItems = order.items.reduce((n, i) => n + i.qty, 0);
   const nextMeta = next ? STATE_META[next.to] : null;
   const mode = modeOf(order.delivery);
   const advance = () => onAdvance(order, order.state === 'placed' ? prep : undefined);
@@ -304,7 +305,7 @@ export function OrderCard({
 
   return (
     <article
-      aria-label={`pedido ${order.number}, ${first}, ${money(order.totalCents)}, ${STATE_META[order.state].label}`}
+      aria-label={`pedido ${order.number}, ${first}, ${totalItems} ${totalItems === 1 ? 'item' : 'itens'}, ${money(order.totalCents)}, ${STATE_META[order.state].label}`}
       aria-keyshortcuts="Enter ArrowRight ArrowLeft"
       tabIndex={0}
       data-vt-src={`order:${order.id}`}
@@ -420,6 +421,9 @@ export function OrderCard({
             <span className="tnum font-semibold text-ink">
               {money(order.totalCents)}
               {quoteAction === 'quote' ? ' sem frete' : ''}
+            </span>
+            <span className="tnum">
+              {totalItems} {totalItems === 1 ? 'item' : 'itens'}
             </span>
             <PaymentChip payment={order.payment} quiet className="h-6 px-2" />
             <span className="inline-flex items-center gap-1">

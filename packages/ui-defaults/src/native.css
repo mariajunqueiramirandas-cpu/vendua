@@ -8,76 +8,118 @@
     --_v-scrim: color-mix(in srgb, var(--v-color-text, #1c1b1a) 42%, transparent);
   }
 
-  /* ── page transitions (html[data-vt] = push | pop | tab | fade) ─────────── */
-  /* pinned chrome: header and bag bar stay put while the page under them moves */
-  .v-header {
+  /* ── page transitions (html[data-vt] = push | pop | tab | fade) ───────────
+     The page is a card: it slides over (or off) the one below, which sits back in the shade.
+     Bars are held still only while the Kernel says they stay in place (html[data-vt-pin]); a
+     photo is carried only when both pages have it (html[data-vt-morph]). */
+  html[data-vt-pin~='header'] .v-header {
     view-transition-name: v-header;
   }
-  .v-bag-bar {
+  html[data-vt-pin~='banner'] .v-banner-stack {
+    view-transition-name: v-banner;
+  }
+  html[data-vt-pin~='bag'] .v-bag-bar {
     view-transition-name: v-bag-bar;
   }
-  ::view-transition-group(*) {
-    animation-duration: 220ms;
+  html[data-vt-pin~='chat'] .v-chat-launcher {
+    view-transition-name: v-chat;
   }
-  ::view-transition-group(vt-morph) {
-    animation-duration: 340ms;
+  html[data-vt-pin~='consent'] .v-consent {
+    view-transition-name: v-consent;
+  }
+  html[data-vt-pin~='toast'] .v-toast-region {
+    view-transition-name: v-toast;
+  }
+  /* snapshots sit on the store's own paper, never on the browser's white */
+  ::view-transition,
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    background-color: var(--v-color-bg, #f7f6f4);
+  }
+  /* default (fade, tab, and the bars): a crossfade that keeps what both pages share solid */
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 200ms;
     animation-timing-function: var(--_v-vt-ease);
   }
-  ::view-transition-old(vt-morph),
-  ::view-transition-new(vt-morph) {
-    height: 100%;
-    object-fit: cover;
-  }
-  /* the header is the same on both pages: no crossfade (a translucent header would read
-     through itself mid-fade) */
-  ::view-transition-old(v-header) {
-    display: none;
-  }
-  ::view-transition-new(v-header) {
+  /* a pinned bar is where it belongs from the first frame */
+  ::view-transition-group(v-header),
+  ::view-transition-group(v-banner) {
     animation: none;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    ::view-transition-old(v-bag-bar):only-child {
-      animation: v-vt-drop 200ms ease-in both;
+    /* the chat button and the notices glide to the height the next page gives them */
+    ::view-transition-group(v-bag-bar),
+    ::view-transition-group(v-chat),
+    ::view-transition-group(v-consent),
+    ::view-transition-group(v-toast) {
+      animation-duration: 320ms;
     }
-    ::view-transition-new(v-bag-bar):only-child {
-      animation: v-vt-drop 260ms var(--_v-vt-ease) reverse both;
-    }
-    html[data-vt='push']::view-transition-old(root),
-    html[data-vt='push']::view-transition-new(root),
-    html[data-vt='pop']::view-transition-old(root),
-    html[data-vt='pop']::view-transition-new(root) {
+
+    html:is([data-vt='push'], [data-vt='pop']):not([data-vt-morph])::view-transition-old(root),
+    html:is([data-vt='push'], [data-vt='pop']):not([data-vt-morph])::view-transition-new(root) {
       mix-blend-mode: normal;
-      animation-timing-function: var(--_v-vt-ease);
-      animation-fill-mode: both;
+      animation: v-vt-under 340ms var(--_v-vt-ease) both;
     }
-    html[data-vt='push']::view-transition-old(root) {
-      animation-name: v-vt-back;
-      animation-duration: 300ms;
-    }
-    html[data-vt='push']::view-transition-new(root) {
-      animation-name: v-vt-in;
-      animation-duration: 300ms;
-      box-shadow: -10px 0 28px rgb(0 0 0 / 0.14);
-    }
-    html[data-vt='pop']::view-transition-old(root) {
+    html[data-vt='push']:not([data-vt-morph])::view-transition-new(root) {
       z-index: 1;
-      animation-name: v-vt-out;
-      animation-duration: 260ms;
-      box-shadow: -10px 0 28px rgb(0 0 0 / 0.14);
+      animation-name: v-vt-over;
+      box-shadow: 0 0 32px rgb(0 0 0 / 0.18);
     }
-    html[data-vt='pop']::view-transition-new(root) {
-      animation-name: v-vt-back;
-      animation-direction: reverse;
-      animation-duration: 260ms;
+    html[data-vt='pop']:not([data-vt-morph])::view-transition-old(root) {
+      z-index: 1;
+      animation-name: v-vt-off;
+      animation-duration: 300ms;
+      box-shadow: 0 0 32px rgb(0 0 0 / 0.18);
     }
-    /* a photo with no counterpart on the other page travels with its page */
-    html[data-vt='push']::view-transition-old(vt-morph):only-child {
-      animation: v-vt-back 300ms var(--_v-vt-ease) both;
+    html[data-vt='pop']:not([data-vt-morph])::view-transition-new(root) {
+      animation-name: v-vt-up;
+      animation-duration: 300ms;
     }
-    html[data-vt='pop']::view-transition-old(vt-morph):only-child {
-      animation: v-vt-out 260ms var(--_v-vt-ease) both;
+
+    /* under a header that stays, a sibling page lifts into place instead of only dissolving */
+    html:is([data-vt='fade'], [data-vt='tab'])[data-vt-pin~='header']::view-transition-old(root) {
+      mix-blend-mode: normal;
+      animation: v-vt-out 90ms linear both;
+    }
+    html:is([data-vt='fade'], [data-vt='tab'])[data-vt-pin~='header']::view-transition-new(root) {
+      mix-blend-mode: normal;
+      animation: v-vt-lift 240ms var(--_v-vt-ease) 60ms both;
+    }
+
+    /* the carried photo: the picture alone, clipped to corners that go from the card's to the
+       page's, while the pages change underneath */
+    html[data-vt-morph]::view-transition-old(root),
+    html[data-vt-morph]::view-transition-new(root) {
+      animation-duration: 240ms;
+    }
+    ::view-transition-group(vt-morph) {
+      animation-duration: 340ms;
+    }
+    ::view-transition-image-pair(vt-morph) {
+      overflow: clip;
+      animation: v-vt-corners 340ms var(--_v-vt-ease) both;
+    }
+    ::view-transition-old(vt-morph),
+    ::view-transition-new(vt-morph) {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      overflow: clip;
+    }
+    /* one photo at a time: the page's own copies wait under the one that is arriving */
+    html[data-vt-morph] [data-vt-dst] img:not([style*='view-transition-name']) {
+      visibility: hidden;
+    }
+    /* no place for it on the other page: it rides out with its own */
+    html[data-vt='push']:not([data-vt-morph])::view-transition-old(vt-morph) {
+      display: none;
+    }
+    html[data-vt='pop']:not([data-vt-morph])::view-transition-old(vt-morph) {
+      mix-blend-mode: normal;
+      animation: v-vt-ride 300ms var(--_v-vt-ease) both;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -90,50 +132,80 @@
     }
   }
   /* a checkout step is a change inside the page, not a page transition: the new step's form
-     slides in from the side it came from and stays tappable the whole time */
-  [data-vendua-page='checkout'] form[data-step][data-dir] {
-    animation: v-step-in 240ms var(--_v-vt-ease) both;
+     slides in from the side it came from and stays tappable the whole time. The action bar at its
+     foot is the same on every step: it holds still */
+  [data-vendua-page='checkout'] form[data-step][data-dir] > :not(.v-form-actions) {
+    animation: v-step-in 280ms var(--_v-vt-ease) backwards;
   }
-  [data-vendua-page='checkout'] form[data-step][data-dir='pop'] {
+  [data-vendua-page='checkout'] form[data-step][data-dir='pop'] > :not(.v-form-actions) {
     animation-name: v-step-back;
   }
   @keyframes v-step-in {
     from {
       opacity: 0;
-      transform: translateX(20px);
+      transform: translateX(28px);
     }
   }
   @keyframes v-step-back {
     from {
       opacity: 0;
-      transform: translateX(-20px);
+      transform: translateX(-28px);
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    [data-vendua-page='checkout'] form[data-step][data-dir] {
-      animation: v-fade-in 120ms linear both;
+    [data-vendua-page='checkout'] form[data-step][data-dir] > :not(.v-form-actions) {
+      animation: v-fade-in 120ms linear backwards;
     }
   }
 
-  @keyframes v-vt-in {
+  @keyframes v-vt-over {
     from {
       transform: translateX(100%);
     }
   }
-  @keyframes v-vt-out {
+  @keyframes v-vt-off {
     to {
       transform: translateX(100%);
     }
   }
-  @keyframes v-vt-back {
+  @keyframes v-vt-under {
     to {
-      transform: translateX(-30%);
+      transform: translateX(-24%);
+      filter: brightness(0.86);
     }
   }
-  @keyframes v-vt-drop {
+  @keyframes v-vt-up {
+    from {
+      transform: translateX(-24%);
+      filter: brightness(0.86);
+    }
     to {
-      transform: translateY(100%);
+      transform: none;
+      filter: brightness(1);
+    }
+  }
+  @keyframes v-vt-out {
+    to {
       opacity: 0;
+    }
+  }
+  @keyframes v-vt-lift {
+    from {
+      transform: translateY(10px);
+      opacity: 0;
+    }
+  }
+  @keyframes v-vt-ride {
+    to {
+      transform: translateX(100vw);
+    }
+  }
+  @keyframes v-vt-corners {
+    from {
+      border-radius: var(--_v-vt-from, 0);
+    }
+    to {
+      border-radius: var(--_v-vt-to, 0);
     }
   }
 
@@ -164,6 +236,7 @@
     position: absolute;
     inset: 0;
     background: var(--_v-scrim);
+    will-change: opacity;
     -webkit-tap-highlight-color: transparent;
   }
   .v-sheet-panel {
@@ -177,6 +250,15 @@
     box-shadow: 0 -12px 40px -12px rgb(0 0 0 / 0.28);
     will-change: transform;
   }
+  /* pulled past its top, the sheet shows more paper below, not the page */
+  .v-sheet-panel::after {
+    content: '';
+    position: absolute;
+    inset: calc(100% - 1px) 0 auto;
+    height: 48px;
+    background: var(--v-color-bg, #f7f6f4);
+    pointer-events: none;
+  }
   .v-sheet-grip {
     flex: none;
     display: grid;
@@ -184,6 +266,8 @@
     height: 22px;
     touch-action: none;
     cursor: grab;
+    -webkit-user-select: none;
+    user-select: none;
   }
   .v-sheet-grip::before {
     content: '';
@@ -213,6 +297,8 @@
     padding: 2px var(--_v-gutter, 16px) 10px;
     background: var(--v-color-bg, #f7f6f4);
     touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
   .v-cart[data-presentation='drawer'] .v-page-title {
     margin: 0;
@@ -253,8 +339,40 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
+  /* the foot holds the bottom edge of the sheet: the body's own padding moves into it, and a
+     short bag still ends on it */
   .v-cart[data-presentation='drawer'] .v-cart-aside {
-    position: static;
+    display: contents;
+  }
+  .v-sheet-body:has(.v-cart-foot) {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+  .v-sheet-body:has(.v-cart-foot) .v-cart,
+  .v-sheet-body:has(.v-cart-foot) .v-cart-grid {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .v-cart[data-presentation='drawer'] .v-cart-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: auto calc(-1 * var(--_v-gutter, 16px)) 0;
+    padding: 12px var(--_v-gutter, 16px) max(14px, env(safe-area-inset-bottom, 0px));
+    background: color-mix(in srgb, var(--v-color-bg, #f7f6f4) 92%, transparent);
+    -webkit-backdrop-filter: saturate(1.4) blur(16px);
+    backdrop-filter: saturate(1.4) blur(16px);
+    box-shadow:
+      0 -1px 0 color-mix(in srgb, var(--v-color-text, #1c1b1a) 9%, transparent),
+      0 -14px 28px -22px rgb(0 0 0 / 0.4);
+  }
+  .v-cart[data-presentation='drawer'] .v-summary-total,
+  .v-cart[data-presentation='drawer']
+    .v-summary:not(:has(dl > :nth-child(3), .v-progress, .v-note, .v-alert)) {
+    display: none;
   }
   html:has(.v-sheet[open]) {
     overflow: hidden;
@@ -306,7 +424,7 @@
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
-    animation: v-toast-in 280ms var(--_v-vt-ease) both;
+    animation: v-toast-in 320ms var(--_v-vt-ease) both;
   }
   .v-toast > * {
     margin: 0;
@@ -316,7 +434,14 @@
   }
   @keyframes v-toast-in {
     from {
-      transform: translateY(16px) scale(0.96);
+      transform: translateY(20px) scale(0.96);
+      opacity: 0;
+    }
+  }
+  /* over the open sheet it comes from the edge it hangs from */
+  @keyframes v-toast-down {
+    from {
+      transform: translateY(-20px) scale(0.96);
       opacity: 0;
     }
   }
@@ -336,6 +461,9 @@
     html:has(.v-sheet[open]) .v-toast-region {
       top: max(12px, env(safe-area-inset-top, 0px));
       bottom: auto;
+    }
+    html:has(.v-sheet[open]) .v-toast {
+      animation-name: v-toast-down;
     }
   }
   @media (min-width: 768px) {
@@ -372,7 +500,8 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .v-toast {
+    .v-toast,
+    html:has(.v-sheet[open]) .v-toast {
       animation: v-fade-in 120ms ease both;
     }
     .v-cart-close {
@@ -510,6 +639,7 @@
   }
   .v-chat-dialog::backdrop {
     background: var(--_v-scrim);
+    animation: v-fade-in 240ms ease-out both;
   }
   html:has(.v-chat-dialog[open]) {
     overflow: hidden;
@@ -613,8 +743,10 @@
     cursor: pointer;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
+    transition: transform 120ms ease;
   }
   .v-chat-close:active {
+    transform: scale(0.92);
     background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 8%, transparent);
   }
   .v-chat-log {
@@ -1010,6 +1142,7 @@
       animation: v-fade-in 120ms ease both;
     }
     .v-chat-launcher,
+    .v-chat-close,
     .v-chat-send {
       transition: opacity 120ms linear;
       transform: none !important;

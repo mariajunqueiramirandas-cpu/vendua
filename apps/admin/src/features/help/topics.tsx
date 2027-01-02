@@ -298,6 +298,10 @@ export const TOPICS: Record<TopicId, Topic> = {
         q: 'Saiu um símbolo no lugar do ç ou do ã',
         a: 'Abra a impressora, troque Acentos e toque em imprimir teste até sair certinho.',
       },
+      {
+        q: 'Como tiro uma impressora que não quero usar?',
+        a: 'Toque no ícone de lixeira ao lado dela ou abra a impressora e toque em excluir impressora. Ela para de imprimir e sai da lista. Se precisar dela de novo, abra “Impressoras excluídas” no aparelho e toque em trazer de volta.',
+      },
     ],
   },
   clientes: {

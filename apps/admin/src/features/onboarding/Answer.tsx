@@ -2,7 +2,9 @@ import { Camera, Trash } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import { Button } from '../../ui/Button.tsx';
 import { CropSheet } from '../../ui/PhotoField.tsx';
+import { cn } from '../../ui/cn.ts';
 import { mediaUrl } from '../../lib/media.ts';
+import { THUMB } from './kit.tsx';
 
 /**
  * The logo's answer: one row the width of the column, like every other answer, with the slot
@@ -38,19 +40,19 @@ export function AnswerLogo({
           <img
             src={mediaUrl(url)}
             alt="logo da loja"
-            className="size-20 shrink-0 rounded-[22%] bg-sunken object-cover ring-1 ring-line"
+            className="size-16 shrink-0 rounded-[22%] bg-sunken object-cover ring-1 ring-line"
           />
           <div className="min-w-0 flex-1">
             <p className="t-body font-semibold">Esse é o ícone da loja.</p>
             <div className="-ml-3.5 mt-1 flex flex-wrap items-center">
-              <Button variant="ghost" size="sm" icon={<Camera />} onClick={pick}>
+              <Button variant="ghost" size="sm" className={THUMB} icon={<Camera />} onClick={pick}>
                 trocar
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
                 icon={<Trash />}
-                className="text-muted"
+                className={cn('text-muted', THUMB)}
                 onClick={() => void onChange(null)}
               >
                 tirar
@@ -66,14 +68,14 @@ export function AnswerLogo({
         >
           <span
             aria-hidden
-            className="grid size-20 shrink-0 place-items-center rounded-[22%] bg-surface text-muted ring-1 ring-line"
+            className="grid size-16 shrink-0 place-items-center rounded-[22%] bg-surface text-muted ring-1 ring-line"
           >
-            <Camera weight="duotone" className="size-8" />
+            <Camera weight="duotone" className="size-7" />
           </span>
           <span className="min-w-0">
             <span className="t-body block font-semibold text-ink">adicionar foto</span>
             <span className="t-caption mt-0.5 block text-muted">
-              Da câmera ou da galeria. A gente corta no quadrado.
+              Da câmera ou da galeria. Eu ajudo a cortar no quadrado.
             </span>
           </span>
         </button>

@@ -8,7 +8,7 @@ export const site = {
   description:
     'Loja online e cardápio digital para quem vende comida: pedidos no celular, Pix e cartão, entrega, encomendas, PDV e IA no WhatsApp. A partir de R$ 69,90/mês.',
   instagram: { url: 'https://www.instagram.com/vendua.digital/', handle: '@vendua.digital' },
-  emails: ['vinicius.junquira@vendua.com.br', 'jorge.andre@vendua.com.br'],
+  emails: ['vinicius.junqueira@vendua.com.br'],
 };
 
 // The merchant admin, where sign-up lives. A build-time setting (PUBLIC_ADMIN_URL): vite.config.ts

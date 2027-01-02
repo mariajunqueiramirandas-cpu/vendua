@@ -540,3 +540,42 @@ func TestFirstReportWaitsForTheNetworkScan(t *testing.T) {
 	close(release)
 	recv(t, core.puts, "PUT once the scan ended")
 }
+
+func TestLocalWatchReportsHotplug(t *testing.T) {
+	core := newFakeCore(t)
+	core.tokens["tok-1"] = true
+	dataDir := t.TempDir()
+	store := config.NewStore(filepath.Join(dataDir, "config.json"), secret.Plain{})
+	if err := store.Save(config.Config{APIBase: core.srv.URL, Token: "tok-1"}); err != nil {
+		t.Fatal(err)
+	}
+	var attached atomic.Bool
+	h := startAgent(t, core, dataDir, func(o *Options) {
+		o.LocalWatchEvery = 20 * time.Millisecond
+		o.Discoverer.Local = func(context.Context, func(string) bool) ([]api.Discovered, error) {
+			if attached.Load() {
+				return []api.Discovered{{Key: "usb:0416:5011", Kind: "usb", Name: "POS58", Address: "0416:5011"}}, nil
+			}
+			return nil, nil
+		}
+	})
+	recv(t, core.streams, "stream")
+	eventually(t, "online", func() bool { return h.agent.Status().State == Online })
+	initial := recv(t, core.puts, "initial PUT")
+	if len(initial) != 0 {
+		t.Fatalf("initial PUT = %+v, want empty", initial)
+	}
+
+	attached.Store(true)
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case updated := <-core.puts:
+			if len(updated) == 1 && updated[0].Key == "usb:0416:5011" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for hotplug PUT with usb:0416:5011")
+		}
+	}
+}

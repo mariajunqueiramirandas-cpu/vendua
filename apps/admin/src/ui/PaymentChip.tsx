@@ -199,6 +199,10 @@ const PAY_ERRORS: Record<string, string> = {
   INSUFFICIENT_FUNDS:
     'Falta saldo na sua conta Mercado Pago para devolver. Adicione saldo e tente de novo.',
   PAYMENT_METHOD_UNAVAILABLE: 'Essa forma de pagamento não está disponível agora.',
+  PAYMENT_CAIXA_CLOSED:
+    'O caixa desse pagamento já fechou. Só dá para trocar a forma enquanto o caixa está aberto.',
+  INVALID_PAYMENT_METHOD: 'Escolha uma forma de pagamento válida.',
+  ORDER_CLOSED: 'Esse pedido já foi cancelado ou estornado.',
 };
 
 /** Money Core couldn't settle by itself: what happened, and what the merchant does about it. */

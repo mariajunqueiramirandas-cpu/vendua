@@ -218,6 +218,6 @@
     Veja como isso fica no dia a dia de cada cozinha: a loja online para
     <a href="/para/marmitarias/">marmitarias</a>, <a href="/para/hamburguerias/">hamburguerias</a>,
     <a href="/para/padarias/">padarias</a> e <a href="/para/doceiras/">doceiras e confeitarias</a>.
-    E se quiser montar tudo de uma vez, a Venduá monta a loja com você em 8 perguntas, pelo celular.
+    E se quiser montar tudo de uma vez, o Duá já deixa a loja encaminhada em 4 partes, pelo celular.
   </p>
 </Article>

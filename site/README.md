@@ -4,21 +4,35 @@ The marketing site for vendua.com.br: SvelteKit 2 + Svelte 5, prerendered with a
 in pt-BR. Sign-up is open, in the merchant admin (not on this site).
 
 The home page is **"um dia na loja"**, kept short (the owner, 2026-10-03: about half its old
-length): one day of a small shop, dawn to night, told by the sky flowing continuously between seven
-sections (no hour labels): hero (`#inicio`), who it's for (`#para-quem`), the product working
-(`#veja`, four interactive demos behind one tab bar), the receipt-like feature inventory (`#recursos`),
-approved real proof (`#quem-usa`), the plans (`#preco`), and the sunset into night with how to start +
-FAQ (`#comecar`, `#perguntas`).
+length): one day of a small shop, dawn to night. The sky flows continuously between seven sections (no
+hour labels), and each section is built from one thing found in the shop:
 
-The hero is the name: "venduá." poster-size, with Duá standing behind the letters. On load the letters
-spring up, the accent and the dot land, Duá climbs out and waves, the paragraph arrives word by word,
-the two phones come up one after the other and the order push drops onto the front one; scrolling
-plays it back (Duá ducks, the letters sink) while the header's logo takes over. All CSS (`linear()`
-springs, scroll-driven animations); without support or with reduced motion it's the finished poster.
+- **The counter** (`#inicio`, `Hero`): the promise, `<StartPitch/>` and the product in the first screen.
+  The sun rises behind a counter, Duá stands at it, the two phones stand on it and the order push
+  drops onto the front one. The scene is anchored to the section's bottom edge, which crops it, so on a
+  short screen the phones lose height and the words don't move. The words never animate.
+- **The display case** (`#para-quem`, `WhoFor`): four kitchens on the top shelf, each with how its orders
+  work; the other five on the shelf below, drawing and name. Every `/para/<kind>/` linked once.
+- **The workbench** (`#veja`, `Demos`): one surface with the four interactive demos behind tabs cut into
+  its top edge. The demos size themselves to its `.stage` container (`100cqi`).
+- **The comanda** (`#recursos`, `Features`): the hero's order #29 followed from the customer's tap to the
+  closed till; each line links its feature in `/recursos/`, and the total is Venduá's commission, R$ 0,00.
+- **A real store** (`#quem-usa`, `Proof`): the approved quote, large, and what anyone can check by opening it.
+- **The plans** (`#preco`): the trial strip, three cards in three materials (Mirim on paper, Bandeira under
+  a lime flag, Pangolim on the night sky), the comparison, and the commission calculator with its three
+  amounts as bars on one scale.
+- **Sunset into night** (`#comecar`, `#perguntas`, `Night`): three steps, the FAQ in three groups, and Duá
+  asleep on the moon over the last call to action.
+
+The steps (and the HowTo data in `+page.svelte`) and the "Sua loja" demo follow the admin's setup: a quick
+sign-up, then four parts with suggestions already filled in (`features/onboarding/flow.ts` CHAPTERS). When
+that changes, change `demos/loja/script.ts`, `Night` and `+page.svelte` together. No time promise.
+
+Motion is one moment on load, in the hero, all CSS; with reduced motion it's the finished picture.
 Other pages: one per kind of shop (`/para/doceiras/`, `/para/marmitarias/`,
 `/para/hamburguerias/`, `/para/padarias/`, `/para/pizzarias/`, `/para/salgadeiras/`,
 `/para/acaiterias/`, `/para/comida-japonesa/`, `/para/adegas/`; the home draws the first four and
-links the rest in a line under them), the feature catalog (`/recursos/`), the partner program
+puts the rest on a second shelf), the feature catalog (`/recursos/`), the partner program
 (`/parceiros/`, ADR 0043), the guides (`/guias/` and five articles), the news (`/novidades/` and twelve
 posts), `/sobre/`, `/privacidade/` and the 404. See "Search" below for why they exist and the rules they
 follow.

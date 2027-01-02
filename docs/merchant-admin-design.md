@@ -513,45 +513,45 @@ unpublished work is kept in the browser, so leaving the screen loses nothing.
 
 ### 6.8 The store builds itself (onboarding)
 
-Signup and onboarding are **one journey in three parts** — Cadastro, Sua loja, No ar. Signup
-wears the journey's header (`JourneyBar`) and the onboarding its own ribbon (`Ribbon`, below),
-and both share the same phone preview, which starts in signup with the store's name and address
-and keeps filling in. Signup asks what the store sells (ten
-big tiles, one tap); that answer tunes everything after it: the hours preset ("Terça a domingo,
-18h–23h30" for a pizzaria), example products, tagline ideas and the menu's first category.
+Signup (`/comecar`) and setup (`/bem-vindo`) are **one journey in one shared frame**
+(`JourneyFrame`): the same slim top ribbon (`Ribbon`), the same step map (`StepMap`), and the same
+live phone preview (`MiniStore`) hanging under a striped shop awning in the store's own colour,
+which starts in signup with the store's name, address and segment dishes and keeps filling in.
+Signup asks four screens — Loja (name, live address, and what the store sells from ten tiles),
+Você (owner details + WhatsApp), Código (WhatsApp confirmation, or "Você já tem uma loja" if the
+number already owns one) and Plano (with the trial timeline), then Pix/card or the welcome screen.
+The segment choice tunes everything after it: the hours preset ("Terça a domingo, 18h–23h30" for a
+pizzaria), starter products, tagline ideas and the menu's first category.
 
-After signup, onboarding is a conversation: **one question per screen**, 56 px buttons, presets
-instead of blank fields and plain pt-BR. The question is the one thing to read: a big title,
-Duá's line under it, the answer. The line is his (its sentence already speaks in the first person:
-"Já deixei um horário comum para lojas como a sua"), a small face beside it, and the answer just
-given gets his praise in front of it ("Quero Pudim… que nome bonito! Pode ser uma foto tirada
-agora."). A question with one answer in words (the name, the phrase, the WhatsApp) is answered on
-a line, not in a box: the title is the label, the answer is set big in the display face over a
-rule that turns forest as it's typed on, with the lime under it. Every answer spans the column,
-the logo's too: one row with the app icon's square the photo lands in and the words beside it,
-never a lone tile in a corner. With a mouse and keyboard the bar says "ou Enter ↵" beside the
-main button on a typed question. The questions come in four parts:
+After signup, setup is a short conversation: **five screens in four parts** (four screens for a
+manager, without Pagamento), 56 px buttons, sensible presets already filled in and plain pt-BR.
+The question is the one thing to read: a big title, Duá's line under it, the answer. The line is
+his (speaking in the first person: "Já deixei um horário comum para lojas como a sua"), a small
+face beside it, and the answer just given gets his praise in front of it ("Quero Pudim… que nome
+bonito!"). Single-value answers (name, tagline, WhatsApp) are answered on a line, not in a box:
+the answer is set big in the display face over a rule that turns forest as it's typed on, with the
+lime under it. With a mouse and keyboard the bar says "ou Enter ↵" beside the main button on a
+typed question. The five screens across four parts are:
 
-- **A cara da loja**: what it sells (only if nobody asked), import from another menu app, the
-  name (only if signup didn't ask), logo, the store's colour (swatches, the logo's first),
-  a phrase.
-- **Atendimento**: the store's WhatsApp (prefilled with the number signup verified), hours,
-  pickup and/or delivery, where to pick up, and how delivery is priced — by bairro, or by
-  distance from the store's pin (ADR 0024).
-- **Pagamentos** (owner): the methods it accepts, the Pix key (prefilled with the verified
-  phone and the owner's name), and Mercado Pago for card on the site, which comes back to the
+- **A cara da loja** (`cara`): what it sells (only if nobody asked), import from another menu app,
+  the name (only if signup didn't ask), logo, the store's colour (swatches, the logo's first) and
+  a tagline.
+- **Atendimento** (`horarios` + `entrega`): two focused screens — first the store's WhatsApp
+  (prefilled with the verified signup number) and hours preset; then pickup and/or delivery,
+  pickup address, prep time and delivery pricing (fixed fee, bairro zones, or distance from the
+  store's pin, ADR 0024).
+- **Pagamento** (`pagamento`, owner only): accepted methods, Pix key (prefilled with the verified
+  phone and owner's name), and Mercado Pago for card on the site, returning straight back to the
   wizard.
-- **Cardápio**: the first products with a photo each, or a WhatsApp list pasted in.
+- **Cardápio** (`cardapio`): one-tap starter dishes for the segment, quick add with live price and
+  photo slot, a WhatsApp list pasted in, or import from another menu app.
 
-**Where am I, and what's left.** The header is one slim ribbon: the wordmark, the place
-("A cara da loja, 3 de 6") and the way out, with a hairline under it split into the four parts,
-each filling as its questions are answered. Signup is behind the merchant and the finale is this
-screen's own end, so neither is spelled out up there; the hairline is the whole journey. Below
-1200 px a tap on the place opens every question, part by part, with what's done, what was left
-for later and where the merchant is; any of them is one tap away. From 1200 px the same map is a
-spine beside the question, the current part open. Moving on slides the next question in from the
-right, "voltar" from the left. When a part ends, Duá ticks it off ("Parte 1 de 4 pronta") and
-introduces the next.
+**Where am I, and what's left.** The header is one slim ribbon (`Ribbon`): the wordmark, the place
+("A cara da loja, 1 de 5") and the way out, with a hairline under it split into the journey's parts,
+each filling as its screens are reached. Below 1200 px a tap on the place opens `StepMap` in a
+sheet, part by part, with what's done and where the merchant is; any screen is one tap away. From
+1200 px `StepMap` sits as a spine beside the question. Moving on slides the next screen in from the
+right, "voltar" from the left.
 
 **One column, one set of edges.** The ribbon's place, the question, its answers and its buttons
 share the question column's edges (the ribbon uses the page's grid tracks), and answer cards
@@ -560,50 +560,44 @@ main button, with "deixar para depois" at the column's right edge (above the row
 Below 1200 px that bar holds the bottom of the screen on every question, short or scrolled, so
 the main button never moves between questions.
 
-**The store builds itself, in the counter's own window.** The screen is a shop: the counter
-(paper), where Duá asks one question in big type, and the window, where the store stands lit.
-Each answer visibly assembles the storefront, drawn like the real one: name → the sign, logo →
-the app icon on the cover's edge, colour → the cover (its dishes printed on it) and the bag
-button, phrase and hours → the lines under the name, products → the menu, sketched dishes from
-what the store sells until real ones exist.
+**The store builds itself, under its own awning.** The screen is a shop: the counter (paper),
+where Duá asks one focused question, and the storefront preview (`MiniStore`), crowned by a
+striped awning in the store's own colour. Each answer visibly assembles the storefront, drawn like
+the real one: name → the sign, logo → the app icon on the cover's edge, colour → the awning, cover
+(with dishes printed on it) and bag button, tagline and hours → the lines under the name,
+products → the menu, with sketched dishes from the segment until real ones exist.
 
-- On phones and tablets the store is a **card above the question** (`StoreCard`): radius `xl`,
-  in the store's own colour with its dishes printed on it (forest until a colour is chosen), the
-  app icon, the name set like the sign, the phrase (the store's address until there is one) and
-  what's known as chips (today's hours, retirada and entrega, the WhatsApp). It is the living
-  card Início will wear, so the merchant watches the thing they'll use every day take shape. The
-  part the open question changes wears a lime highlighter, or sits as a dashed slot waiting for
-  its answer ("Seus horários aqui"); an answer that changed the store sweeps a light across the
-  card once. A tap opens the whole store in a sheet.
-- From 1200 px the window is a **rounded card cut into the paper** beside the question
-  (`Vitrine`: `--stage` to `--stage-deep`, forest; a deep forest-night in Noite), as tall as the
-  screen, the phone standing on a shelf inside it, lit by a glow in the store's own colour, with
-  one line under the shelf saying where the open question's answer lands. The part the open
-  question changes wears a lime halo in the phone, and the light swells once when an answer
-  changed the store.
+- On phones and tablets the store is a **sticky strip under the ribbon** (`StoreStrip`, ~72 px
+  tall, collapsing to static when the keyboard opens or on very short viewports): its striped
+  awning along the top edge, the app icon, the store name, and one live status line that follows
+  the open question. An answer that changed the store sweeps a light across the strip once; "ver
+  loja" opens the full interactive `MiniStore` in a sheet where dishes can be tapped into the bag.
+- From 1200 px the window is a **rounded shop window cut into the paper** beside the question
+  (`Vitrine`: `--stage` to `--stage-deep`, forest; a deep forest-night in Noite), crowned by the
+  striped awning, as tall as the screen, the phone standing on a shelf inside it, lit by a glow in
+  the store's own colour, with one line under the shelf saying where the open question's answer
+  lands. The part the open question changes wears a lime halo in the phone, and the light swells
+  once when an answer changed the store.
 
-When a part begins, Duá shows up in its pose (the brush, the parcel, the coin, the menu); the
-colour question's swatches are the store's own front in each colour, the app icon cut out of the
-cover's edge. The welcome is Duá at the counter with the greeting in the moments' voice and the
-four parts as a path sketched down the page. The finale lights the window one last time: on
-phones the finished store rises out of the card with Duá holding the flag, and the link, the QR
-and "avisar no WhatsApp" (in WhatsApp's own green) follow on paper.
+The two launch moments — store created (`Welcome`) and store on air (`Finale`) — share
+`LaunchHero`: on phones the shop window opens under its awning with the finished store rising out
+of it and Duá beside it on a cream disc; from 1200 px the window already stands beside the page,
+so the celebration stays on paper.
 
 **Never a dead button.** "Continuar" waits, quietly, until the answer is there, then lights up;
 a tap before that says what's missing in one line ("Escreva o nome da loja para continuar.")
-instead of doing nothing. Everything saves on "Continuar"; every optional question has a quiet
-"deixar para depois". Where the merchant stopped is kept by Core, so another device opens a
-welcome-back screen with the four parts as a path, what's ready ticked, and "Continuar: os
-horários" (the first question still open from where they stopped); with everything answered it
-offers the finale or a review. "Continuar depois" leaves without nagging (Core remembers it). A
-store nobody has touched, or one fresh from signup that never chose to leave, opens Início
-straight into it.
+instead of doing nothing. Everything saves on "continuar"; every optional screen has a quiet
+"deixar para depois". Where the merchant stopped is kept by Core (with `localStorage` fallback),
+so any device picks up where they left off. Leaving via "continuar depois" exits cleanly without
+nagging (Core remembers it). A store nobody has touched, or one fresh from signup that never chose
+to leave, opens Início straight into it.
 
-While the plan's first payment is pending the wizard says so in a slim line under the header,
-with the Pix one tap away, and notices by itself when it lands. The last step is "sua loja está
-no ar" — or "sua loja está pronta", with the payment that opens it right there — with the URL,
-a QR code to print, "avisar no WhatsApp", the Instagram bio text and what was left for later,
-each item a short detour back into its question.
+While the plan's first payment is pending the wizard says so in a slim banner (`PlanBanner`) under
+the ribbon, with the Pix one tap away, and notices by itself when it lands. The finale (`pronto`)
+is "Sua loja está no ar!" — or "Sua loja está pronta!", with the payment that opens it right there
+(gated by `platform.canPay`) — with the URL, a QR code to print, "avisar no WhatsApp", the
+Instagram bio text and `SetupCard` listing what was left for later, each item linking directly to
+its `?passo=` screen and returning to the finale on save.
 
 The Vendedor, the store's AI seller, has **its own onboarding**, separate from this journey and
 never folded into it ([ADR 0031](adr/0031-vendedor.md),

@@ -38,6 +38,7 @@ type Discoverer struct {
 	// the last complete local listing: Core marks whatever a report omits as absent, so a
 	// spooler or registry hiccup must not report an empty set
 	local     []api.Discovered
+	localKeys []string
 	haveLocal bool
 }
 
@@ -92,6 +93,50 @@ func keys(ps []api.Discovered) []string {
 	return out
 }
 
+func diffKeys(prev, cur []string) (added, removed []string) {
+	pSet := map[string]bool{}
+	for _, k := range prev {
+		pSet[k] = true
+	}
+	cSet := map[string]bool{}
+	for _, k := range cur {
+		cSet[k] = true
+		if !pSet[k] {
+			added = append(added, k)
+		}
+	}
+	for _, k := range prev {
+		if !cSet[k] {
+			removed = append(removed, k)
+		}
+	}
+	return added, removed
+}
+
+// LocalChanged checks whether the locally attached printers (CUPS, USB, serial)
+// differ from the last completed Collect. Until Collect has succeeded once, it
+// returns false so initial startup waits for ScanOnStart.
+func (d *Discoverer) LocalChanged(ctx context.Context, known func(key string) bool) (changed bool, added, removed []string) {
+	if known == nil {
+		known = func(string) bool { return false }
+	}
+	local, err := d.Local(ctx, known)
+	if err != nil {
+		return false, nil, nil
+	}
+	cur := keys(Normalize(local))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.haveLocal {
+		return false, nil, nil
+	}
+	if slices.Equal(d.localKeys, cur) {
+		return false, nil, nil
+	}
+	added, removed = diffKeys(d.localKeys, cur)
+	return true, added, removed
+}
+
 // Collect is the set to PUT: local printers plus the last network scan.
 // known says which keys Core already has for this device.
 func (d *Discoverer) Collect(ctx context.Context, known func(key string) bool) []api.Discovered {
@@ -101,7 +146,7 @@ func (d *Discoverer) Collect(ctx context.Context, known func(key string) bool) [
 	local, err := d.Local(ctx, known)
 	d.mu.Lock()
 	if err == nil {
-		d.local, d.haveLocal = local, true
+		d.local, d.localKeys, d.haveLocal = local, keys(Normalize(local)), true
 	} else {
 		d.Log.Warn("local printer discovery failed", "err", err, "keeping_last", d.haveLocal)
 		if d.haveLocal {

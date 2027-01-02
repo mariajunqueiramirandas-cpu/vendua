@@ -392,7 +392,8 @@ export const SIGNUP_STEPS = ['loja', 'voce', 'codigo', 'pagamento', 'pronto'] as
 export const SETUP_STEPS = [
   'cara',
   'importar',
-  'atendimento',
+  'horarios',
+  'entrega',
   'pagamento',
   'cardapio',
   'pronto',

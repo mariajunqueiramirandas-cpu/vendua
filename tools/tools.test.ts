@@ -85,6 +85,17 @@ describe('mapFiles', () => {
     const r = mapFiles(['apps/control/src/App.tsx', 'site/src/app.css', 'docs/roadmap.md']);
     expect(r.coreTests).toBe(false);
     expect(r.conformance).toBe(false);
+    expect(r.igSidecar).toBe(false);
+    expect(r.stt).toBe(false);
+  });
+
+  test('igSidecar and stt only run when their service dir or CI changes', () => {
+    expect(mapFiles(['services/ig-sidecar/main.go']).igSidecar).toBe(true);
+    expect(mapFiles(['services/ig-sidecar/main.go']).stt).toBe(false);
+    expect(mapFiles(['services/stt/app.py']).stt).toBe(true);
+    expect(mapFiles(['services/stt/app.py']).igSidecar).toBe(false);
+    expect(mapFiles(['.github/workflows/ci.yml']).igSidecar).toBe(true);
+    expect(mapFiles(['.github/workflows/ci.yml']).stt).toBe(true);
   });
 
   test('core change runs both; kernel/template change runs conformance only', () => {

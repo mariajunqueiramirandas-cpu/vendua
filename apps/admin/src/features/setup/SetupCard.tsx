@@ -9,6 +9,7 @@ import {
   Megaphone,
   Motorcycle,
   PixLogo,
+  SealCheck,
   Storefront,
   WhatsappLogo,
   type Icon,
@@ -53,10 +54,11 @@ const CORE: Record<string, { Icon: Icon; line: string }> = {
 function linkOf(c: ChecklistItem, hasLogo: boolean): string {
   switch (c.id) {
     case 'profile':
-      return `/bem-vindo?passo=${hasLogo ? 'atendimento' : 'cara'}`;
+      return `/bem-vindo?passo=${hasLogo ? 'horarios' : 'cara'}`;
     case 'hours':
+      return '/bem-vindo?passo=horarios';
     case 'delivery':
-      return '/bem-vindo?passo=atendimento';
+      return '/bem-vindo?passo=entrega';
     case 'pix':
       return '/bem-vindo?passo=pagamento';
     case 'menu':
@@ -163,64 +165,48 @@ export function SetupCard({
 }) {
   const { groups, done, total, sheet } = useSetupRows(checklist);
   if (!total) return null;
-  const r = 22;
-  const c = 2 * Math.PI * r;
   return (
     <Card as="section" className={cn('p-5', className)} aria-label={title}>
       <div className="flex items-center gap-4">
-        <svg
-          viewBox="0 0 56 56"
-          className="size-14 shrink-0 -rotate-90"
-          role="img"
-          aria-label={`${done} de ${total} prontos`}
-        >
-          <circle
-            cx="28"
-            cy="28"
-            r={r}
-            fill="none"
-            stroke="var(--surface-sunken)"
-            strokeWidth="6"
-          />
-          <circle
-            cx="28"
-            cy="28"
-            r={r}
-            fill="none"
-            stroke="var(--chart)"
-            strokeWidth="6"
-            strokeLinecap="round"
-            strokeDasharray={`${(done / total) * c} ${c}`}
-            className="transition-[stroke-dasharray] duration-700"
-          />
-        </svg>
+        <Ring done={done} total={total} />
         <div className="min-w-0">
           <h2 className="t-title-2">{title}</h2>
-          <p className="t-body tnum text-muted">
-            {done} de {total} prontos
+          <p className="t-body text-muted">
+            {done === total
+              ? 'Tudo pronto. Agora é vender.'
+              : total - done === 1
+                ? 'Falta só um passo.'
+                : `Faltam ${total - done} passos, no seu tempo.`}
           </p>
         </div>
       </div>
-      <div className="mt-4 space-y-4">
+      <div className="mt-5 space-y-5">
         {groups.map((g) => {
           const left = g.rows.filter((x) => !x.done);
           if (!left.length)
             return (
               <p
                 key={g.id}
-                className="t-body flex min-h-11 items-center gap-3 rounded-md bg-success-soft px-3 text-success"
+                className="animate-fade-up t-body flex min-h-12 items-center gap-3 rounded-md bg-success-soft px-3 py-2"
               >
-                <Check weight="bold" className="size-5 shrink-0" aria-hidden />
+                <SealCheck weight="fill" className="size-6 shrink-0 text-success" aria-hidden />
                 <span>
                   <strong className="font-semibold">{g.title}</strong>: tudo certo
                 </span>
               </p>
             );
           return (
-            <div key={g.id}>
-              <p className="t-caption mb-1 font-semibold uppercase tracking-[0.06em] text-muted">
-                {g.title}
-              </p>
+            <section key={g.id} aria-labelledby={`setup-${g.id}`}>
+              <div className="mb-1 flex items-baseline justify-between gap-3">
+                <h3 id={`setup-${g.id}`} className="t-label">
+                  {g.title}
+                </h3>
+                {g.rows.length > 1 ? (
+                  <span className="t-caption tnum shrink-0 text-muted">
+                    {g.rows.length - left.length} de {g.rows.length}
+                  </span>
+                ) : null}
+              </div>
               <ul className="-mx-2">
                 {[...left, ...g.rows.filter((x) => x.done)].map((x) => (
                   <li key={x.id}>
@@ -228,12 +214,47 @@ export function SetupCard({
                   </li>
                 ))}
               </ul>
-            </div>
+            </section>
           );
         })}
       </div>
       {sheet}
     </Card>
+  );
+}
+
+/** How much is done, one arc per step, so the next one is a gap you can see closing. */
+function Ring({ done, total }: { done: number; total: number }) {
+  const r = 24;
+  const c = 2 * Math.PI * r;
+  const gap = total > 1 ? 5 : 0;
+  const arc = c / total - gap;
+  return (
+    <span
+      role="img"
+      aria-label={`${done} de ${total} prontos`}
+      className="relative grid size-16 shrink-0 place-items-center"
+    >
+      <svg viewBox="0 0 56 56" className="absolute inset-0 size-full -rotate-90" aria-hidden>
+        {Array.from({ length: total }, (_, i) => (
+          <circle
+            key={i}
+            cx="28"
+            cy="28"
+            r={r}
+            fill="none"
+            stroke={i < done ? 'var(--chart)' : 'var(--line-strong)'}
+            strokeWidth="5"
+            strokeDasharray={`${arc} ${c - arc}`}
+            strokeDashoffset={-(i * (c / total) + gap / 2)}
+            className="transition-[stroke] duration-(--duration-smooth)"
+          />
+        ))}
+      </svg>
+      <span className="tnum font-display text-[1.0625rem] font-semibold" aria-hidden>
+        {done}/{total}
+      </span>
+    </span>
   );
 }
 

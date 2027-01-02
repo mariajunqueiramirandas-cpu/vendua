@@ -1064,4 +1064,255 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('admin: pdv (db)', () => {
     const second = await owner('GET', `${list}&before=${encodeURIComponent(first.body.next)}`);
     expect(second.body.orders.map((o: { id: string }) => o.id)).toEqual([id]);
   });
+
+  test('scheduled PDV orders: takeaway, delivery, payLater without open caixa, validation, and preorder stock', async () => {
+    const todayInTz = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const shift = (iso: string, days: number) => {
+      const d = new Date(`${iso}T12:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + days);
+      return d.toISOString().slice(0, 10);
+    };
+    const yesterday = shift(todayInTz, -1);
+    const tomorrow = shift(todayInTz, 1);
+    const inTwoDays = shift(todayInTz, 2);
+    const tooFar = shift(todayInTz, 366);
+
+    // caixa is closed after the previous test; payLater scheduled takeaway still works
+    const laterPickup = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'takeaway',
+      scheduledFor: tomorrow,
+      quotedTotalCents: 1000,
+      payments: [],
+      payLater: { method: 'credit' },
+      customer: { name: 'Ana', phone: '21999990001' },
+      serveNow: true,
+    });
+    expect([laterPickup.status, laterPickup.body.error]).toEqual([201, undefined]);
+    const laterId = laterPickup.body.order.id as string;
+    expect(laterPickup.body.order).toMatchObject({
+      state: 'confirmed',
+      scheduledFor: tomorrow,
+      delivery: { mode: 'pickup', promisedFrom: null, promisedTo: null },
+      payment: { provider: 'pdv', method: 'credit', status: 'pending', online: false },
+    });
+
+    // payLater order can change method and be marked paid / unmarked offline even with closed caixa
+    const patchedLater = await attendant('PATCH', `/orders/${laterId}/payment`, { method: 'pix' });
+    expect(patchedLater.status).toBe(200);
+    expect(patchedLater.body.order.payment).toMatchObject({
+      provider: 'pdv',
+      method: 'pix',
+      status: 'pending',
+    });
+    const markedLater = await attendant('POST', `/orders/${laterId}/payment`, { status: 'paid' });
+    expect(markedLater.status).toBe(200);
+    expect(markedLater.body.order.payment).toMatchObject({
+      provider: 'sandbox',
+      method: 'pix',
+      status: 'paid',
+      online: false,
+    });
+    const unmarkedLater = await attendant('POST', `/orders/${laterId}/payment`, {
+      status: 'pending',
+    });
+    expect(unmarkedLater.status).toBe(200);
+    expect(unmarkedLater.body.order.payment.status).toBe('pending');
+
+    // validation errors
+    for (const bad of [
+      { mode: 'here', scheduledFor: tomorrow, payLater: { method: 'pix' } },
+      { mode: 'takeaway', scheduledFor: yesterday, payLater: { method: 'pix' } },
+      { mode: 'takeaway', scheduledFor: '2025-02-30', payLater: { method: 'pix' } },
+      { mode: 'takeaway', scheduledFor: tooFar, payLater: { method: 'pix' } },
+    ]) {
+      const r = await attendant('POST', '/pdv/sales', {
+        lines: [{ productId: burger, qty: 1 }],
+        quotedTotalCents: 1000,
+        payments: [],
+        ...bad,
+      });
+      expect(r.status).toBe(422);
+      expect(r.body.error.code).toBe('INVALID_SCHEDULE');
+    }
+
+    // open caixa for paid scheduled sale
+    expect((await owner('POST', '/pdv/caixa/open', { openingCents: 0 })).status).toBe(201);
+    const paidSched = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'takeaway',
+      scheduledFor: inTwoDays,
+      quotedTotalCents: 1000,
+      payments: [{ method: 'cash', amountCents: 1000 }],
+      serveNow: true,
+    });
+    expect([paidSched.status, paidSched.body.error]).toEqual([201, undefined]);
+    const paidSchedId = paidSched.body.order.id as string;
+    expect(paidSched.body.order).toMatchObject({
+      state: 'confirmed',
+      scheduledFor: inTwoDays,
+      delivery: { mode: 'pickup', promisedFrom: null, promisedTo: null },
+      payment: { provider: 'pdv', method: 'cash', status: 'paid' },
+    });
+
+    // scheduled delivery with payLater
+    const delivSched = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'delivery',
+      delivery: { street: 'Rua das Flores', number: '120', neighborhood: 'centro' },
+      customer: { name: 'Bia', phone: '21999990002' },
+      scheduledFor: tomorrow,
+      quotedTotalCents: 1500,
+      payments: [],
+      payLater: { method: 'cash', changeForCents: 2000 },
+    });
+    expect([delivSched.status, delivSched.body.error]).toEqual([201, undefined]);
+    expect(delivSched.body.order).toMatchObject({
+      state: 'confirmed',
+      scheduledFor: tomorrow,
+      delivery: { mode: 'delivery', promisedFrom: null, promisedTo: null },
+      payment: { provider: 'pdv', method: 'cash', status: 'pending', changeForCents: 2000 },
+    });
+
+    // appears in /orders/scheduled, hidden from future /orders/board and /kitchen, counted in scheduledUpcoming
+    const schedList = await owner('GET', `/orders/scheduled?from=${tomorrow}&to=${inTwoDays}`);
+    expect(schedList.status).toBe(200);
+    expect(JSON.stringify(schedList.body)).toContain(laterId);
+    expect(JSON.stringify(schedList.body)).toContain(paidSchedId);
+    const board = await owner('GET', '/orders/board');
+    expect(board.status).toBe(200);
+    const boardIds = board.body.orders.map((o: { id: string }) => o.id);
+    expect(boardIds).not.toContain(laterId);
+    expect(boardIds).not.toContain(paidSchedId);
+    expect(board.body.scheduledUpcoming).toBeGreaterThanOrEqual(3);
+    const kitchen = await owner('GET', '/kitchen');
+    expect(kitchen.status).toBe(200);
+    expect(JSON.stringify(kitchen.body)).not.toContain(laterId);
+    expect(JSON.stringify(kitchen.body)).not.toContain(paidSchedId);
+
+    // delay is refused for scheduled orders
+    const delayed = await owner('POST', `/orders/${paidSchedId}/delay`, { minutes: 10 });
+    expect(delayed.status).toBe(409);
+    expect(delayed.body.error.code).toBe('ORDER_NOT_DELAYABLE');
+
+    // preorderWhenSoldOut product with 0 stock succeeds without drawing stock
+    const [cat] = await sql<{ id: string }[]>`
+      select id from categories where tenant_id = ${tenantId} limit 1`;
+    const [bolo] = await sql<{ id: string }[]>`
+      insert into products (tenant_id, category_id, slug, name, base_price_cents, stock_quantity, preorder_when_sold_out)
+      values (${tenantId}, ${cat!.id}, 'bolo-festa', 'Bolo de Festa', 5000, 0, true)
+      returning id`;
+    const preSale = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: bolo!.id, qty: 1 }],
+      mode: 'takeaway',
+      scheduledFor: tomorrow,
+      quotedTotalCents: 5000,
+      payments: [],
+      payLater: { method: 'pix' },
+    });
+    expect([preSale.status, preSale.body.error]).toEqual([201, undefined]);
+    const [afterStock] = await sql<{ stock_quantity: number }[]>`
+      select stock_quantity from products where id = ${bolo!.id}`;
+    expect(afterStock!.stock_quantity).toBe(0);
+  });
+
+  test('changing payment method on paid PDV sales while caixa is open and blocking once closed', async () => {
+    const single = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 1 }],
+      mode: 'here',
+      quotedTotalCents: 1000,
+      payments: [{ method: 'cash', amountCents: 1000, tenderedCents: 2000 }],
+      serveNow: true,
+    });
+    expect([single.status, single.body.error]).toEqual([201, undefined]);
+    const singleId = single.body.order.id as string;
+
+    const mixed = await attendant('POST', '/pdv/sales', {
+      lines: [{ productId: burger, qty: 2 }],
+      mode: 'here',
+      quotedTotalCents: 2000,
+      payments: [
+        { method: 'cash', amountCents: 800 },
+        { method: 'pix', amountCents: 1200 },
+      ],
+      serveNow: true,
+    });
+    expect([mixed.status, mixed.body.error]).toEqual([201, undefined]);
+    const mixedId = mixed.body.order.id as string;
+
+    const detailOpen = await owner('GET', `/orders/${singleId}`);
+    expect(detailOpen.status).toBe(200);
+    expect(detailOpen.body.pdvPaymentHeld).toBe(true);
+    expect(detailOpen.body.pdvPaymentLocked).toBe(false);
+
+    // switch single cash (with tendered/change) → pix
+    const swapSingle = await attendant('PATCH', `/orders/${singleId}/payment`, { method: 'pix' });
+    expect(swapSingle.status).toBe(200);
+    expect(swapSingle.body.order.payment).toMatchObject({
+      provider: 'pdv',
+      method: 'pix',
+      status: 'paid',
+      pdv: [{ method: 'pix', cents: 1000 }],
+    });
+    const singleRows = await sql<
+      { method: string; tendered_cents: number | null; change_cents: number }[]
+    >`
+      select method, tendered_cents, change_cents from pdv_payments
+      where order_id = ${singleId} and voided_at is null`;
+    expect([...singleRows]).toEqual([{ method: 'pix', tendered_cents: null, change_cents: 0 }]);
+
+    // switch mixed cash + pix → credit (voids old rows, inserts 1 replacement)
+    const swapMixed = await attendant('PATCH', `/orders/${mixedId}/payment`, { method: 'credit' });
+    expect(swapMixed.status).toBe(200);
+    expect(swapMixed.body.order.payment).toMatchObject({
+      provider: 'pdv',
+      method: 'credit',
+      status: 'paid',
+      pdv: [{ method: 'credit', cents: 2000 }],
+    });
+    const mixedAll = await sql<
+      {
+        method: string;
+        amount_cents: number;
+        voided_at: Date | null;
+        void_reason: string | null;
+      }[]
+    >`
+      select method, amount_cents, voided_at, void_reason from pdv_payments
+      where order_id = ${mixedId} order by voided_at nulls last, method`;
+    expect(mixedAll.filter((r) => r.voided_at === null)).toMatchObject([
+      { method: 'credit', amount_cents: 2000 },
+    ]);
+    const voided = mixedAll.filter((r) => r.voided_at !== null);
+    expect(voided).toHaveLength(2);
+    expect(voided.every((r) => r.void_reason === 'forma de pagamento alterada')).toBe(true);
+
+    // caixa reflects updated methods (1000 from earlier scheduled cash sale + 1000 pix + 2000 credit)
+    const caixa = await owner('GET', '/pdv/caixa');
+    expect(caixa.body.caixa.byMethod).toMatchObject({
+      cash: { count: 1, cents: 1000 },
+      pix: { count: 1, cents: 1000 },
+      credit: { count: 1, cents: 2000 },
+    });
+
+    // closing the caixa locks changes
+    expect(
+      (
+        await owner('POST', '/pdv/caixa/close', {
+          counted: { cash: 1000, pix: 1000, credit: 2000, debit: 0 },
+        })
+      ).status,
+    ).toBe(200);
+    const detailClosed = await owner('GET', `/orders/${singleId}`);
+    expect(detailClosed.body.pdvPaymentHeld).toBe(true);
+    expect(detailClosed.body.pdvPaymentLocked).toBe(true);
+    const refused = await attendant('PATCH', `/orders/${singleId}/payment`, { method: 'debit' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('PAYMENT_CAIXA_CLOSED');
+  });
 });

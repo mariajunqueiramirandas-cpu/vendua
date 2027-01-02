@@ -246,12 +246,13 @@ Additive — no storefront edit, no new runtime export. Stores stay a plain web 
   `<Link>`/`useNavigate()`, back/forward) run as View Transitions where supported:
   `html[data-vt]` is `push` (deeper: product, sacola, checkout), `pop`, `tab` (same depth) or
   `fade` (always on ≥ 768 px); reduced motion gets a 120 ms crossfade. A replace animates only
-  when its `state.vt` names a type. The `.v-header` and bag bar are pinned by their own
-  transition names. Never on top of the browser's own swipe animation.
+  when its `state.vt` names a type. Chrome (`.v-header`, notices, bag bar, chat launcher,
+  consent, toasts) is pinned via `html[data-vt-pin]` only when it stays in the same place on
+  both pages and no modal covers it. Never on top of the browser's own swipe animation.
 - **Shared photo.** Put `data-vt-src="product:<slug>"` on the tappable photo and
-  `data-vt-dst="product:<slug>"` on the next page's photo: the photo morphs across (and back on
-  pop). The source is the tapped element's `[data-vt-src]`, or the one inside the tapped
-  link/button; the destination is the innermost visible match. The default product card and
+  `data-vt-dst="product:<slug>"` on the next page's photo: on phones, the image itself morphs
+  across (and returns to the exact card tapped on pop) whenever both ends are visible and clear
+  of pinned bars; otherwise the page slides cleanly. The default product card and
   `sdk:purchase-panel` media already carry them.
 - **The sacola as a sheet.** `CartTrigger` (and the bag bar) pushes `/sacola` with
   `state.vBackground` (the current location): the page stays rendered and the cart opens over
@@ -1108,7 +1109,8 @@ Three layers, in order of preference (17 — styling API):
    `--v-section-pad`, `--v-page-max`, `--v-purchase-panel-gap`,
    `--v-purchase-panel-media-ratio`, `--v-announcement-bg`, `--v-announcement-fg`,
    `--v-header-height`, `--v-focus`; since 1.25 `--v-banner-bg` / `--v-banner-fg` (the notice
-   strip over the header) and `--v-footer-bg` / `--v-footer-fg` (`sdk:footer`).
+   strip over the header) and `--v-footer-bg` / `--v-footer-fg` (`sdk:footer`); since 1.37
+   `--v-btn-lip` and `--v-btn-lip-quiet` (the tactile lower edge of primary and secondary buttons).
 
 Parts added in Kernel 1.12: `compare-at` (the struck "de" price, in the product card's and
 `sdk:purchase-panel`'s `price`), `category-description` (`sdk:catalog-grid`), and inside
@@ -1164,6 +1166,14 @@ cupom de desconto" link; the root has `data-closed` until it opens), in
 Parts added in Kernel 1.28: in `checkout.AddressForm` `street-suggestions` (the list under
 "Rua", `hidden` while closed) and `street-suggestion` (each row, `role="option"` with
 `aria-selected`).
+
+Parts added in Kernel 1.37: in `checkout.Layout` `recap` / `recap-step` (finished steps with
+`CheckoutStep.recap`); in `[data-vendua="checkout-summary"]` `peek`, `toggle` and `details`
+(collapsible mobile receipt header); in `checkout.AddressForm` `trust`, `edit-address` and
+`address-fields` (`zoneOk` indicates an in-area quote); in `checkout.DeliveryOptions`
+`option-eta` (`DeliveryOption.eta`); in `checkout.PaymentMethods` `change-notes` (banknote
+suggestions from `totalCents`); in `cart.Drawer` `extras`, `continue`, `foot` and `foot-total`
+(pinned bag footer); and in `[data-vendua="modifier-picker"]` `group-state`.
 
 `vendua check` (`no-v-namespace`) allows exactly those; any other `.v-*` or
 `[data-vendua]` selector in store CSS fails. Slot overrides stay available but are

@@ -11,8 +11,10 @@ import {
   formatTime,
   groupFull,
   groupHint,
+  groupMissing,
   hoursRows,
   lineSummary,
+  localNow,
   MAX_LINE_QTY,
   mediaSrcSet,
   modifierMax,
@@ -27,7 +29,7 @@ import {
   TERMINAL_ORDER_STATES,
   todayHours,
 } from '@vendua/kernel/rules';
-import { capitalize } from './format.ts';
+import { capitalize, zoneOr } from './format.ts';
 
 // cart.*, order.*, store.*, catalog.* defaults.
 
@@ -63,7 +65,12 @@ export function QtyControl({
       >
         −
       </button>
-      <output aria-live="polite">{qty}</output>
+      {/* the output stays (it announces); only the figure inside is new, so it can pop */}
+      <output aria-live="polite">
+        <span key={qty} className="v-qty-n">
+          {qty}
+        </span>
+      </output>
       <button
         type="button"
         aria-label="aumentar"
@@ -78,6 +85,7 @@ export function QtyControl({
 
 export function CartDrawer({
   cart,
+  currency,
   presentation,
   checkout,
   lines,
@@ -125,16 +133,27 @@ export function CartDrawer({
           {lines}
         </ol>
         <aside className="v-cart-aside" data-part="aside">
-          {summary}
-          {checkout}
-          <button
-            type="button"
-            className="v-btn v-btn-ghost v-btn-block"
-            data-part="continue"
-            onClick={onClose}
-          >
-            Continuar escolhendo
-          </button>
+          <div className="v-cart-extras" data-part="extras">
+            {summary}
+            <button
+              type="button"
+              className="v-btn v-btn-ghost v-btn-block"
+              data-part="continue"
+              onClick={onClose}
+            >
+              Continuar escolhendo
+            </button>
+          </div>
+          {/* the way out of the bag never scrolls away: total and checkout on the bottom edge */}
+          <div className="v-cart-foot" data-part="foot">
+            <p className="v-cart-foot-total">
+              <span>Total</span>
+              <strong className="v-num" data-part="foot-total">
+                {formatCents(cart.totals.totalCents, currency)}
+              </strong>
+            </p>
+            {checkout}
+          </div>
         </aside>
       </div>
     </section>
@@ -245,42 +264,42 @@ export function CartLineItem({
             Indisponível agora — remova para continuar.
           </p>
         ) : null}
-        <div className="v-line-actions" data-part="actions">
-          <QtyControl
-            qty={item.qty}
-            max={
-              max ?? Math.max(item.qty, Math.min(MAX_LINE_QTY, item.stockQuantity ?? MAX_LINE_QTY))
-            }
-            pending={pending}
-            onChange={onQty}
-            label={`quantidade de ${item.name}`}
-          />
+      </div>
+      <div className="v-line-actions" data-part="actions">
+        <QtyControl
+          qty={item.qty}
+          max={
+            max ?? Math.max(item.qty, Math.min(MAX_LINE_QTY, item.stockQuantity ?? MAX_LINE_QTY))
+          }
+          pending={pending}
+          onChange={onQty}
+          label={`quantidade de ${item.name}`}
+        />
+        <button
+          type="button"
+          className="v-link-btn"
+          data-part="remove"
+          aria-label={`Remover ${item.name}`}
+          disabled={pending}
+          onClick={onRemove}
+        >
+          Remover
+        </button>
+        {onNote && !editing ? (
           <button
             type="button"
             className="v-link-btn"
-            data-part="remove"
-            aria-label={`Remover ${item.name}`}
+            data-part="note-toggle"
+            aria-label={`${item.note ? 'Editar a observação de' : 'Adicionar observação a'} ${item.name}`}
             disabled={pending}
-            onClick={onRemove}
+            onClick={() => {
+              setNote(item.note ?? '');
+              setEditing(true);
+            }}
           >
-            Remover
+            {item.note ? 'Editar observação' : 'Observação'}
           </button>
-          {onNote && !editing ? (
-            <button
-              type="button"
-              className="v-link-btn"
-              data-part="note-toggle"
-              aria-label={`${item.note ? 'Editar a observação de' : 'Adicionar observação a'} ${item.name}`}
-              disabled={pending}
-              onClick={() => {
-                setNote(item.note ?? '');
-                setEditing(true);
-              }}
-            >
-              {item.note ? 'Editar observação' : 'Observação'}
-            </button>
-          ) : null}
-        </div>
+        ) : null}
       </div>
       <p className="v-line-total v-num" data-part="total">
         {formatCents(item.lineTotalCents, currency)}
@@ -290,6 +309,8 @@ export function CartLineItem({
 }
 
 export function OrderTimeline({ events, mode, timeZone }: SlotProps['order.Timeline']) {
+  // the day is said once; after that, only the hour
+  const day = (at: string) => localNow(zoneOr(timeZone), new Date(at)).date;
   return (
     <ol className="v-timeline" data-vendua="order-timeline" data-part="root">
       {events.map((e, i) => (
@@ -302,7 +323,9 @@ export function OrderTimeline({ events, mode, timeZone }: SlotProps['order.Timel
         >
           <span className="v-timeline-label">{orderStateLabel(e.to, mode)}</span>
           <time className="v-muted" dateTime={e.at}>
-            {formatDateTime(e.at, timeZone)}
+            {i > 0 && day(events[i - 1]!.at) === day(e.at)
+              ? formatTime(e.at, timeZone)
+              : formatDateTime(e.at, timeZone)}
           </time>
         </li>
       ))}
@@ -326,33 +349,35 @@ export function OrderStatusPage({
       data-part="root"
       data-state={order.state}
     >
-      <header className="v-order-head" data-part="head">
-        <p className="v-eyebrow">Pedido #{order.number}</p>
-        <h1 className="v-page-title" data-part="state">
-          {orderStateLabel(order.state, d.mode)}
-        </h1>
-        {order.scheduledFor ? (
-          <p className="v-muted" data-part="scheduled">
-            Encomenda para {formatDay(order.scheduledFor)}
-          </p>
-        ) : d.promisedTo && !TERMINAL_ORDER_STATES.has(order.state) ? (
-          <p className="v-muted" data-part="promise">
-            {d.mode === 'delivery'
-              ? 'Chega'
-              : d.mode === 'dine_in'
-                ? 'Fica pronto'
-                : 'Pronto para retirar'}{' '}
-            {d.promisedFrom && d.promisedFrom !== d.promisedTo
-              ? `entre ${formatTime(d.promisedFrom, timeZone)} e ${formatTime(d.promisedTo, timeZone)}`
-              : `por volta de ${formatTime(d.promisedTo, timeZone)}`}
-          </p>
-        ) : d.etaMin != null && d.etaMax != null && d.mode === 'delivery' ? (
-          <p className="v-muted">
-            Entrega em {d.etaMin}–{d.etaMax} min
-          </p>
-        ) : null}
-      </header>
-      <OrderProgress state={order.state} mode={d.mode} />
+      <div className="v-order-live" data-part="live">
+        <header className="v-order-head" data-part="head">
+          <p className="v-eyebrow">Pedido #{order.number}</p>
+          <h1 className="v-page-title" data-part="state">
+            {orderStateLabel(order.state, d.mode)}
+          </h1>
+          {order.scheduledFor ? (
+            <p className="v-muted" data-part="scheduled">
+              Encomenda para {formatDay(order.scheduledFor)}
+            </p>
+          ) : d.promisedTo && !TERMINAL_ORDER_STATES.has(order.state) ? (
+            <p className="v-muted" data-part="promise">
+              {d.mode === 'delivery'
+                ? 'Chega'
+                : d.mode === 'dine_in'
+                  ? 'Fica pronto'
+                  : 'Pronto para retirar'}{' '}
+              {d.promisedFrom && d.promisedFrom !== d.promisedTo
+                ? `entre ${formatTime(d.promisedFrom, timeZone)} e ${formatTime(d.promisedTo, timeZone)}`
+                : `por volta de ${formatTime(d.promisedTo, timeZone)}`}
+            </p>
+          ) : d.etaMin != null && d.etaMax != null && d.mode === 'delivery' ? (
+            <p className="v-muted">
+              Entrega em {d.etaMin}–{d.etaMax} min
+            </p>
+          ) : null}
+        </header>
+        <OrderProgress state={order.state} mode={d.mode} />
+      </div>
       <div className="v-order-grid">
         <div data-part="timeline">{timeline}</div>
         <dl className="v-order-facts" data-part="facts">
@@ -423,35 +448,37 @@ export function OrderTrackingPage({
       data-part="root"
       data-state={order.state}
     >
-      <header className="v-order-head" data-part="head">
-        <p className="v-eyebrow">
-          {order.storeName ? `${order.storeName} · ` : ''}Pedido #{order.number}
-        </p>
-        <h1 className="v-page-title" data-part="state">
-          {orderStateLabel(order.state, d.mode)}
-        </h1>
-        {order.scheduledFor ? (
-          <p className="v-muted" data-part="scheduled">
-            Encomenda para {formatDay(order.scheduledFor)}
+      <div className="v-order-live" data-part="live">
+        <header className="v-order-head" data-part="head">
+          <p className="v-eyebrow">
+            {order.storeName ? `${order.storeName} · ` : ''}Pedido #{order.number}
           </p>
-        ) : d.promisedTo && !TERMINAL_ORDER_STATES.has(order.state) ? (
-          <p className="v-muted" data-part="promise">
-            {d.mode === 'delivery'
-              ? 'Chega'
-              : d.mode === 'dine_in'
-                ? 'Fica pronto'
-                : 'Pronto para retirar'}{' '}
-            {d.promisedFrom && d.promisedFrom !== d.promisedTo
-              ? `entre ${formatTime(d.promisedFrom, timeZone)} e ${formatTime(d.promisedTo, timeZone)}`
-              : `por volta de ${formatTime(d.promisedTo, timeZone)}`}
-          </p>
-        ) : d.etaMin != null && d.etaMax != null && d.mode === 'delivery' ? (
-          <p className="v-muted">
-            Entrega em {d.etaMin}–{d.etaMax} min
-          </p>
-        ) : null}
-      </header>
-      <OrderProgress state={order.state} mode={d.mode} />
+          <h1 className="v-page-title" data-part="state">
+            {orderStateLabel(order.state, d.mode)}
+          </h1>
+          {order.scheduledFor ? (
+            <p className="v-muted" data-part="scheduled">
+              Encomenda para {formatDay(order.scheduledFor)}
+            </p>
+          ) : d.promisedTo && !TERMINAL_ORDER_STATES.has(order.state) ? (
+            <p className="v-muted" data-part="promise">
+              {d.mode === 'delivery'
+                ? 'Chega'
+                : d.mode === 'dine_in'
+                  ? 'Fica pronto'
+                  : 'Pronto para retirar'}{' '}
+              {d.promisedFrom && d.promisedFrom !== d.promisedTo
+                ? `entre ${formatTime(d.promisedFrom, timeZone)} e ${formatTime(d.promisedTo, timeZone)}`
+                : `por volta de ${formatTime(d.promisedTo, timeZone)}`}
+            </p>
+          ) : d.etaMin != null && d.etaMax != null && d.mode === 'delivery' ? (
+            <p className="v-muted">
+              Entrega em {d.etaMin}–{d.etaMax} min
+            </p>
+          ) : null}
+        </header>
+        <OrderProgress state={order.state} mode={d.mode} />
+      </div>
       <div className="v-order-grid">
         <div data-part="timeline">{timeline}</div>
         <div className="v-tracking-side">
@@ -803,7 +830,9 @@ export function ModifierPicker({
         const sel = value[g.id] ?? [];
         // a group's min/max count units: an option picked twice takes two
         const picks = Object.fromEntries(sel.map((id) => [id, quantities[id] ?? 1]));
-        const full = groupFull(g, modifierUnits(g, picks));
+        const units = modifierUnits(g, picks);
+        const full = groupFull(g, units);
+        const pending = groupMissing(g, units);
         const rule =
           g.pricingRule && !single && g.modifiers.some((m) => m.priceDeltaCents !== 0)
             ? PRICING_RULE_HINT[g.pricingRule]
@@ -833,8 +862,22 @@ export function ModifierPicker({
             data-part="group"
             data-invalid={errors[g.id] ? true : undefined}
           >
-            <legend className="v-legend">
-              {g.name} <span className="v-muted">— {groupHint(g)}</span>
+            <legend className="v-legend v-mod-legend">
+              <span className="v-mod-name">
+                {g.name}
+                {g.required && single ? null : (
+                  <span className="v-mod-hint v-muted"> {groupHint(g)}</span>
+                )}
+              </span>{' '}
+              {g.required ? (
+                <span
+                  className="v-mod-state"
+                  data-part="group-state"
+                  data-state={pending ? 'todo' : 'done'}
+                >
+                  {pending ? 'Obrigatório' : 'Pronto'}
+                </span>
+              ) : null}
             </legend>
             {rule ? (
               <p className="v-mod-rule v-muted" data-part="pricing-rule">
@@ -953,7 +996,7 @@ export function ModifierPicker({
                 if (onQtyChange && (m.maxQty ?? 1) > 1 && !single) {
                   const q = on ? (quantities[m.id] ?? 1) : 0;
                   return (
-                    <li key={m.id}>
+                    <li key={m.id} role="none">
                       <div
                         className="v-mod"
                         data-part="modifier"
@@ -995,7 +1038,7 @@ export function ModifierPicker({
                 }
                 const capped = !on && !single && full;
                 return (
-                  <li key={m.id}>
+                  <li key={m.id} role="none">
                     <button
                       type="button"
                       role={single ? 'radio' : 'checkbox'}

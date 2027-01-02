@@ -30,6 +30,8 @@ export default function OrderPage() {
           order={data.order}
           customer={data.customer}
           payments={data.payments}
+          pdvPaymentHeld={data.pdvPaymentHeld}
+          pdvPaymentLocked={data.pdvPaymentLocked}
           prepDefault={prep}
         />
       ) : error ? (

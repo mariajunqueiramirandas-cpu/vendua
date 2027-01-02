@@ -140,6 +140,7 @@ export function deliveryJson(
   priced: PricedDelivery,
   prepMinutes: number,
   now = new Date(),
+  scheduled = false,
 ) {
   const q = priced.quote;
   const at = (min: number) => new Date(now.getTime() + min * 60_000).toISOString();
@@ -156,8 +157,8 @@ export function deliveryJson(
     feeCents: q.feeCents,
     etaMin: q.etaMin,
     etaMax: q.etaMax,
-    promisedFrom: at(q.etaMin ?? prepMinutes),
-    promisedTo: at(q.etaMax ?? q.etaMin ?? prepMinutes),
+    promisedFrom: scheduled ? null : at(q.etaMin ?? prepMinutes),
+    promisedTo: scheduled ? null : at(q.etaMax ?? q.etaMin ?? prepMinutes),
   };
 }
 

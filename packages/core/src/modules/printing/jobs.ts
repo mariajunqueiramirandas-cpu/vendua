@@ -57,6 +57,7 @@ interface PrinterRow {
   last_ok_at: string | null;
   last_error: string | null;
   last_error_at: string | null;
+  archived_at: string | null;
 }
 
 export interface PrinterView {
@@ -78,6 +79,7 @@ export interface PrinterView {
   lastOkAt: string | null;
   lastError: string | null;
   lastErrorAt: string | null;
+  archivedAt: string | null;
 }
 
 /** what an agent needs to reach a printer — nothing about tickets */
@@ -91,7 +93,7 @@ export interface AgentPrinter {
 
 const PRINTER_COLS = (tx: Sql) => tx`
   id, device_id, key, kind, name, label, address, source, present, auto, paper, codepage, copies,
-  cut, last_ok_at, last_error, last_error_at`;
+  cut, last_ok_at, last_error, last_error_at, archived_at`;
 
 export function printerView(r: PrinterRow): PrinterView {
   return {
@@ -112,14 +114,25 @@ export function printerView(r: PrinterRow): PrinterView {
     lastOkAt: r.last_ok_at,
     lastError: r.last_error,
     lastErrorAt: r.last_error_at,
+    archivedAt: r.archived_at,
   };
 }
 
 export async function printersTx(tx: Sql, tenantId: string, deviceId?: string) {
   const rows = await tx<PrinterRow[]>`
     select ${PRINTER_COLS(tx)} from printers
-    where tenant_id = ${tenantId} ${deviceId ? tx`and device_id = ${deviceId}` : tx``}
+    where tenant_id = ${tenantId} and archived_at is null
+      ${deviceId ? tx`and device_id = ${deviceId}` : tx``}
     order by created_at, key`;
+  return rows.map(printerView);
+}
+
+export async function excludedPrintersTx(tx: Sql, tenantId: string, deviceId?: string) {
+  const rows = await tx<PrinterRow[]>`
+    select ${PRINTER_COLS(tx)} from printers
+    where tenant_id = ${tenantId} and archived_at is not null and present
+      ${deviceId ? tx`and device_id = ${deviceId}` : tx``}
+    order by archived_at desc, key`;
   return rows.map(printerView);
 }
 
@@ -130,7 +143,7 @@ export async function agentPrintersTx(
 ): Promise<AgentPrinter[]> {
   return tx<AgentPrinter[]>`
     select id, key, kind, coalesce(label, name) as name, address from printers
-    where tenant_id = ${tenantId} and device_id = ${deviceId}
+    where tenant_id = ${tenantId} and device_id = ${deviceId} and archived_at is null
     order by created_at, key`;
 }
 
@@ -172,7 +185,8 @@ export async function queueJobsTx(
     insert into print_jobs (tenant_id, printer_id, device_id, order_id, kind, trigger, requested_by, doc)
     select ${tenantId}, p.id, p.device_id, ${job.orderId ?? null}, ${job.kind}, ${job.trigger},
            ${job.requestedBy ?? null}, ${job.doc === undefined ? null : tx.json(job.doc as never)}
-    from printers p where p.tenant_id = ${tenantId} and p.id = any(${printerIds}::uuid[])
+    from printers p
+    where p.tenant_id = ${tenantId} and p.archived_at is null and p.id = any(${printerIds}::uuid[])
     on conflict (printer_id, order_id) where trigger in ('placed', 'confirmed') do nothing
     returning id`;
   return rows.map((r) => r.id);
@@ -200,7 +214,7 @@ export async function enqueueOrderPrintTx(
       const printers = await sp<{ id: string }[]>`
         select p.id from printers p
         left join store_settings s on s.tenant_id = p.tenant_id
-        where p.tenant_id = ${tenantId} and p.auto
+        where p.tenant_id = ${tenantId} and p.auto and p.archived_at is null
           and (${trigger} = 'confirmed' or coalesce(s.print_on, 'confirmed') = 'placed')`;
       if (printers.length === 0 || !(await planHas(sp, tenantId, 'printing'))) return 0;
       const ids = await queueJobsTx(
@@ -249,6 +263,12 @@ export async function claimDueJobsTx(
       and o.tenant_id = j.tenant_id and o.id = j.order_id
       and o.state in ('cancelled', 'refunded')`;
   await tx`
+    update print_jobs j set status = 'expired', finished_at = now(), error = 'Impressora excluída'
+    from printers p
+    where j.tenant_id = ${tenantId} and j.device_id = ${deviceId}
+      and j.status in ('pending', 'sent')
+      and p.id = j.printer_id and p.archived_at is not null`;
+  await tx`
     update print_jobs set status = 'failed', finished_at = now(),
            error = 'O aparelho não confirmou a impressão'
     where tenant_id = ${tenantId} and device_id = ${deviceId} and status = 'sent'
@@ -276,7 +296,7 @@ export async function claimDueJobsTx(
     select j.id, j.printer_id, j.order_id, j.kind, j.doc, j.created_at,
            coalesce(p.label, p.name) as printer_name, p.paper, p.codepage, p.copies, p.cut
     from print_jobs j join printers p on p.id = j.printer_id
-    where j.tenant_id = ${tenantId} and j.device_id = ${deviceId}
+    where j.tenant_id = ${tenantId} and j.device_id = ${deviceId} and p.archived_at is null
       and (j.status = 'pending'
            or (j.status = 'sent' and j.sent_at < now() - make_interval(secs => ${RESEND_AFTER_S})))
     order by j.created_at, j.id
@@ -435,7 +455,7 @@ export async function printTroubleTx(tx: Sql, tenantId: string) {
     from print_jobs j
       join orders o on o.tenant_id = j.tenant_id and o.id = j.order_id
       join printers p on p.id = j.printer_id
-    where j.tenant_id = ${tenantId} and j.kind = 'order'
+    where j.tenant_id = ${tenantId} and j.kind = 'order' and p.archived_at is null
       and o.state in ('placed', 'confirmed', 'preparing', 'ready', 'out_for_delivery')
       and (
         (j.status = 'failed' and j.finished_at > now() - interval '3 hours')
@@ -466,6 +486,7 @@ export async function reportPrintersTx(
   printers: ReportedPrinter[],
 ) {
   for (const p of printers) {
+    // archived_at is intentionally untouched so excluded printers stay excluded across rescans
     await tx`
       insert into printers (tenant_id, device_id, key, kind, name, address, source, present)
       values (${tenantId}, ${deviceId}, ${p.key}, ${p.kind}, ${p.name}, ${p.address}, 'agent', true)

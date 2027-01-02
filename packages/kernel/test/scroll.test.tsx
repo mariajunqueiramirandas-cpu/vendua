@@ -57,6 +57,46 @@ test('a #hash scrolls to its element, not the top', () => {
   expect(calls).toHaveLength(0);
 });
 
+test('a new page with a #hash starts at its top while the element is on its way', () => {
+  act(() => void nav('/outra#ainda-nao'));
+  expect(calls).toEqual([0]);
+});
+
+test('back holds the saved place while the page settles, until the visitor touches it', async () => {
+  let y = 0;
+  const was = Object.getOwnPropertyDescriptor(window, 'scrollY');
+  Object.defineProperty(window, 'scrollY', { configurable: true, get: () => y });
+  window.scrollTo = ((o: ScrollToOptions) => {
+    calls.push(o.top ?? -1);
+    y = o.top ?? 0;
+  }) as typeof window.scrollTo;
+  const tick = () => act(async () => new Promise((r) => setTimeout(r, 30)));
+  const grow = () => document.body.append(document.createElement('i'));
+  try {
+    y = 700;
+    window.dispatchEvent(new Event('scroll'));
+    // left at once: the position is written even though its frame never came
+    act(() => void nav('/sacola'));
+    expect(y).toBe(0);
+    act(() => void nav(-1));
+    expect(y).toBe(700);
+    // late layout above the fold pushed the page (scroll anchoring)
+    y = 712;
+    grow();
+    await tick();
+    expect(y).toBe(700);
+    window.dispatchEvent(new Event('wheel'));
+    y = 300;
+    grow();
+    await tick();
+    expect(y).toBe(300);
+  } finally {
+    document.querySelectorAll('body > i').forEach((el) => el.remove());
+    if (was) Object.defineProperty(window, 'scrollY', was);
+    sessionStorage.clear();
+  }
+});
+
 test('back to an unvisited position goes to the top', () => {
   act(() => void nav('/sacola'));
   calls.length = 0;

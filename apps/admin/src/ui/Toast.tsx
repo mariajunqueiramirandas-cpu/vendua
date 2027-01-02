@@ -56,6 +56,12 @@ function remove(id: number) {
   emit();
 }
 
+/** drops them all at once, with no exit (tests: the list outlives the screen) */
+export function clearToasts() {
+  items = [];
+  emit();
+}
+
 function useToasts() {
   return useSyncExternalStore(
     (fn) => {
@@ -261,7 +267,7 @@ export function Toaster() {
       aria-live="polite"
       data-no-pull
       style={bar ? ({ '--bar-h': `${bar}px` } as React.CSSProperties) : undefined}
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar-h,calc(72px+env(safe-area-inset-bottom)))+var(--kb,0px)+16px)] z-[70] flex flex-col items-center gap-2 px-4 max-md:[html:not([data-kb]):has([data-action-bar])_&]:bottom-[calc(var(--tabbar-h,calc(72px+env(safe-area-inset-bottom)))+var(--bar-h,80px)+16px)] md:bottom-6 md:left-auto md:right-[calc(var(--dock-w,0px)+1.5rem)] md:w-[420px] md:items-end"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar-h,calc(72px+env(safe-area-inset-bottom)))+var(--kb,0px)+16px)] z-[70] flex flex-col items-center gap-2 px-4 max-md:[html:not([data-kb]):has([data-action-bar])_&]:bottom-[calc(var(--tabbar-h,calc(72px+env(safe-area-inset-bottom)))+var(--bar-h,80px)+16px)] max-lg:[html:not([data-kb]):has([data-step-bar])_&]:bottom-[calc(var(--step-bar-h,80px)+16px)] md:bottom-6 md:left-auto md:right-[calc(var(--dock-w,0px)+1.5rem)] md:w-[420px] md:items-end"
     >
       {list.map((t) => (
         <One key={t.id} t={t} />

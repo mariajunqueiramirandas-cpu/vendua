@@ -13,7 +13,7 @@ import {
 } from '../hooks.ts';
 import { CheckoutButton, useNavigateTo } from '../primitives.tsx';
 import { Slot } from '../slot.tsx';
-import { showError, showInfo } from '../errors.ts';
+import { showError } from '../errors.ts';
 import { useKernel } from '../provider.tsx';
 import { resolvePaths } from '../config.ts';
 import { ITEM_NOTE_MAX, type Cart, type CartItem, type QuoteResult } from '../api.ts';
@@ -74,47 +74,6 @@ function Line({
         void run(() => mutations.setNote(item.id, note));
       }}
     />
-  );
-}
-
-/** "Mandar sacola": a Core share code as a link — native share sheet, else clipboard. */
-function ShareCart() {
-  const { mutations } = useCart();
-  const { vocabulary } = useCopy();
-  const [pending, setPending] = useState(false);
-  const share = async () => {
-    setPending(true);
-    try {
-      const { url } = await mutations.share();
-      const nav = globalThis.navigator as Navigator | undefined;
-      if (nav?.share) {
-        await nav.share({ title: vocabulary.yourBag, url }).catch(() => {});
-      } else if (nav?.clipboard?.writeText) {
-        await nav.clipboard.writeText(url);
-        showInfo(
-          'share',
-          `Link ${vocabulary.ofBag} copiado`,
-          'Abra em outro aparelho ou mande para alguém.',
-        );
-      } else {
-        showInfo('share', `Copie o link ${vocabulary.ofBag}`, url);
-      }
-    } catch (err) {
-      showError(err);
-    } finally {
-      setPending(false);
-    }
-  };
-  return (
-    <button
-      type="button"
-      className="v-link-btn"
-      data-vendua="share-cart"
-      disabled={pending}
-      onClick={() => void share()}
-    >
-      {pending ? 'Gerando link…' : `Mandar ${vocabulary.bag} por link`}
-    </button>
   );
 }
 
@@ -471,7 +430,6 @@ export function CartContents({
             <DeliveryEstimate cart={cart} currency={currency} showMinOrder={showMinOrder} />
           )}
           <Coupon currency={currency} />
-          <ShareCart />
         </>
       }
       checkout={

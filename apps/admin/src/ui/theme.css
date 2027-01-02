@@ -1144,3 +1144,28 @@ html:is([data-vt-morph='order'], [data-vt-morph='customer'])::view-transition-ne
     border: 1px solid CanvasText;
   }
 }
+
+/* ── the onboarding's shop front (features/onboarding) ── */
+/* the store's awning, hung over its strip on phones, its window on a desktop and the launch: stripes
+   in the store's own colour (--awning) with a scalloped hem, each scallop one stripe wide */
+@utility awning {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--awning, var(--stage)) 0 var(--awning-w, 14px),
+    color-mix(in srgb, var(--awning, var(--stage)) 16%, var(--on-stage)) var(--awning-w, 14px)
+      calc(var(--awning-w, 14px) * 2)
+  );
+  mask:
+    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - var(--awning-w, 14px) / 2) no-repeat,
+    radial-gradient(
+        circle at 50% calc(100% - var(--awning-w, 14px) / 2),
+        #000 calc(var(--awning-w, 14px) / 2 - 0.5px),
+        transparent calc(var(--awning-w, 14px) / 2)
+      )
+      0 0 / var(--awning-w, 14px) 100% repeat-x;
+}
+@media (forced-colors: active) {
+  .awning {
+    border-bottom: 2px solid CanvasText;
+  }
+}

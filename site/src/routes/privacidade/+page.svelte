@@ -202,7 +202,7 @@
         <p>
           O cadastro da loja acontece no painel da Venduá, fora deste site: lá você informa o seu
           nome, o seu e-mail e o seu WhatsApp. Esta página fala só do site. Dúvidas sobre os dados
-          da sua loja chegam pelos endereços abaixo.
+          da sua loja chegam pelo endereço abaixo.
         </p>
         {#if googleTag}
           <p>

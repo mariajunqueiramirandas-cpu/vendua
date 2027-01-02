@@ -317,8 +317,11 @@ export function Incoming({
                   #{t.number}
                 </p>
                 <p className={cn('t-caption mt-1', late ? 'font-bold text-warning' : 'text-muted')}>
-                  {t.items.reduce((n, i) => n + i.qty, 0)} itens ·{' '}
-                  {age < 1 ? 'agora' : `há ${age} min`}
+                  {(() => {
+                    const totalQty = t.items.reduce((n, i) => n + i.qty, 0);
+                    return `${totalQty} ${totalQty === 1 ? 'item' : 'itens'}`;
+                  })()}{' '}
+                  · {age < 1 ? 'agora' : `há ${age} min`}
                 </p>
               </div>
               <div
@@ -358,6 +361,9 @@ const AT_COUNTER: Partial<Record<OrderPayMethod, string>> = {
   card_on_delivery: 'cartão',
   meal_voucher: 'vale-refeição',
   pix: 'Pix',
+  credit: 'crédito',
+  debit: 'débito',
+  voucher: 'vale-refeição',
 };
 
 /** The pass: what's ready, waiting for the courier or the customer. */
