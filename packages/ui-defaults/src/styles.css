@@ -3304,16 +3304,26 @@
       font-size: 0.9375rem;
     }
   }
-  /* phones: status already lives in the closed banner and hero, and sdk:bag-bar carries the bag
-     at thumb reach — keeping the top bar clean so the store's full name fits without ellipsis */
+  /* phones: status already lives in the closed banner and hero. When sdk:bag-bar is in the layout
+     it carries the bag at thumb reach on browse/orders routes, and cart/checkout already are the
+     bag — so hide the top cart button everywhere except product pages with items (where the buy bar
+     replaces sdk:bag-bar). */
   @media (max-width: 719px) {
     .v-header-actions [data-vendua='store-status'] {
       display: none;
     }
-    body:has([data-section='sdk:bag-bar']) .v-header-actions .v-cart-pill {
+    body:has([data-section='sdk:bag-bar']):not(:has(main[data-page='product']))
+      .v-header-actions
+      .v-cart-pill,
+    body:has([data-section='sdk:bag-bar'])
+      .v-header-actions
+      .v-cart-pill:has(> .v-cart-count[data-empty]) {
       display: none;
     }
-    body:has([data-section='sdk:bag-bar']) .v-header-actions:not(:has([data-area='actions'])) {
+    body:has([data-section='sdk:bag-bar']):not(:has(main[data-page='product']))
+      .v-header-actions:not(:has([data-area='actions'])),
+    body:has([data-section='sdk:bag-bar']):has(.v-cart-pill > .v-cart-count[data-empty])
+      .v-header-actions:not(:has([data-area='actions'])) {
       display: none;
     }
     .v-header .v-cart-label {
