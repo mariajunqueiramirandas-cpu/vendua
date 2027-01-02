@@ -215,9 +215,7 @@
     user-select: none;
     transition:
       transform 260ms var(--_v-spring),
-      box-shadow 260ms var(--_v-spring),
-      background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      border-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+      box-shadow 260ms var(--_v-spring);
   }
   .v-btn-accent {
     background:
@@ -388,9 +386,7 @@
     font-weight: 700;
     line-height: 1.2;
     text-decoration: none;
-    transition:
-      background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      transform 260ms var(--_v-spring);
+    transition: transform 260ms var(--_v-spring);
   }
   .v-line-actions .v-link-btn {
     padding-inline: 10px;
@@ -1449,10 +1445,7 @@
     color: var(--v-color-text, #1c1b1a);
     font: inherit;
     font-size: max(16px, 1em); /* under 16px iOS zooms the page on focus */
-    transition:
-      border-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+    transition: box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
   }
   .v-input::placeholder {
     color: color-mix(in srgb, var(--v-color-muted, #6e6a64) 80%, transparent);
