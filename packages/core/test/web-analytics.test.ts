@@ -325,6 +325,46 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('web analytics (db)', () => {
     expect(s.totals.avgTicketCents).toBeGreaterThan(0);
   });
 
+  test('the cross-store funnel is cumulative and counts only storefront orders', async () => {
+    const staff = { 'x-vendua-control': 'ctl' };
+    const read = async () => {
+      const r = await app.request('/control/v1/analytics/storefronts?days=7', { headers: staff });
+      expect(r.status).toBe(200);
+      return (await r.json()) as {
+        stores: { slug: string; carts: number; checkouts: number; ordered: number }[];
+      };
+    };
+    const row = (r: Awaited<ReturnType<typeof read>>) => {
+      const found = r.stores.find((s) => s.slug === slug);
+      expect(found).toBeDefined();
+      return found!;
+    };
+    // a marker view, so the store's row exists even when this test runs alone
+    await sql`
+      insert into analytics_events (tenant_id, name, at, session_id, props)
+      values (${tenantId}, 'page_view', now(), ${`pv-${run}`}, '{}')
+    `;
+    const before = row(await read());
+    await sql.begin(async (tx) => {
+      await tx`select set_config('vendua.tenant_id', ${tenantId}, true)`;
+      await tx`
+        insert into analytics_events (tenant_id, name, at, session_id, props) values
+          (${tenantId}, 'add_to_cart', now(), ${`qa-${run}`}, '{}'),
+          (${tenantId}, 'checkout_step', now(), ${`dc-${run}`}, ${tx.json({ step: 'dados' })}),
+          (${tenantId}, 'order_placed', now(), ${`wa-${run}`}, ${tx.json({ source: 'whatsapp_agent' })}),
+          (${tenantId}, 'order_placed', now(), ${`tp-${run}`}, ${tx.json({ source: 'table_qr' })}),
+          (${tenantId}, 'order_placed', now(), ${`syn-${run}`}, '{}')
+      `;
+    });
+    const after = row(await read());
+    // a quick-add and a direct /checkout load count from the stage they reached on
+    expect(after.carts - before.carts).toBe(2);
+    expect(after.checkouts - before.checkouts).toBe(1);
+    expect(after.carts).toBeGreaterThanOrEqual(after.checkouts);
+    // only the storefront's channels count as orders; a row with no source reads as storefront
+    expect(after.ordered - before.ordered).toBe(2);
+  });
+
   test('persistent site IDs count browsers across sessions; invalid IDs use the daily estimate', async () => {
     const visitorId = crypto.randomUUID();
     const path = `/t-${run}/returning`;

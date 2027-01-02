@@ -317,47 +317,94 @@ export function Heatmap({
   );
 }
 
-/** Ordered stages as horizontal bars with step-to-step conversion. */
+/** `value` as a share of `of`, in words: null when there is nothing to compare with (an empty
+    step before, or a count that outgrew it), never a rounded "0%" or "100%" that isn't one. */
+export function shareLabel(value: number, of: number): string | null {
+  if (of <= 0 || value < 0 || value > of) return null;
+  const pct = Math.round((value / of) * 100);
+  if (value > 0 && pct === 0) return '<1%';
+  if (value < of && pct === 100) return '99%';
+  return `${pct}%`;
+}
+
+/** Bar width for `value` against `top`, kept in [0, 100]; a small count still shows a sliver. */
+export const barWidth = (value: number, top: number) =>
+  value > 0 && top > 0 ? Math.min(100, Math.max(2, (value / top) * 100)) : 0;
+
+// under this many at the top, one person is a "drop": nothing is called out
+const MIN_FOR_DROP = 20;
+
+/**
+ * Ordered stages as horizontal bars with step-to-step conversion. Behind each bar, a lighter one
+ * shows how far the step before reached, so what was lost between the two is visible; the step
+ * that lost the most says so.
+ */
 export function Funnel({
   title,
   summary,
   steps,
+  unit = 'sessões',
 }: {
   title: ReactNode;
   summary: string;
   steps: { label: string; value: number }[];
+  /** what is counted: the table's column head */
+  unit?: string;
 }) {
-  const top = Math.max(1, steps[0]?.value ?? 1);
+  const top = steps[0]?.value ?? 0;
+  const lost = steps.map((s, i) => (i ? Math.max(0, steps[i - 1]!.value - s.value) : 0));
+  const most = Math.max(0, ...lost);
+  const worst = top >= MIN_FOR_DROP && most > 0 ? lost.indexOf(most) : -1;
   return (
     <ChartFrame
       title={title}
       summary={summary}
-      table={{ head: ['etapa', 'pessoas'], rows: steps.map((s) => [s.label, s.value]) }}
+      table={{
+        head: ['etapa', unit],
+        rows: steps.map((s) => [s.label, s.value.toLocaleString('pt-BR')]),
+      }}
     >
-      <ol className="space-y-2.5">
+      <ol className="space-y-4">
         {steps.map((s, i) => {
-          const prev = i ? steps[i - 1]!.value : null;
-          const rate = prev ? Math.round((s.value / Math.max(1, prev)) * 100) : null;
+          const prev = i ? steps[i - 1]!.value : 0;
+          const share = i ? shareLabel(s.value, prev) : null;
           return (
-            <li key={s.label}>
-              <div className="t-body mb-1 flex items-baseline justify-between gap-3">
-                <span>{s.label}</span>
-                <span className="tnum">
-                  <span className="font-semibold">{s.value.toLocaleString('pt-BR')}</span>
-                  {rate !== null ? (
-                    <span className="t-caption ml-2 text-muted">{rate}% da etapa anterior</span>
-                  ) : null}
+            <li key={s.label} data-worst={i === worst || undefined}>
+              <div className="t-body flex items-baseline justify-between gap-3">
+                <span className="min-w-0">{s.label}</span>
+                <span className="tnum shrink-0 font-semibold">
+                  {s.value.toLocaleString('pt-BR')}
                 </span>
               </div>
-              <div className="h-3 rounded-full bg-sunken">
+              <div className="relative mt-1.5 h-3 overflow-hidden rounded-full bg-sunken">
+                {lost[i] ? (
+                  <div
+                    className={cn(
+                      'absolute inset-y-0 left-0 rounded-full',
+                      i === worst ? 'bg-warning/25' : 'bg-(--chart)/25',
+                    )}
+                    style={{ width: `${barWidth(prev, top)}%` }}
+                  />
+                ) : null}
                 <div
-                  className="h-3 rounded-full"
-                  style={{
-                    width: `${Math.max(s.value ? 2 : 0, (s.value / top) * 100)}%`,
-                    background: i === steps.length - 1 ? 'var(--chart-now)' : 'var(--chart)',
-                  }}
+                  data-bar
+                  className={cn(
+                    'absolute inset-y-0 left-0 rounded-full',
+                    i === steps.length - 1 ? 'bg-(--chart-now)' : 'bg-(--chart)',
+                  )}
+                  style={{ width: `${barWidth(s.value, top)}%` }}
                 />
               </div>
+              {share ? (
+                <div className="t-caption tnum mt-1 flex flex-wrap justify-between gap-x-3 text-muted">
+                  <span>{share} da etapa anterior</span>
+                  {i === worst ? (
+                    <span className="font-semibold text-warning">
+                      maior queda: −{most.toLocaleString('pt-BR')}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
             </li>
           );
         })}

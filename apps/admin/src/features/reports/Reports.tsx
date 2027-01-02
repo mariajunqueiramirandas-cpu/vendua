@@ -11,7 +11,7 @@ import { useStoreQuery } from '../store/StatusPill.tsx';
 import { qk } from '../../lib/query.ts';
 import { ButtonLink } from '../../ui/Button.tsx';
 import { Card, Section } from '../../ui/Card.tsx';
-import { ColumnChart, Funnel, Heatmap, RankBars } from '../../ui/charts.tsx';
+import { ColumnChart, Heatmap, RankBars } from '../../ui/charts.tsx';
 import { cn } from '../../ui/cn.ts';
 import { EmptyState, ErrorState } from '../../ui/feedback.tsx';
 import { Chips, TextInput } from '../../ui/fields.tsx';
@@ -20,6 +20,7 @@ import { PageBody, PageHeader } from '../../ui/Page.tsx';
 import { SectionNav } from '../../ui/SectionNav.tsx';
 import { ReportsSkeleton } from '../../ui/skeletons.tsx';
 import { CmvSection } from './Cmv.tsx';
+import { FunnelCard } from './FunnelCard.tsx';
 import { DEFAULT_PERIOD, isPeriod, PERIODS, reportsQuery } from './range.ts';
 import { platform } from '../../platform/index.ts';
 
@@ -192,40 +193,7 @@ export default function Reports() {
               />
             </Card>
             <Card as="section" id="r-funil" aria-label="do olhar ao pedido" className="p-5">
-              <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {[
-                  ['Visualizações', data.funnel.pageviews],
-                  ['Sessões', data.funnel.visits],
-                  ['Navegadores únicos', data.funnel.uniqueVisitors],
-                  ['Navegadores que voltaram', data.funnel.returningVisitors],
-                ].map(([label, value], i) => (
-                  <div key={label}>
-                    <dt className="text-sm text-muted-foreground">{label}</dt>
-                    <dd className="font-semibold tabular-nums">
-                      {i >= 2 && data.funnel.uniqueVisitors === 0 && data.funnel.visits > 0
-                        ? '—'
-                        : num(Number(value))}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-              {data.funnel.unlinkedViews > 0 && (
-                <p className="mb-4 text-sm text-muted-foreground">
-                  {num(data.funnel.unlinkedViews)} visualizações sem código de navegador não entram
-                  nas duas últimas métricas. Sessões antigas eram contadas por aba.
-                </p>
-              )}
-              <Funnel
-                title="Do olhar ao pedido"
-                summary={funnelSummary(data)}
-                steps={[
-                  { label: 'Sessões na loja', value: data.funnel.visits },
-                  { label: 'Viram um produto', value: data.funnel.productViews },
-                  { label: 'Montaram sacola', value: data.funnel.carts },
-                  { label: 'Foram pagar', value: data.funnel.checkouts },
-                  { label: 'Pediram', value: data.funnel.orders },
-                ]}
-              />
+              <FunnelCard funnel={data.funnel} />
             </Card>
             <Card as="section" id="r-produtos" aria-label="mais vendidos" className="p-5">
               <RankBars
@@ -363,12 +331,6 @@ function outOfZoneSummary(d: R) {
 function best(d: R) {
   const b = [...d.series].sort((a, b) => b.revenueCents - a.revenueCents)[0];
   return b && b.revenueCents ? `${dateShort(b.date)} (${money(b.revenueCents)})` : '—';
-}
-
-function funnelSummary(d: R) {
-  if (!d.funnel.visits) return 'Ainda sem sessões medidas nesse período.';
-  const rate = ((d.funnel.orders / d.funnel.visits) * 100).toFixed(1).replace('.', ',');
-  return `${rate} pedidos a cada 100 sessões medidas.`;
 }
 
 function peak(d: R) {

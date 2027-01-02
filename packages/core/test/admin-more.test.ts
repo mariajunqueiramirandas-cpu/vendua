@@ -19,7 +19,8 @@ import {
   parseAvailabilitySchedule,
   scheduleOpen,
 } from '../src/modules/catalog.ts';
-import { migrate } from '../src/platform/db.ts';
+import { migrate, withTenant } from '../src/platform/db.ts';
+import { placeOrderTx } from '../src/modules/place-order.ts';
 
 const Img = (
   Bun as unknown as {
@@ -1194,6 +1195,111 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('merchant admin, Track A (db)', 
       carts: before.body.funnel.carts + 1,
       checkouts: before.body.funnel.checkouts + 1,
     });
+  });
+
+  test('Relatórios: the funnel stages are cumulative and the checkout steps break down', async () => {
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const report = () => owner('GET', `/reports?from=${day}&to=${day}`);
+    const before = await report();
+    // a quick-add that never saw a product page, a direct /checkout load, a full run through
+    // every step, and a plain browse
+    const quickAdd = crypto.randomUUID();
+    const direct = crypto.randomUUID();
+    const full = crypto.randomUUID();
+    const browse = crypto.randomUUID();
+    await sql`
+      insert into analytics_events (tenant_id, name, at, session_id, props) values
+        (${tenantId}, 'add_to_cart', now(), ${quickAdd}, '{}'),
+        (${tenantId}, 'checkout_step', now(), ${direct}, ${sql.json({ step: 'dados' })}),
+        (${tenantId}, 'checkout_step', now(), ${full}, ${sql.json({ step: 'dados' })}),
+        (${tenantId}, 'checkout_step', now(), ${full}, ${sql.json({ step: 'entrega' })}),
+        (${tenantId}, 'checkout_step', now(), ${full}, ${sql.json({ step: 'pagamento' })}),
+        (${tenantId}, 'payment_submit', now(), ${full}, '{}'),
+        (${tenantId}, 'page_view', now(), ${browse}, '{}')
+    `;
+    const after = await report();
+    expect(after.status).toBe(200);
+    const f = after.body.funnel;
+    const b = before.body.funnel;
+    // each stage counts every session that reached it or went past it
+    expect(f.visits - b.visits).toBe(4);
+    expect(f.pageviews - b.pageviews).toBe(1);
+    expect(f.productViews - b.productViews).toBe(3);
+    expect(f.carts - b.carts).toBe(3);
+    expect(f.checkouts - b.checkouts).toBe(2);
+    expect(f.checkoutSteps.dados - b.checkoutSteps.dados).toBe(2);
+    expect(f.checkoutSteps.entrega - b.checkoutSteps.entrega).toBe(1);
+    expect(f.checkoutSteps.pagamento - b.checkoutSteps.pagamento).toBe(1);
+    expect(f.checkoutSteps.submitted - b.checkoutSteps.submitted).toBe(1);
+    // monotonic by construction
+    expect(f.visits).toBeGreaterThanOrEqual(f.productViews);
+    expect(f.productViews).toBeGreaterThanOrEqual(f.carts);
+    expect(f.carts).toBeGreaterThanOrEqual(f.checkouts);
+    expect(f.checkoutSteps.dados).toBeGreaterThanOrEqual(f.checkoutSteps.entrega);
+    expect(f.checkoutSteps.entrega).toBeGreaterThanOrEqual(f.checkoutSteps.pagamento);
+    expect(f.checkoutSteps.pagamento).toBeGreaterThanOrEqual(f.checkoutSteps.submitted);
+    // the raw step counts stay nested under checkoutSteps, never top-level keys
+    expect(f.checkoutDados).toBeUndefined();
+    expect(f.checkoutEntrega).toBeUndefined();
+    expect(f.checkoutPagamento).toBeUndefined();
+    expect(f.checkoutSubmitted).toBeUndefined();
+  });
+
+  test('Relatórios: only storefront channels count as funnel orders', async () => {
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const report = () => owner('GET', `/reports?from=${day}&to=${day}`);
+    const before = await report();
+
+    // a storefront order, placed through the public checkout: emitted with its source
+    const placed = await checkout();
+    const storefrontEvents = await sql<{ props: { source?: string } }[]>`
+      select props from analytics_events
+      where tenant_id = ${tenantId} and name = 'order_placed'
+        and props ->> 'order_id' = ${placed.order.id}
+    `;
+    expect(storefrontEvents).toHaveLength(1);
+    expect(storefrontEvents[0]!.props.source).toBe('storefront');
+
+    // an agent order: placeOrderTx writes no funnel event for a non-storefront source
+    const s = await call('POST', '/checkout/v1/session', undefined, { host });
+    const auth = { host, authorization: `Bearer ${s.body.sessionToken}` };
+    expect(
+      (await call('POST', '/checkout/v1/cart/items', { productId: basicProduct, qty: 1 }, auth))
+        .status,
+    ).toBe(200);
+    const agentOrderId = await withTenant(sql, tenantId, (tx) =>
+      placeOrderTx(
+        tx,
+        tenantId,
+        s.body.cart.id,
+        {
+          customer: { name: 'Rita Alves', phone: '(22) 97777-6666' },
+          delivery: { mode: 'pickup' },
+          payment: { method: 'cash' },
+        },
+        new Date(),
+        undefined,
+        { source: 'whatsapp_agent' },
+      ),
+    );
+    const agentEvents = await sql<{ n: number }[]>`
+      select count(*)::int as n from analytics_events
+      where tenant_id = ${tenantId} and name = 'order_placed'
+        and props ->> 'order_id' = ${agentOrderId}
+    `;
+    expect(agentEvents[0]!.n).toBe(0);
+
+    // historical rows: the agent's order named in props (its source read through the orders
+    // table), a plan order carrying its own source, and a synthetic row with empty props
+    await sql`
+      insert into analytics_events (tenant_id, name, at, session_id, props) values
+        (${tenantId}, 'order_placed', now(), ${crypto.randomUUID()}, ${sql.json({ order_id: agentOrderId })}),
+        (${tenantId}, 'order_placed', now(), ${crypto.randomUUID()}, ${sql.json({ source: 'plan' })}),
+        (${tenantId}, 'order_placed', now(), ${crypto.randomUUID()}, '{}')
+    `;
+    const after = await report();
+    // the storefront order and the synthetic row count; the agent's and the plan's don't
+    expect(after.body.funnel.orders - before.body.funnel.orders).toBe(2);
   });
 
   test('Relatórios: zone conversion from delivery quotes, places outside every zone', async () => {

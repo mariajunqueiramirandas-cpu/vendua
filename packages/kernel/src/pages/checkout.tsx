@@ -423,6 +423,11 @@ export function CheckoutPage() {
   const [syncing, setSyncing] = useState(false);
   const submitting = useRef(false);
   const stepStarted = useRef(Date.now());
+  // one `checkout_step` per (cart, step): a refetch of the same cart must not re-emit the step
+  // the shopper is on, and a loading, empty or completed cart is not a checkout — no event
+  const stepEmitted = useRef<string | null>(null);
+  const checkoutActive = cart?.status === 'open' && cart.items.length > 0;
+  const checkoutWasActive = useRef(false);
   // Kernel 1.21 — "me lembre pelo WhatsApp": the phone Core holds the consent for (null = none)
   const [reminder, setReminder] = useState<string | null>(() => restored?.reminder ?? null);
   const reminderOffered = !!store?.cartReminder && !atTable && isValidPhone(draft.phone);
@@ -453,9 +458,20 @@ export function CheckoutPage() {
   }, [draft.phone, reminder, reminderOffered]);
 
   useEffect(() => {
+    if (!checkoutActive) {
+      checkoutWasActive.current = false;
+      stepEmitted.current = null;
+      return;
+    }
+    const key = `${cart?.id}:${step}`;
+    if (stepEmitted.current === key) return;
+    stepEmitted.current = key;
+    // the step's clock starts when checkout becomes active, not when the page opened
+    if (!checkoutWasActive.current) stepStarted.current = Date.now();
+    checkoutWasActive.current = true;
     emit('checkout_step', { step, duration_ms: Date.now() - stepStarted.current });
     stepStarted.current = Date.now();
-  }, [step]);
+  }, [checkoutActive, cart?.id, step]);
 
   // keep the answers for a reload; never once the order is placed (the session moved on)
   useEffect(() => {
