@@ -260,8 +260,14 @@ jobs:
           if [ "${#dirs[@]}" -eq 0 ]; then exit 0; fi
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          pids=()
+          max_jobs="$(nproc 2>/dev/null || echo 4)"
+          running=0
+          failed=0
           for i in "${!dirs[@]}"; do
+            while [ "$running" -ge "$max_jobs" ]; do
+              if ! wait -n; then failed=1; fi
+              running=$((running - 1))
+            done
             dir="${dirs[$i]}"
             (
               echo "=== build $dir ==="
@@ -269,11 +275,13 @@ jobs:
               # storefront artifacts must be a valid compat-matrix row (K16)
               if [ -f "$dir/vendua.config.ts" ]; then bunx vendua-conformance manifest "$dir"; fi
             ) > "$tmp/$i.log" 2>&1 &
-            pids+=($!)
+            running=$((running + 1))
           done
-          failed=0
-          for i in "${!pids[@]}"; do
-            if ! wait "${pids[$i]}"; then failed=1; fi
+          while [ "$running" -gt 0 ]; do
+            if ! wait -n; then failed=1; fi
+            running=$((running - 1))
+          done
+          for i in "${!dirs[@]}"; do
             cat "$tmp/$i.log"
           done
           exit "$failed"
