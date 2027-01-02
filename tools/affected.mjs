@@ -89,6 +89,8 @@ export function mapFiles(
   let allStorefronts = false;
   let ciChanged = false;
   let rootChanged = false;
+  let igSidecar = false;
+  let stt = false;
   for (const f of files) {
     const parts = f.split('/');
     const [top, second] = parts;
@@ -105,6 +107,9 @@ export function mapFiles(
       }
     } else if (top === 'apps') {
       if (depth > 2) packages.add(`apps/${second}`);
+    } else if (top === 'services') {
+      if (second === 'ig-sidecar') igSidecar = true;
+      else if (second === 'stt') stt = true;
     } else if (top === 'site') {
       packages.add('site');
     } else if (SHARED_ROOT_FILES.has(f)) {
@@ -138,6 +143,8 @@ export function mapFiles(
     smoke,
     adminGate: ciChanged || rootChanged || [...ADMIN_INPUTS].some(touches),
     edgeSmoke: ciChanged || rootChanged || [...EDGE_INPUTS].some(touches),
+    igSidecar: ciChanged || igSidecar,
+    stt: ciChanged || stt,
   };
 }
 

@@ -24,9 +24,15 @@
 >
   <div class="hero">
     <div class="words">
-      <h1 id="inicio-t">
-        <span class="sr-only">Venduá: </span>Seu delivery próprio, sem comissão por pedido.
-      </h1>
+      <div class="headline">
+        <h1 id="inicio-t">
+          <span class="sr-only">Venduá: </span>Seu delivery próprio, sem comissão por pedido.
+        </h1>
+        <div class="greeting" aria-hidden="true">
+          <span class="sun-badge"></span>
+          <Dua pose="boas-vindas" eager size={180} />
+        </div>
+      </div>
       <p class="t-lede">
         O cliente abre o seu link, escolhe e paga. O pedido toca no seu celular, com entrega,
         encomenda e cozinha no mesmo app. No Bandeira, o Duá ainda vende no WhatsApp com IA.
@@ -78,10 +84,35 @@
     justify-items: start;
     gap: clamp(14px, 1.8vw, 26px);
   }
+  .headline {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) auto;
+    align-items: end;
+    gap: clamp(8px, 3vw, 28px);
+    max-width: 100%;
+  }
   h1 {
     max-width: 13ch;
-    font: 700 clamp(2.25rem, 1.05rem + 5.2vw, 4.5rem) / 0.98 var(--font-display);
+    font: 700 clamp(2rem, 0.95rem + 4.9vw, 4.5rem) / 0.98 var(--font-display);
     letter-spacing: -0.05em;
+  }
+  .greeting {
+    position: relative;
+    isolation: isolate;
+    width: clamp(88px, 30vw, 172px);
+    flex-shrink: 0;
+    margin-bottom: -4px;
+  }
+  .greeting .sun-badge {
+    position: absolute;
+    inset: 10% 8% 6%;
+    z-index: -1;
+    border-radius: 50%;
+    background: var(--sun-rise);
+  }
+  .greeting :global(.dua) {
+    display: block;
+    width: 100%;
   }
   .words :global(.t-lede) {
     max-width: 42ch;
@@ -103,15 +134,16 @@
     position: absolute;
   }
   .sun {
-    left: -10cqw;
-    bottom: -11cqw;
-    width: 48cqw;
+    left: 16cqw;
+    bottom: -14cqw;
+    width: 58cqw;
     aspect-ratio: 1;
     border-radius: 50%;
     background: var(--sun-rise);
   }
-  /* cut at the bust in the artwork: the counter hides the cut */
+  /* on mobile, Duá greets beside the headline above the fold; behind the counter is desktop */
   .keeper {
+    display: none;
     left: -5cqw;
     bottom: -6.5cqw;
     width: 38cqw;
@@ -123,20 +155,20 @@
   .front {
     z-index: 2;
     top: 13cqh;
-    right: 0;
-    width: 50cqw;
+    right: 6cqw;
+    width: 54cqw;
   }
   .back {
     z-index: 1;
-    top: 27cqh;
-    left: 32cqw;
-    width: 34cqw;
+    top: 25cqh;
+    left: 10cqw;
+    width: 40cqw;
   }
   .push {
     z-index: 4;
     top: 2cqh;
-    right: 0;
-    width: clamp(226px, 48cqw, 288px);
+    right: 2cqw;
+    width: clamp(226px, 56cqw, 288px);
   }
   .push :global(.hero-note) {
     width: 100%;
@@ -164,6 +196,12 @@
     .words {
       padding-bottom: 56px;
     }
+    .headline {
+      display: contents;
+    }
+    .greeting {
+      display: none;
+    }
     /* as tall as the first screen leaves it, with a strip of the next section showing */
     .scene {
       align-self: end;
@@ -171,18 +209,36 @@
       aspect-ratio: 1 / 1.02;
       max-height: clamp(430px, calc(100svh - var(--under-header) - 96px), 620px);
     }
+    .sun {
+      left: -10cqw;
+      bottom: -11cqw;
+      width: 48cqw;
+    }
+    .keeper {
+      display: block;
+    }
     .front {
       right: 1cqw;
       width: 45cqw;
     }
     .back {
+      top: 27cqh;
       left: 33cqw;
+      width: 34cqw;
+    }
+    .push {
+      right: 0;
+      width: clamp(226px, 48cqw, 288px);
     }
   }
 
   /* ── the one orchestrated moment: first light. The words never move (they are what loads first);
      the sun and the keeper come up from behind the counter, the phones after, the order last ── */
   @media (prefers-reduced-motion: no-preference) {
+    .greeting {
+      --from: 18%;
+      animation: up 0.7s cubic-bezier(0.25, 1.3, 0.5, 1) 0.15s both;
+    }
     .sun {
       animation: up 1.5s var(--ease-soft) both;
     }
