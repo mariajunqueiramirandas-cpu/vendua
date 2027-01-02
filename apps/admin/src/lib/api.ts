@@ -1202,6 +1202,13 @@ export interface Reports {
     carts: number;
     checkouts: number;
     orders: number;
+    /** sessions that reached each step of the checkout */
+    checkoutSteps?: {
+      dados: number;
+      entrega: number;
+      pagamento: number;
+      submitted: number;
+    };
   };
   zones: {
     name: string;

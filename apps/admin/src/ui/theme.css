@@ -537,6 +537,11 @@
     -webkit-backdrop-filter: blur(20px) saturate(1.4);
   }
 }
+/* the tab bar's labels sit on whatever scrolls by, and not every phone draws the blur: nearly
+   solid, so a card's text can't be read through it */
+.vt-tabs.glass {
+  --glass: color-mix(in srgb, var(--bg) 97%, transparent);
+}
 @media (prefers-reduced-transparency: reduce) {
   .glass {
     background: var(--surface);

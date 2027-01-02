@@ -250,6 +250,14 @@ export function mountReports(d: AdminDeps) {
           and (coalesce(o.sale_at, o.placed_at) at time zone ${tz})::date between ${r.from}::date and ${r.to}::date
         group by 1, i.product_id order by qty desc limit 10
       `;
+      // Cumulative browser-session stages: a quick-add, a saved bag or a direct /checkout load never
+      // emitted the earlier event, so each stage counts every event at or past it — which keeps
+      // visits >= productViews >= carts >= checkouts by construction. `order_placed` counts only
+      // the storefront's own channels, read from the event's props or, for historical rows, from
+      // the order it names (an agent or plan order never browsed the store). The join reads
+      // orders through a derived table that aliases tenant_id, so the shared session count and
+      // the date range stay unambiguous. The checkout steps are cumulative too: reaching a later
+      // step means the earlier ones were passed.
       const funnel = (
         await tx<
           {
@@ -259,17 +267,30 @@ export function mountReports(d: AdminDeps) {
             carts: number;
             checkouts: number;
             orders: number;
+            checkoutDados: number;
+            checkoutEntrega: number;
+            checkoutPagamento: number;
+            checkoutSubmitted: number;
           }[]
         >`
           select
             ${storefrontSessionCount(tx)} as visits,
-            count(*) filter (where name = 'page_view')::int as pageviews,
-            count(distinct session_id) filter (where name = 'product_view')::int as "productViews",
-            count(distinct session_id) filter (where name = 'add_to_cart')::int as carts,
-            count(distinct session_id) filter (where name = 'checkout_start')::int as checkouts,
-            count(distinct session_id) filter (where name = 'order_placed')::int as orders
-          from analytics_events
-          where tenant_id = ${t.id}
+            count(*) filter (where e.name = 'page_view')::int as pageviews,
+            count(distinct e.session_id) filter (where e.name in ('product_view', 'add_to_cart', 'checkout_start', 'checkout_step', 'payment_submit'))::int as "productViews",
+            count(distinct e.session_id) filter (where e.name in ('add_to_cart', 'checkout_start', 'checkout_step', 'payment_submit'))::int as carts,
+            count(distinct e.session_id) filter (where e.name in ('checkout_start', 'checkout_step', 'payment_submit'))::int as checkouts,
+            count(distinct e.session_id) filter (where e.name = 'order_placed'
+              and coalesce(e.props ->> 'source', o.source, 'storefront') in ('storefront', 'table_qr'))::int as orders,
+            count(distinct e.session_id) filter (where (e.name = 'checkout_step' and e.props ->> 'step' in ('dados', 'entrega', 'pagamento')) or e.name = 'payment_submit')::int as "checkoutDados",
+            count(distinct e.session_id) filter (where (e.name = 'checkout_step' and e.props ->> 'step' in ('entrega', 'pagamento')) or e.name = 'payment_submit')::int as "checkoutEntrega",
+            count(distinct e.session_id) filter (where (e.name = 'checkout_step' and e.props ->> 'step' = 'pagamento') or e.name = 'payment_submit')::int as "checkoutPagamento",
+            count(distinct e.session_id) filter (where e.name = 'payment_submit')::int as "checkoutSubmitted"
+          from analytics_events e
+          left join (select id, tenant_id as order_tenant_id, source from orders) o
+            on o.order_tenant_id = e.tenant_id and o.id = case
+              when e.name = 'order_placed' and (e.props ->> 'order_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              then (e.props ->> 'order_id')::uuid end
+          where e.tenant_id = ${t.id}
             and ${eventsBetween(tx, tz, r.from, r.to)}
         `
       )[0]!;
@@ -400,10 +421,21 @@ export function mountReports(d: AdminDeps) {
         hours,
         products,
         funnel: {
-          ...funnel,
+          visits: funnel.visits,
+          pageviews: funnel.pageviews,
+          productViews: funnel.productViews,
+          carts: funnel.carts,
+          checkouts: funnel.checkouts,
+          orders: funnel.orders,
           uniqueVisitors: audience?.uniqueVisitors ?? emptyBrowserCounts.uniqueVisitors,
           returningVisitors: audience?.returningVisitors ?? emptyBrowserCounts.returningVisitors,
           unlinkedViews: audience?.unlinkedViews ?? emptyBrowserCounts.unlinkedViews,
+          checkoutSteps: {
+            dados: funnel.checkoutDados,
+            entrega: funnel.checkoutEntrega,
+            pagamento: funnel.checkoutPagamento,
+            submitted: funnel.checkoutSubmitted,
+          },
         },
         zones,
         outOfZone,

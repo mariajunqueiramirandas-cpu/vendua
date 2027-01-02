@@ -291,13 +291,18 @@ export async function storefrontReport(sql: Sql, days: ReportDays): Promise<Stor
     const inWindow = (at: PendingQuery<Row[]>) =>
       tx`${at} >= ${from}::timestamp at time zone ${TZ}
         and ${at} < (${today}::date + 1)::timestamp at time zone ${TZ}`;
-    // `order_placed` is Core's and keyed by cart, so it counts as a step, never as a session
+    // `order_placed` is Core's and keyed by cart, so it counts as a step, never as a session.
+    // The stages are cumulative, as in the admin's funnel: a quick-add, a saved bag or a direct
+    // /checkout load never emitted the earlier event. `ordered` counts only the storefront's own
+    // channels (an agent or plan order never browsed the store); a historical row without a
+    // source reads as the storefront, as the admin's funnel reads it through the orders table.
     const funnel = tx`
       ${storefrontSessionCount(tx)} as sessions,
       count(*) filter (where e.name = 'page_view')::int as pageviews,
-      count(distinct e.session_id) filter (where e.name = 'add_to_cart')::int as carts,
-      count(distinct e.session_id) filter (where e.name = 'checkout_start')::int as checkouts,
-      count(distinct e.session_id) filter (where e.name = 'order_placed')::int as ordered
+      count(distinct e.session_id) filter (where e.name in ('add_to_cart', 'checkout_start', 'checkout_step', 'payment_submit'))::int as carts,
+      count(distinct e.session_id) filter (where e.name in ('checkout_start', 'checkout_step', 'payment_submit'))::int as checkouts,
+      count(distinct e.session_id) filter (where e.name = 'order_placed'
+        and coalesce(e.props ->> 'source', 'storefront') in ('storefront', 'table_qr'))::int as ordered
     `;
     // money comes from the orders themselves, through an aggregate-only definer function
     const od = tx`store_order_days(${from})`;

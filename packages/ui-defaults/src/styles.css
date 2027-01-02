@@ -2048,7 +2048,22 @@
       align-items: stretch;
     }
     [data-vendua-page='checkout'] .v-checkout-body > form > :has(+ .v-form-actions) {
-      margin-bottom: 20px;
+      margin-bottom: 12px;
+    }
+    [data-vendua-page='checkout'] .v-steps {
+      margin-bottom: 14px;
+    }
+    [data-vendua-page='checkout'] .v-form-card {
+      padding: 16px 16px 4px;
+    }
+    [data-vendua-page='checkout'] .v-legend {
+      margin-bottom: 10px;
+    }
+    [data-vendua-page='checkout'] .v-form-lead {
+      margin: -4px 0 12px;
+    }
+    [data-vendua-page='checkout'] .v-field {
+      margin-bottom: 12px;
     }
     .v-form-actions {
       position: sticky;
@@ -2058,7 +2073,7 @@
       gap: 10px;
       margin-top: auto;
       margin-inline: calc(-1 * var(--_v-gutter));
-      padding: 12px var(--_v-gutter) max(18px, env(safe-area-inset-bottom));
+      padding: 10px var(--_v-gutter) max(12px, env(safe-area-inset-bottom));
       background: color-mix(in srgb, var(--v-color-bg, #faf9f7) 94%, transparent);
       -webkit-backdrop-filter: saturate(1.4) blur(16px);
       backdrop-filter: saturate(1.4) blur(16px);
@@ -2159,17 +2174,17 @@
      while the form scrolls behind it; a tap lets the whole comanda down. */
   @media (max-width: 859px) {
     .v-checkout-grid {
-      gap: 20px;
+      gap: 14px;
     }
     /* a store's own summary can't fold: it stays after the form */
     .v-checkout-grid > :first-child:not(:last-child, .v-summary) {
       order: 1;
     }
     [data-vendua-page='checkout'].v-page {
-      padding-top: 20px;
+      padding-top: 12px;
     }
     [data-vendua-page='checkout'] > .v-page-title {
-      margin-bottom: 14px;
+      margin-bottom: 10px;
       font-size: 1.5rem;
     }
     .v-checkout-grid > .v-summary {

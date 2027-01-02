@@ -537,12 +537,25 @@ export async function placeOrderTx(
       values (${tenantId}, 'order.placed', ${tx.json({ orderId, number })})
     `,
     tx`update carts set status = 'completed', updated_at = now() where id = ${cartId}`,
-    // authoritative funnel event (15-analytics) — the cart id is the session scope
-    tx`
-      insert into analytics_events (tenant_id, name, at, session_id, props)
-      values (${tenantId}, 'order_placed', now(), ${cartId},
-        ${tx.json({ order_id: orderId, value: total, method: body.payment.method, ...(coupon ? { coupon: coupon.code } : {}), ...(paymentAdjustment ? { payment_adjustment: paymentAdjustment } : {}), ...(ref ? { ref } : {}) })})
-    `,
+    // authoritative funnel event (15-analytics) — the cart id is the session scope; only the
+    // storefront's own channels feed the browser funnel (an agent or plan order never browsed)
+    ...(source === 'storefront' || source === 'table_qr'
+      ? [
+          tx`
+            insert into analytics_events (tenant_id, name, at, session_id, props)
+            values (${tenantId}, 'order_placed', now(), ${cartId},
+              ${tx.json({
+                order_id: orderId,
+                value: total,
+                method: body.payment.method,
+                source,
+                ...(coupon ? { coupon: coupon.code } : {}),
+                ...(paymentAdjustment ? { payment_adjustment: paymentAdjustment } : {}),
+                ...(ref ? { ref } : {}),
+              })})
+          `,
+        ]
+      : []),
     // the merchant admin's live board rings on commit
     emitAdminTx(tx, tenantId, 'order.placed', orderId),
     // a QR order lands on its table's comanda (ADR 0036)
