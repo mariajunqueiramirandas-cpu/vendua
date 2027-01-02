@@ -75,8 +75,9 @@ function Media({
   sizes: string;
 }) {
   return (
-    // the photo morphs into the product page's picture (data-vt-dst on store:dish-media)
-    <span className="dish-media" data-vt-src={`product:${p.slug}`}>
+    // the photo itself (ProductImage) is what travels to the product page: never the badge or the
+    // stamp over it
+    <span className="dish-media">
       <ProductImage
         product={p}
         alt=""

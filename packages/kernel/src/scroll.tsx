@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
 import { useReducedMotion } from './hooks.ts';
-import { backgroundOf } from './transitions.tsx';
+import { backgroundOf, transitionRunning, type Loc } from './transitions.tsx';
 
 // Route changes reset scroll like page loads do: new page → top, #hash → that element (waiting
 // for async content; smoothly, and marked `data-target` for a moment so a store can highlight
@@ -12,6 +12,8 @@ import { backgroundOf } from './transitions.tsx';
 const STORE = 'vendua:scroll';
 const WAIT_MS = 2000;
 const TARGET_MS = 2000;
+/** a restored page keeps its place while the last of it lays out */
+const HOLD_MS = 500;
 
 function read(): Record<string, number> {
   try {
@@ -33,20 +35,37 @@ function write(key: string, y: number): void {
   }
 }
 
+// a typed URL / fresh tab has no entry key: don't let every such load share one position
+const pageKey = (l: Pick<Loc, 'key' | 'pathname'>) =>
+  l.key === 'default' ? `default:${l.pathname}` : l.key;
+
+/** Where back/forward to `l` lands (the page under it, for the bag sheet). */
+export const savedScroll = (l: Loc): number | undefined => read()[pageKey(backgroundOf(l) ?? l)];
+
 function jump(y: number): void {
   window.scrollTo({ top: y, left: 0, behavior: 'instant' });
 }
 
-// Runs `attempt` until it reports done, on every DOM change, for at most WAIT_MS.
-function until(attempt: () => boolean): () => void {
-  if (attempt()) return () => {};
+// Runs `attempt` until it reports done, on every DOM change, for at most WAIT_MS — or until the
+// visitor touches the page: from then on it is theirs. `hold`: how long it goes on once done.
+function until(attempt: () => boolean, hold = 0): () => void {
+  let done = attempt();
+  if (done && !hold) return () => {};
   const mo = new MutationObserver(() => {
-    if (attempt()) stop();
+    const ok = attempt();
+    if (done || !ok) return;
+    if (!hold) return stop();
+    done = true;
+    clearTimeout(timer);
+    timer = setTimeout(stop, hold);
   });
-  const timer = setTimeout(stop, WAIT_MS);
+  let timer = setTimeout(stop, done ? hold : WAIT_MS);
+  const hands = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
+  for (const e of hands) window.addEventListener(e, stop, { passive: true });
   function stop() {
     mo.disconnect();
     clearTimeout(timer);
+    for (const e of hands) window.removeEventListener(e, stop);
   }
   mo.observe(document.body, { childList: true, subtree: true });
   return stop;
@@ -56,8 +75,7 @@ export function ScrollManager() {
   const location = useLocation();
   const page = backgroundOf(location) ?? location;
   const { pathname, hash } = page;
-  // a typed URL / fresh tab has no entry key: don't let every such load share one position
-  const key = page.key === 'default' ? `default:${pathname}` : page.key;
+  const key = pageKey(page);
   const type = useNavigationType();
   const prev = useRef<string | null>(null);
   // read, not a dependency: the sheet opening or closing changes the type, not the page
@@ -65,6 +83,8 @@ export function ScrollManager() {
   typeRef.current = type;
   const keyRef = useRef(key);
   keyRef.current = key;
+  /** the last scroll not yet written (a tap right after a flick) */
+  const unsaved = useRef<{ key: string; y: number } | null>(null);
   const reduced = useRef(false);
   reduced.current = useReducedMotion();
 
@@ -80,10 +100,12 @@ export function ScrollManager() {
   useEffect(() => {
     let raf = 0;
     const onScroll = () => {
+      unsaved.current = { key: keyRef.current, y: window.scrollY };
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        write(keyRef.current, window.scrollY);
+        if (unsaved.current) write(unsaved.current.key, unsaved.current.y);
+        unsaved.current = null;
       });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -97,8 +119,17 @@ export function ScrollManager() {
     const first = prev.current === null;
     const samePath = prev.current === pathname;
     prev.current = pathname;
+    if (unsaved.current && unsaved.current.key !== key) {
+      write(unsaved.current.key, unsaved.current.y);
+      unsaved.current = null;
+    }
 
     if (hash) {
+      // a new page starts at its top, never at the last one's offset; inside a page transition
+      // it goes straight to the element, before the page is captured
+      const arriving = !first && !samePath;
+      if (arriving) jump(0);
+      let still = reduced.current || (arriving && transitionRunning());
       let id = hash.slice(1);
       try {
         id = decodeURIComponent(id);
@@ -110,12 +141,13 @@ export function ScrollManager() {
       const stop = until(() => {
         const el = document.getElementById(id);
         if (!el) return false;
-        el.scrollIntoView({ block: 'start', behavior: reduced.current ? 'instant' : 'smooth' });
+        el.scrollIntoView({ block: 'start', behavior: still ? 'instant' : 'smooth' });
         el.setAttribute('data-target', '');
         marked = el;
         unmark = window.setTimeout(() => el.removeAttribute('data-target'), TARGET_MS);
         return true;
       });
+      still = reduced.current;
       return () => {
         stop();
         clearTimeout(unmark);
@@ -130,9 +162,9 @@ export function ScrollManager() {
       }
       // content is async — retry until the page is tall enough to land there
       return until(() => {
-        jump(y);
+        if (Math.abs(window.scrollY - y) >= 1) jump(y);
         return Math.abs(window.scrollY - y) < 2;
-      });
+      }, HOLD_MS);
     }
     if (samePath || first) return;
     jump(0);

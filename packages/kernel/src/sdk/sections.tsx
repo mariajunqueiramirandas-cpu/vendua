@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { matchPath, Outlet, useLocation } from 'react-router-dom';
 import {
   productDraw,
@@ -23,6 +23,7 @@ import {
   useNavigateTo,
 } from '../primitives.tsx';
 import { haptic } from '../haptics.ts';
+import { registerBagBar, thumbOf } from '../transitions.tsx';
 import { BlockArea, useAreaHas, usePageContext } from '../composition/runtime.tsx';
 import type { SectionProps } from '../composition/registry.ts';
 import { Slot } from '../slot.tsx';
@@ -247,28 +248,117 @@ export function BagBar({ settings }: SectionProps<typeof S.bagBar>) {
   const { store } = useStore();
   const { config } = useKernel();
   const { pathname } = useLocation();
-  const paths = resolvePaths(config);
   // the product page has its own sticky buy bar; cart/checkout/order already are the bag
-  const quiet = [paths.product, paths.cart, paths.checkout, paths.order].some((p) =>
-    matchPath({ path: p, end: true }, pathname),
+  const isQuiet = useCallback(
+    (path: string) => {
+      const paths = resolvePaths(config);
+      return [paths.product, paths.cart, paths.checkout, paths.order].some((p) =>
+        matchPath({ path: p, end: true }, path),
+      );
+    },
+    [config],
   );
+  // a page transition holds the bar still only between two pages that both show it
+  useEffect(() => registerBagBar((path) => !isQuiet(path)), [isQuiet]);
+  const quiet = isQuiet(pathname);
   const count = useCartCount();
-  if (quiet || count === 0 || !cart) return null;
+  const shown = !quiet && count > 0 && cart !== null && cart !== undefined;
+  const total = cart ? formatCents(cart.totals.subtotalCents, store?.currency ?? 'BRL') : '';
+  // emptied on this very page: the bar goes down with what it last said instead of vanishing
+  const last = useRef<{ count: number; total: string } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const left = !shown && !quiet && last.current !== null;
+  useEffect(() => {
+    if (shown) {
+      last.current = { count, total };
+      setLeaving(false);
+      return;
+    }
+    if (quiet || !last.current) {
+      last.current = null;
+      return;
+    }
+    setLeaving(true);
+    const t = setTimeout(() => {
+      last.current = null;
+      setLeaving(false);
+    }, 240);
+    return () => clearTimeout(t);
+  }, [shown, quiet, count, total]);
+  const countTick = useTick(shown ? count : null);
+  const totalTick = useTick(shown ? total : null);
+  if (!shown) {
+    if (!(left || leaving) || !last.current) return null;
+    return (
+      <div className="v-bag-bar" data-leaving="" aria-hidden="true">
+        <span className="v-bag-bar-btn">
+          <span className="v-bag-bar-count">{last.current.count}</span>
+          <span className="v-bag-bar-label">{settings.label}</span>
+          <span className="v-bag-bar-total v-num">{last.current.total}</span>
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="v-bag-bar" data-vendua="bag-bar" data-part="root">
       <CartTrigger asChild>
         <button type="button" className="v-bag-bar-btn" data-part="trigger">
-          <span className="v-bag-bar-count" key={count}>
+          <span
+            className="v-bag-bar-count"
+            key={`n${countTick}`}
+            data-tick={countTick || undefined}
+          >
             {count}
           </span>
           <span className="v-bag-bar-label">{settings.label}</span>
-          <span className="v-bag-bar-total v-num">
-            {formatCents(cart.totals.subtotalCents, store?.currency ?? 'BRL')}
+          <span
+            className="v-bag-bar-total v-num"
+            key={`t${totalTick}`}
+            data-tick={totalTick || undefined}
+          >
+            {total}
           </span>
         </button>
       </CartTrigger>
     </div>
   );
+}
+
+/** How many times `value` changed while it was showing: a figure pulses when it changes, not when
+ *  it arrives with its bar (null = not showing). */
+function useTick(value: string | number | null): number {
+  const state = useRef({ value, n: 0 });
+  const was = state.current;
+  if (was.value !== value)
+    state.current = { value, n: was.value === null || value === null ? 0 : was.n + 1 };
+  return state.current.n;
+}
+
+/** The picture the shopper tapped, already decoded, under the product page's own media until that
+ *  one has loaded: the page opens with its photo instead of a grey box. */
+function PhotoUnder({ slug, ready }: { slug: string; ready: boolean }) {
+  const [src, setSrc] = useState(() => thumbOf(`product:${slug}`));
+  const ref = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const box = ref.current?.parentElement;
+    if (!ready || !box) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // the photo over it fades in first
+    const drop = () => {
+      timer ??= setTimeout(() => setSrc(null), 700);
+    };
+    const own = [...box.querySelectorAll('img')].find((img) => img !== ref.current);
+    if (!own || own.complete) drop();
+    own?.addEventListener('load', drop);
+    own?.addEventListener('error', drop);
+    return () => {
+      own?.removeEventListener('load', drop);
+      own?.removeEventListener('error', drop);
+      clearTimeout(timer);
+    };
+  }, [ready]);
+  if (!src) return null;
+  return <img ref={ref} className="v-pp-under" src={src} alt="" aria-hidden="true" />;
 }
 
 export function PurchasePanel(props: SectionProps<typeof S.purchasePanel>) {
@@ -391,10 +481,23 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
         aria-label="Carregando produto"
         data-part="root"
       >
-        <div className="v-pp" data-variant={settings.variant}>
-          <div className="v-pp-media" />
-          <div />
-        </div>
+        {/* the loaded page's own shape: the photo's element lives through the swap (a page
+            transition carrying it would be cut short), and nothing moves when the words arrive */}
+        {!settings.product ? (
+          <KLink href={catalogHref} className="v-back" data-part="back">
+            ← {settings.backLabel}
+          </KLink>
+        ) : null}
+        <article className="v-pp" data-variant={settings.variant}>
+          <div className="v-pp-media" data-part="media" data-vt-dst={`product:${slug}`}>
+            <PhotoUnder slug={slug} ready={false} />
+          </div>
+          <div className="v-pp-wait" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+        </article>
       </section>
     );
   }
@@ -470,6 +573,7 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
       ) : null}
       <article className="v-pp" data-variant={settings.variant} data-status={product.status}>
         <div className="v-pp-media" data-part="media" data-vt-dst={`product:${product.slug}`}>
+          <PhotoUnder slug={product.slug} ready />
           <BlockArea name="media" only={['media']} className="v-pp-media-custom" />
           <BlockArea name="media" only={['badge']} className="v-pp-media-badges" />
           {customMedia ? null : !optionPhoto && (product.gallery?.length ?? 0) > 1 ? (
@@ -678,7 +782,11 @@ function Purchase({ settings, slug }: SectionProps<typeof S.purchasePanel> & { s
                 >
                   −
                 </button>
-                <output aria-live="polite">{qty}</output>
+                <output aria-live="polite">
+                  <span className="v-qty-n" key={qty}>
+                    {qty}
+                  </span>
+                </output>
                 <button
                   type="button"
                   aria-label="Aumentar quantidade"

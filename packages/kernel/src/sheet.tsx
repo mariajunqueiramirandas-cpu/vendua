@@ -11,7 +11,7 @@ import {
   uaTraversal,
   type Loc,
 } from './transitions.tsx';
-import { reducedMotion, SPRING, springEasing } from './spring.ts';
+import { reducedMotion, SHEET, springEasing } from './spring.ts';
 import { setToastHost, toastHost } from './toast-layer.ts';
 import { dimThemeColor } from './theme-color.ts';
 import { haptic } from './haptics.ts';
@@ -73,23 +73,26 @@ export function CartSheet({ background }: { background: Loc }) {
       const axis = wide() ? 'X' : 'Y';
       const from = offset.current;
       let anim: Animation;
+      let out: { duration: number; easing: string } = { duration: 120, easing: 'linear' };
       if (reduce) {
-        anim = panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' });
+        anim = panel.animate([{ opacity: 1 }, { opacity: 0 }], { ...out, fill: 'forwards' });
       } else {
         const size = axis === 'Y' ? panel.offsetHeight : panel.offsetWidth;
+        // a tap leaves at a brisk pace of its own; a flick keeps the finger's
         const { easing, duration } = springEasing(
-          SPRING,
-          (Math.max(0, velocity) * 1000) / Math.max(1, size - from),
+          SHEET,
+          Math.max(5, (Math.max(0, velocity) * 1000) / Math.max(1, size - from)),
         );
+        out = { duration: Math.min(duration, 340), easing };
         anim = panel.animate(
           [{ transform: `translate${axis}(${from}px)` }, { transform: `translate${axis}(100%)` }],
-          { duration: Math.min(duration, 380), easing, fill: 'forwards' },
+          { ...out, fill: 'forwards' },
         );
       }
       panel.style.transform = '';
+      // the shade lifts exactly as the panel leaves
       scrim?.animate([{ opacity: scrim.style.opacity || '1' }, { opacity: 0 }], {
-        duration: reduce ? 120 : 220,
-        easing: 'ease-out',
+        ...out,
         fill: 'forwards',
       });
       anim.finished.then(finish, finish);
@@ -137,16 +140,14 @@ export function CartSheet({ background }: { background: Loc }) {
     if (sheetBlocked()) close();
     else if (!transitionRunning() && !uaTraversal(key) && typeof panel.animate === 'function') {
       const reduce = reducedMotion();
-      if (reduce) panel.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120 });
+      const how = reduce ? { duration: 120 } : springEasing(SHEET, 3);
+      if (reduce) panel.animate([{ opacity: 0 }, { opacity: 1 }], how);
       else
         panel.animate(
           [{ transform: `translate${wide() ? 'X' : 'Y'}(100%)` }, { transform: 'none' }],
-          springEasing(SPRING),
+          how,
         );
-      scrim.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: reduce ? 120 : 240,
-        easing: 'ease-out',
-      });
+      scrim.animate([{ opacity: 0 }, { opacity: 1 }], how);
     }
     return () => {
       mounted.current = false;
@@ -190,6 +191,11 @@ export function CartSheet({ background }: { background: Loc }) {
         Math.max(0, 1 - Math.max(0, y) / Math.max(1, panel.offsetHeight)),
       );
     };
+    const flying = () => {
+      if (!panel.getAnimations().length || typeof DOMMatrixReadOnly === 'undefined') return 0;
+      const m = getComputedStyle(panel).transform;
+      return m && m !== 'none' ? new DOMMatrixReadOnly(m).m42 : 0;
+    };
     const begin = (x: number, y: number, target: EventTarget | null) => {
       if (wide() || closing.current || !(target instanceof Element)) return;
       g = {
@@ -218,8 +224,9 @@ export function CartSheet({ background }: { background: Loc }) {
           return false;
         }
         g.on = true;
-        g.y0 = y;
-        for (const a of panel.getAnimations()) a.cancel();
+        // caught mid-flight (still opening, or springing back): the finger takes it from there
+        g.y0 = y - flying();
+        for (const el of [panel, scrim]) for (const a of el.getAnimations()) a.cancel();
       }
       const d = y - g.y0;
       set(d >= 0 ? d : -Math.min(24, Math.sqrt(-d) * 3));
@@ -232,7 +239,7 @@ export function CartSheet({ background }: { background: Loc }) {
       const y = offset.current;
       set(0);
       if (!y || typeof panel.animate !== 'function') return;
-      const { easing, duration } = springEasing(SPRING, (-v * 1000 * Math.sign(y)) / Math.abs(y));
+      const { easing, duration } = springEasing(SHEET, (-v * 1000 * Math.sign(y)) / Math.abs(y));
       panel.animate([{ transform: `translateY(${y}px)` }, { transform: 'none' }], {
         easing,
         duration,
@@ -242,7 +249,7 @@ export function CartSheet({ background }: { background: Loc }) {
           { opacity: Math.max(0, 1 - Math.max(0, y) / Math.max(1, panel.offsetHeight)) },
           { opacity: 1 },
         ],
-        { duration: Math.min(duration, 300), easing: 'ease-out' },
+        { duration, easing },
       );
     };
     const end = () => {
@@ -252,7 +259,9 @@ export function CartSheet({ background }: { background: Loc }) {
       const s = was.samples;
       const first = s[0];
       const last = s[s.length - 1];
-      const v = first && last && last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0;
+      // a finger that stopped before it let go is not a flick, however fast it came
+      const rested = !last || performance.now() - last.t > 80;
+      const v = !rested && first && last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0;
       const y = offset.current;
       if (y > panel.offsetHeight * 0.3 || (v > 0.5 && y > 8)) {
         haptic.commit();

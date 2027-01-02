@@ -328,18 +328,20 @@
   .v-btn-block {
     width: 100%;
   }
-  /* waiting for something: flat on the page, no lip, clearly not a key yet */
+  /* waiting for something: flat on the page, no lip, clearly not a key yet. A key that was just
+     pressed (data-state=pending) keeps its colour: it is on its way, not refused */
   .v-btn:is(:disabled, [aria-disabled='true']) {
     opacity: 1;
     cursor: not-allowed;
   }
-  .v-btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+  .v-btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true'], [data-state='pending']) {
     border-color: transparent;
     background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 9%, var(--v-color-bg, #f7f6f4));
     color: color-mix(in srgb, var(--v-color-text, #1c1b1a) 62%, var(--v-color-bg, #f7f6f4));
     box-shadow: none;
   }
-  .v-btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .v-btn-total {
+  .v-btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true'], [data-state='pending'])
+    .v-btn-total {
     background: none;
     color: inherit;
   }
@@ -422,7 +424,11 @@
       padding: 8px max(12px, env(safe-area-inset-right, 0px))
         max(16px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
       pointer-events: none;
-      animation: v-bag-rise 260ms var(--v-motion-easing, ease) both;
+      animation: v-bag-rise 380ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
+    }
+    /* emptied on this page: it goes the way it came, with what it last said */
+    .v-bag-bar[data-leaving] {
+      animation: v-bag-fall 220ms cubic-bezier(0.4, 0, 1, 1) both;
     }
     .v-bag-bar-btn {
       pointer-events: auto;
@@ -462,7 +468,14 @@
       background: var(--v-color-on-accent, #fff);
       color: var(--v-color-accent, #3f5e4e);
       font-variant-numeric: tabular-nums;
+    }
+    /* something was added: the count jumps and the total answers a beat later */
+    .v-bag-bar-count[data-tick] {
       animation: v-bag-bump 420ms var(--_v-spring);
+    }
+    .v-bag-bar-total[data-tick] {
+      transform-origin: right center;
+      animation: v-bag-total 420ms 60ms var(--_v-spring);
     }
     .v-bag-bar-label {
       flex: 1;
@@ -482,9 +495,20 @@
       opacity: 0;
     }
   }
+  @keyframes v-bag-fall {
+    to {
+      transform: translateY(100%);
+      opacity: 0;
+    }
+  }
   @keyframes v-bag-bump {
     40% {
       transform: scale(1.25);
+    }
+  }
+  @keyframes v-bag-total {
+    40% {
+      transform: scale(1.1);
     }
   }
 
@@ -692,8 +716,8 @@
   }
 
   /* ── primitives ─────────────────────────────────────────────────────────── */
-  [data-vendua='add-to-cart'][disabled],
-  [data-vendua='checkout-button'][disabled],
+  [data-vendua='add-to-cart'][disabled]:not([data-state='pending']),
+  [data-vendua='checkout-button'][disabled]:not([data-state='pending']),
   [data-vendua='cart-trigger'][disabled] {
     opacity: 0.55;
     cursor: not-allowed;
@@ -1510,9 +1534,11 @@
     border-radius: min(var(--v-radius-sm, 6px), 8px);
     background: var(--v-color-surface, #fff);
     cursor: inherit;
-    transition:
-      background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      border-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+    transition: transform 260ms var(--_v-spring);
+  }
+  .v-check:active input:not(:disabled) {
+    transform: scale(0.9);
+    transition-duration: 70ms;
   }
   .v-check input::after {
     content: '';
@@ -1602,9 +1628,9 @@
     border-radius: var(--v-radius-sm, 6px);
     color: var(--v-color-text, #1c1b1a);
     background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 6%, transparent);
-    transition:
-      background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+  }
+  .v-option:has(> input:checked) .v-option-icon {
+    animation: v-tick 320ms var(--_v-spring);
   }
   /* the radio, drawn: a ring, then a filled disc with a dot of the paper left in it */
   .v-option > input[type='radio'] {
@@ -1616,9 +1642,7 @@
     border: 1.5px solid color-mix(in srgb, var(--v-color-text, #1c1b1a) 32%, transparent);
     background: var(--v-color-surface, #fff);
     cursor: inherit;
-    transition:
-      border-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+    transition: box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
   }
   .v-option > input[type='radio']:checked {
     border-color: var(--v-color-accent, #3f5e4e);
@@ -1765,12 +1789,13 @@
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
     transition:
-      transform var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+      transform 260ms var(--_v-spring),
+      box-shadow 260ms var(--_v-spring);
   }
   .v-chip:active {
     transform: translateY(3px);
     box-shadow: 0 0 0 transparent;
+    transition-duration: 70ms;
   }
   .v-chip[aria-pressed='true'] {
     border-color: var(--v-color-accent, #3f5e4e);
@@ -1919,6 +1944,9 @@
     border-width: 0 0 1.75px 1.75px;
     transform: translateY(-1px) rotate(-45deg);
   }
+  .v-step[data-state='done'] .v-step-n {
+    animation: v-tick 320ms var(--_v-spring);
+  }
   /* narrow: the track carries position, labels keep their words */
   @media (max-width: 479px) {
     .v-step-n {
@@ -1937,6 +1965,9 @@
   }
   .v-recap li {
     animation: v-drop 280ms var(--v-motion-easing, ease) both;
+  }
+  .v-recap li + li {
+    animation-delay: 50ms;
   }
   .v-recap-row {
     display: flex;
@@ -2160,7 +2191,6 @@
       margin: 0;
       padding: 0 30px 0 0;
       border-bottom-color: transparent;
-      transition: border-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
     }
     .v-checkout-grid > .v-summary[data-open] .v-summary-head {
       border-bottom-color: color-mix(in srgb, var(--v-color-text, #1c1b1a) 22%, transparent);
@@ -2223,8 +2253,16 @@
     .v-checkout-grid > .v-summary .v-summary-sheet {
       min-height: 0;
       overflow: hidden;
+      opacity: 0;
+      transform: translateY(-8px);
+      transition:
+        opacity 160ms linear,
+        transform 340ms var(--v-motion-easing, ease);
     }
     .v-checkout-grid > .v-summary[data-open] .v-summary-sheet {
+      opacity: 1;
+      transform: none;
+      transition-duration: 260ms, 340ms;
       max-height: calc(100vh - var(--v-header-height) - 180px);
       max-height: calc(100dvh - var(--v-header-height) - 180px);
       overflow-y: auto;
@@ -2338,6 +2376,7 @@
      by two notches. The title keeps "Pedido #n recebido!" for screen readers; the stub is
      aria-hidden, so the number shows once on screen and is read once. */
   .v-success {
+    animation: v-ticket 460ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
     --_v-stub: 9.5rem;
     --_v-notch: 9px;
     position: relative;
@@ -2391,7 +2430,7 @@
     line-height: 1;
     letter-spacing: -0.04em;
     overflow-wrap: anywhere;
-    animation: v-pop 420ms var(--v-motion-easing, ease) both;
+    animation: v-pop 420ms 160ms var(--_v-spring) both;
   }
   .v-success-n {
     position: absolute;
@@ -2782,6 +2821,8 @@
   }
   .v-order-progress li[data-state='done']::before {
     background: var(--v-color-accent, #3f5e4e);
+    transform-origin: left center;
+    animation: v-fill 420ms var(--v-motion-easing, ease);
   }
   .v-order-progress li[data-state='current']::before {
     background: linear-gradient(
@@ -2984,9 +3025,10 @@
     line-height: 1.3;
     color: var(--v-color-text, #1c1b1a);
     background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 8%, var(--v-color-surface, #fff));
-    transition: background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
   }
+  /* answered: the pill turns and lands */
   .v-mod-state[data-state='done'] {
+    animation: v-settle 360ms var(--_v-spring);
     background: color-mix(
       in srgb,
       var(--v-color-success, #3d7a4f) 20%,
@@ -3069,9 +3111,7 @@
     border-radius: 50%;
     border: 1.5px solid color-mix(in srgb, var(--v-color-text, #1c1b1a) 40%, transparent);
     background: var(--v-color-surface, #fff);
-    transition:
-      border-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+    transition: box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
   }
   .v-mod[role='checkbox']::before {
     border-radius: 7px;
@@ -3650,6 +3690,37 @@
     height: 100%;
     object-fit: cover;
   }
+  /* the picture from the card that was tapped, until the page's own has loaded over it */
+  .v-pp-media {
+    isolation: isolate;
+  }
+  .v-pp-media > .v-pp-under {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    max-width: none;
+    animation: none;
+  }
+  .v-pp-wait {
+    display: grid;
+    gap: 14px;
+    align-content: start;
+    padding-top: 8px;
+  }
+  .v-pp-wait > span {
+    height: 16px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--v-color-text, #1c1b1a) 7%, var(--v-color-surface, #fff));
+    animation: v-breathe 1.6s ease-in-out infinite;
+  }
+  .v-pp-wait > span:first-child {
+    width: 64%;
+    height: 34px;
+  }
+  .v-pp-wait > span:nth-child(2) {
+    width: 32%;
+    height: 22px;
+  }
   .v-pp-media .v-card-initial {
     font-size: clamp(3.5rem, 12vw, 6rem);
   }
@@ -3669,6 +3740,7 @@
   }
   .v-pp-info {
     min-width: 0;
+    animation: v-arrive 240ms var(--v-motion-easing, ease) backwards;
   }
   @media (min-width: 860px) {
     .v-pp-info {
@@ -3932,13 +4004,14 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: rgb(255 255 255 / 0.5);
+    background: #fff;
+    opacity: 0.5;
     transition:
-      transform var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
+      transform 320ms var(--_v-spring),
+      opacity var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
   }
   .v-gallery-dots > span[data-current] {
-    background: #fff;
+    opacity: 1;
     transform: scale(1.34);
   }
   .v-gallery-thumbs {
@@ -4998,8 +5071,6 @@
   ) {
     transition:
       transform 320ms var(--_v-spring),
-      background-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
-      border-color var(--v-motion-duration, 180ms) var(--v-motion-easing, ease),
       box-shadow var(--v-motion-duration, 180ms) var(--v-motion-easing, ease);
   }
   :is(.v-back, .v-link-btn, .v-footer-contacts a, .v-calendar-nav, button.v-step-btn):active:not(
@@ -5109,6 +5180,28 @@
       transform: scale(0.82);
     }
   }
+  @keyframes v-settle {
+    from {
+      transform: scale(0.88);
+    }
+  }
+  @keyframes v-arrive {
+    from {
+      transform: translateY(8px);
+      opacity: 0;
+    }
+  }
+  @keyframes v-ticket {
+    from {
+      transform: translateY(18px) scale(0.97);
+      opacity: 0;
+    }
+  }
+  @keyframes v-fill {
+    from {
+      transform: scaleX(0.2);
+    }
+  }
   @keyframes v-pop {
     from {
       transform: scale(0.6);
@@ -5166,6 +5259,11 @@
     .v-cardpay[data-phase='loading'] .v-cardpay-fields,
     .v-cardpay-declined,
     .v-option > input[type='radio']:checked,
+    .v-option:has(> input:checked) .v-option-icon,
+    .v-mod-state[data-state='done'],
+    .v-step[data-state='done'] .v-step-n,
+    .v-success-stub strong,
+    .v-pp-wait > span,
     .v-mod[aria-checked='true']::before,
     .v-timeline-item::after,
     .v-summary-peek > span,
@@ -5183,14 +5281,27 @@
     .v-pin[data-status='confirmed'] .v-pin-status,
     .v-option-note,
     .v-address-fields:not([hidden]),
+    .v-pp-info,
+    .v-success,
     .v-change {
       animation: v-fade 120ms linear both;
     }
     .v-step::before,
     .v-check input::after,
     .v-summary-toggle svg,
+    .v-check input,
     .v-checkout-grid > .v-summary .v-summary-fold {
       transition: none;
+    }
+    .v-check:active input:not(:disabled) {
+      transform: none;
+    }
+    .v-recap li + li {
+      animation-delay: 0s;
+    }
+    .v-checkout-grid > .v-summary .v-summary-sheet {
+      transform: none;
+      transition: opacity 120ms linear;
     }
     .v-timeline-item[data-current]::after {
       opacity: 0;
@@ -5203,8 +5314,12 @@
     }
     /* the bag bar and its count arrive as a short fade instead of a rise and a bump */
     .v-bag-bar,
-    .v-bag-bar-count {
+    .v-bag-bar-count[data-tick],
+    .v-bag-bar-total[data-tick] {
       animation: v-fade 120ms linear both;
+    }
+    .v-bag-bar[data-leaving] {
+      animation: v-fade 120ms linear reverse both;
     }
     /* presses and hovers: no scale, no zoom, no slide — a 120 ms dim says "got it" */
     .v-btn,

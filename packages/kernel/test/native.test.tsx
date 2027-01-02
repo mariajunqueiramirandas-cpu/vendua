@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { defineSection } from '../src/index.ts';
 import { dismissError, showInfo } from '../src/errors.ts';
-import { uaTraversal } from '../src/transitions.tsx';
+import { transitionRunning, uaTraversal } from '../src/transitions.tsx';
 import { PRODUCT, flush, mockCore, mount, type Mounted } from './harness.tsx';
 
 // Kernel 1.11 — native feel: the bag as a modal route, checkout steps as history entries,
@@ -305,6 +305,224 @@ describe('navigator wrap', () => {
     await act(async () => ($('[data-vendua="product-link"]') as HTMLElement).click());
     await flush();
     expect($('main[data-page="product"]')).not.toBeNull();
+  });
+});
+
+describe('page transitions leave nothing behind', () => {
+  const html = document.documentElement;
+  const leaks = () => document.querySelectorAll('[style*="view-transition-name"]').length;
+  const settledPage = () => ({
+    vt: html.dataset.vt,
+    pin: html.dataset.vtPin,
+    morph: html.dataset.vtMorph,
+    running: transitionRunning(),
+    leaks: leaks(),
+  });
+  const clean = { vt: undefined, pin: undefined, morph: undefined, running: false, leaks: 0 };
+
+  let go: ReturnType<typeof useNavigate>;
+  /** a store section in the layout: its `useNavigate()` is the Kernel's, on every page */
+  const inside: Parameters<typeof mockCore>[0] = {
+    templates: {
+      layout: {
+        version: 1,
+        page: 'layout',
+        sections: [
+          { id: 'header', type: 'sdk:header' },
+          { id: 'go', type: 'store:go' },
+          { id: 'content', type: 'sdk:page-content' },
+        ],
+      },
+    },
+  };
+  const sections = {
+    '/sections/go.tsx': {
+      schema: defineSection({ type: 'store:go', settings: {} }),
+      default: function Go() {
+        go = useNavigate();
+        return null;
+      },
+    },
+  };
+
+  /** startViewTransition as browsers run it: the update comes later, `finish` ends the animation */
+  function holdTransitions() {
+    const vts: { skipped: boolean; update: () => Promise<void>; finish: () => void }[] = [];
+    doc.startViewTransition = (arg: { update: () => Promise<void> }) => {
+      let finish = () => {};
+      const finished = new Promise<void>((r) => (finish = r));
+      const rec = { skipped: false, update: arg.update, finish };
+      vts.push(rec);
+      return {
+        finished,
+        ready: finished,
+        updateCallbackDone: finished,
+        skipTransition: () => {
+          rec.skipped = true;
+          finish();
+        },
+      };
+    };
+    return vts;
+  }
+
+  /** a layout for happy-dom (which has none): everything visible, photos loaded */
+  function withLayout(rects: (el: Element) => Partial<DOMRect> | undefined) {
+    const rect = Element.prototype.getBoundingClientRect;
+    const complete = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete');
+    const natural = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'naturalWidth');
+    Element.prototype.getBoundingClientRect = function () {
+      const r = { left: 0, top: 0, width: 0, height: 0, ...rects(this) };
+      return { ...r, right: r.left + r.width, bottom: r.top + r.height } as DOMRect;
+    };
+    Object.defineProperty(HTMLImageElement.prototype, 'complete', {
+      configurable: true,
+      get: () => true,
+    });
+    Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', {
+      configurable: true,
+      get: () => 640,
+    });
+    return () => {
+      Element.prototype.getBoundingClientRect = rect;
+      if (complete) Object.defineProperty(HTMLImageElement.prototype, 'complete', complete);
+      if (natural) Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', natural);
+    };
+  }
+
+  const phone = () => {
+    const was = globalThis.matchMedia;
+    globalThis.matchMedia = ((q: string) => ({
+      matches: false,
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof globalThis.matchMedia;
+    return () => void (globalThis.matchMedia = was);
+  };
+
+  test('a second navigation before the first one drew lands after it, and skips it', async () => {
+    const vts = holdTransitions();
+    mockCore(inside);
+    m = await mount({ path: '/', sections, children: <Grab /> });
+    await act(async () => void go('/pedidos'));
+    expect(loc.pathname).toBe('/');
+    expect(transitionRunning()).toBe(true);
+    await act(async () => void go('/produto/pudim'));
+    // the first push happened, in order, and its animation gave way
+    expect(loc.pathname).toBe('/pedidos');
+    expect(vts.map((v) => v.skipped)).toEqual([true, false]);
+    // the browser still calls a skipped transition's callback: it must not run the push again
+    await act(async () => void (await vts[0]!.update()));
+    expect(loc.pathname).toBe('/pedidos');
+    await act(async () => void (await vts[1]!.update()));
+    expect(loc.pathname).toBe('/produto/pudim');
+    await act(async () => vts.forEach((v) => v.finish()));
+    await flush();
+    expect(settledPage()).toEqual(clean);
+    await act(async () => void nav(-1));
+    await flush();
+    expect(loc.pathname).toBe('/pedidos');
+  });
+
+  test('the same link tapped twice stacks one entry', async () => {
+    const vts = holdTransitions();
+    mockCore(inside);
+    m = await mount({ path: '/', sections, children: <Grab /> });
+    await act(async () => void go('/pedidos'));
+    await act(async () => void go('/pedidos'));
+    expect(loc.pathname).toBe('/pedidos');
+    await act(async () => vts.forEach((v) => v.finish()));
+    await act(async () => void nav(-1));
+    await flush();
+    expect(loc.pathname).toBe('/');
+  });
+
+  test('the photo is carried alone, without waiting for the product, and lets go of its name', async () => {
+    const vts = holdTransitions();
+    const back = [
+      phone(),
+      withLayout((el) =>
+        el.matches('.v-header')
+          ? { width: 390, height: 60 }
+          : el.matches('[data-vt-src], [data-vt-src] *, [data-vt-dst], [data-vt-dst] *')
+            ? { top: 120, left: 16, width: 300, height: 300 }
+            : undefined,
+      ),
+    ];
+    try {
+      mockCore();
+      const base = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const p = new URL(String(input), 'http://shop.test').pathname;
+        if (p === '/storefront/v1/catalog')
+          return new Response(
+            JSON.stringify({
+              categories: [
+                {
+                  id: 'c1',
+                  slug: 'doces',
+                  name: 'Doces',
+                  sort: 1,
+                  products: [{ ...PRODUCT, imageUrl: '/media/pudim.webp' }],
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        // the product itself never answers
+        if (p.startsWith('/storefront/v1/products/')) return new Promise<Response>(() => {});
+        return base(input, init);
+      }) as typeof fetch;
+      m = await mount({ path: '/', children: <Grab /> });
+      const link = $('[data-vendua="product-link"]') as HTMLElement;
+      link.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      await act(async () => link.click());
+      const named = () => [
+        ...document.querySelectorAll<HTMLElement>('[style*="view-transition-name"]'),
+      ];
+      // the picture, never the box that also holds its badge
+      expect(named().map((el) => el.tagName)).toEqual(['IMG']);
+      expect(html.dataset.vtMorph).toBe('');
+      let drawn = false;
+      await act(async () => void vts[0]!.update().then(() => (drawn = true)));
+      expect(drawn).toBe(true);
+      // the product page opened on the very picture that was tapped
+      expect($('main[data-page="product"] [aria-busy="true"]')).not.toBeNull();
+      expect(named().map((el) => el.className)).toEqual(['v-pp-under']);
+      await act(async () => vts[0]!.finish());
+      await flush();
+      expect(settledPage()).toEqual(clean);
+    } finally {
+      back.forEach((undo) => undo());
+    }
+  });
+
+  test('the header is held only when it stays in place and nothing modal covers it', async () => {
+    const vts = holdTransitions();
+    const undo = withLayout((el) =>
+      el.matches('.v-header') ? { width: 390, height: 60 } : undefined,
+    );
+    try {
+      coreWithCart(inside);
+      m = await mount({ path: '/', session: 'tok', sections, children: <Grab /> });
+      await act(async () => void go('/pedidos'));
+      expect(html.dataset.vtPin).toBe('header');
+      await act(async () => void (await vts[0]!.update()));
+      await act(async () => vts[0]!.finish());
+      await act(async () => void go('/sacola', { state: { vBackground: loc } }));
+      await flush();
+      expect(($('dialog[data-vendua="cart-sheet"]') as HTMLDialogElement).open).toBe(true);
+      await act(async () => void go('/checkout'));
+      expect(html.dataset.vt).toBeDefined();
+      expect(html.dataset.vtPin).toBeUndefined();
+      await act(async () => void (await vts.at(-1)!.update()));
+      await act(async () => vts.at(-1)!.finish());
+      await flush();
+      expect(settledPage()).toEqual(clean);
+    } finally {
+      undo();
+    }
   });
 });
 
